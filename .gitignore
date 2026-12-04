@@ -1,0 +1,9 @@
+# The fork of DeepSeek Harness keeps its own repository.
+/dsh/
+
+# macOS Finder metadata.
+.DS_Store
+
+# Screenshots of a walkthrough in progress.
+/tools/walkthrough/shots/
+/tools/walkthrough/walk-shots/

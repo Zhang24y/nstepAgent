@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Nextstep — Personal Learning Agent</title>
+<style>
+:root{--bg:#f7f8fa;--panel:#fff;--ink:#20242c;--muted:#7b8492;--line:#e8ebef;--soft:#f2f4f7;--accent:#5b6cf5;--accent-soft:#eef0ff;--green:#198765;--shadow:0 12px 36px rgba(25,32,48,.06);--radius:18px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+button,input,textarea{font:inherit}button{cursor:pointer}
+.app{min-height:100vh;display:flex}.sidebar{width:228px;background:#fbfcfd;border-right:1px solid var(--line);padding:26px 16px;display:flex;flex-direction:column;gap:30px;flex-shrink:0}
+.brand{display:flex;align-items:center;gap:10px;padding:0 10px;font-weight:700;font-size:16px;letter-spacing:-.4px}.brand-mark{width:27px;height:27px;border-radius:9px;background:var(--ink);color:white;display:grid;place-items:center;font-size:14px}
+.nav{display:grid;gap:5px}.nav button{border:0;background:transparent;text-align:left;padding:10px 12px;border-radius:10px;color:#687180;display:flex;align-items:center;gap:11px;font-size:13px}.nav button.active,.nav button:hover{background:#eef0f4;color:var(--ink)}.nav .ico{width:18px;text-align:center;font-size:15px}.side-bottom{margin-top:auto}.profile{display:flex;align-items:center;gap:10px;padding:12px 10px;border-top:1px solid var(--line);color:#657080;font-size:12px}.avatar{width:29px;height:29px;border-radius:50%;background:#e9eaff;color:#5665d9;display:grid;place-items:center;font-weight:700}
+.main{flex:1;min-width:0}.topbar{height:66px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 42px;background:rgba(255,255,255,.72);backdrop-filter:blur(12px)}.crumb{font-size:12px;color:var(--muted)}.top-actions{display:flex;align-items:center;gap:12px}.status{font-size:11px;color:var(--green);background:#eaf6f1;padding:5px 9px;border-radius:20px}.icon-btn{border:1px solid var(--line);background:white;border-radius:9px;width:32px;height:32px;color:#667080}
+.content{max-width:1120px;margin:0 auto;padding:48px 52px 80px}.eyebrow{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#929aa6;font-weight:700}.page-title{font-size:31px;letter-spacing:-1.1px;font-weight:650;margin:8px 0 8px}.sub{color:var(--muted);font-size:13px}.hero{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:38px}.date{color:var(--muted);font-size:12px}
+.goal-strip{border:1px solid var(--line);background:#fff;border-radius:14px;padding:17px 20px;display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}.goal-label{font-size:11px;color:var(--muted);margin-bottom:3px}.goal-name{font-weight:600;font-size:14px}.text-btn{border:0;background:none;color:var(--accent);font-size:12px;padding:6px}
+.action-card{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:30px 32px;box-shadow:var(--shadow);max-width:800px}.card-top{display:flex;justify-content:space-between;align-items:center}.tag{font-size:11px;color:#6673db;background:var(--accent-soft);padding:5px 9px;border-radius:20px}.time{font-size:11px;color:var(--muted)}.action-title{font-size:27px;line-height:1.35;letter-spacing:-.7px;margin:22px 0 10px;max-width:600px}.action-desc{font-size:13px;color:#697382;max-width:620px;line-height:1.8}.reason{margin-top:24px;padding:16px 18px;background:#f7f8fb;border-radius:12px;max-width:660px}.reason strong{font-size:11px;color:#5e6877;display:block;margin-bottom:5px}.reason p{font-size:12px;color:#707987;margin:0;line-height:1.7}.criteria{margin:22px 0 26px}.criteria-title{font-size:11px;color:var(--muted);margin-bottom:9px}.criteria ul{padding-left:17px;margin:0;color:#515b69;font-size:12px;line-height:2}.primary{background:var(--ink);color:white;border:0;border-radius:10px;padding:11px 18px;font-size:12px;font-weight:600;transition:.2s}.primary:hover{background:#3c4350;transform:translateY(-1px)}.secondary{border:1px solid var(--line);background:white;color:#505b6a;border-radius:10px;padding:10px 14px;font-size:12px}.actions-row{display:flex;gap:10px;align-items:center}.quiet-link{border:0;background:none;color:#8a929f;font-size:11px;padding:10px}
+.lower-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(250px,.8fr);gap:18px;margin-top:22px;max-width:800px}.mini-card{border:1px solid var(--line);background:white;border-radius:16px;padding:19px}.mini-title{font-size:12px;font-weight:650;margin-bottom:8px}.mini-text{font-size:12px;color:var(--muted);line-height:1.8}.insight{display:flex;gap:11px}.spark{width:28px;height:28px;display:grid;place-items:center;background:#f0f1ff;color:var(--accent);border-radius:9px;flex-shrink:0}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:20px;align-items:start}.work-main,.context-panel{background:white;border:1px solid var(--line);border-radius:18px;overflow:hidden}.work-head{padding:20px 23px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}.work-head h2{font-size:15px;margin:0 0 3px}.work-head p{margin:0;color:var(--muted);font-size:11px}.messages{padding:24px;min-height:420px;display:flex;flex-direction:column;gap:22px}.msg{display:flex;gap:11px;max-width:90%}.msg.user{align-self:flex-end;flex-direction:row-reverse}.msg-avatar{width:28px;height:28px;border-radius:9px;background:#f0f1ff;color:#5e6ce3;display:grid;place-items:center;font-size:12px;flex-shrink:0}.msg.user .msg-avatar{background:#edf0f3;color:#667080}.bubble{font-size:13px;line-height:1.85;color:#424c59}.user .bubble{background:#f2f4f7;border-radius:13px;padding:10px 14px}.bubble strong{color:#252c36}.composer{border-top:1px solid var(--line);padding:14px 17px;display:flex;gap:10px;align-items:flex-end}.composer textarea{resize:none;flex:1;border:0;outline:0;min-height:42px;max-height:100px;padding:10px 3px;color:var(--ink)}.send{border:0;background:var(--ink);color:white;width:35px;height:35px;border-radius:10px}.context-panel{padding:20px}.context-panel h3{font-size:12px;margin:0 0 14px}.context-item{padding:12px 0;border-top:1px solid var(--line)}.context-item:first-of-type{border-top:0}.context-label{font-size:10px;color:var(--muted);margin-bottom:4px}.context-value{font-size:12px;line-height:1.7}.progress-line{height:4px;border-radius:5px;background:#edf0f3;margin-top:9px;overflow:hidden}.progress-line span{display:block;width:58%;height:100%;background:#858ff1;border-radius:5px}
+.section-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}.goal-panel{background:white;border:1px solid var(--line);border-radius:18px;padding:26px;margin-bottom:18px}.goal-panel h2{font-size:22px;margin:8px 0}.goal-panel p{color:var(--muted);font-size:12px;line-height:1.8;max-width:680px}.timeline{margin-top:24px;display:grid;gap:0}.timeline-item{display:grid;grid-template-columns:20px 1fr;gap:13px;position:relative;padding-bottom:24px}.timeline-item:not(:last-child):before{content:"";position:absolute;left:8px;top:18px;bottom:0;width:1px;background:#e4e7ed}.dot{width:17px;height:17px;border-radius:50%;background:#edf0ff;border:4px solid #9aa3f4;z-index:1}.dot.done{background:#e8f5ef;border-color:#6ab69b}.timeline-item strong{font-size:12px}.timeline-item p{font-size:11px;color:var(--muted);margin:4px 0 0}
+.chat-page{max-width:850px;margin:auto}.chat-shell{border:1px solid var(--line);background:white;border-radius:18px;overflow:hidden}.chat-intro{padding:24px 26px;border-bottom:1px solid var(--line)}.chat-intro h2{font-size:18px;margin:0 0 5px}.chat-intro p{font-size:12px;color:var(--muted);margin:0}.chat-history{min-height:380px;padding:24px;display:flex;flex-direction:column;gap:20px}.chat-compose{border-top:1px solid var(--line);padding:14px;display:flex;gap:10px}.chat-compose textarea{flex:1;border:0;outline:0;resize:none;padding:10px}.settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.setting-card{background:white;border:1px solid var(--line);border-radius:16px;padding:22px}.setting-card h3{font-size:13px;margin:0 0 6px}.setting-card p{font-size:11px;color:var(--muted);line-height:1.7}.field{display:grid;gap:7px;margin:16px 0}.field label{font-size:11px;color:#657080}.field input{border:1px solid var(--line);border-radius:9px;padding:10px 11px;outline:none;font-size:12px}.field input:focus{border-color:#a9aff7}.notice{font-size:10px;color:#8a929f;background:#f7f8fa;padding:10px;border-radius:8px;line-height:1.6}
+.modal-backdrop{position:fixed;inset:0;background:rgba(20,25,35,.28);display:none;align-items:center;justify-content:center;padding:20px;z-index:10}.modal-backdrop.show{display:flex}.modal{background:white;width:min(480px,100%);border-radius:18px;padding:25px;box-shadow:0 25px 80px rgba(20,25,35,.18)}.modal h2{font-size:18px;margin:0 0 7px}.modal p{font-size:12px;color:var(--muted);line-height:1.7}.modal textarea{width:100%;height:105px;border:1px solid var(--line);border-radius:10px;padding:12px;resize:vertical;outline:none;margin:12px 0}.modal-actions{display:flex;justify-content:flex-end;gap:9px}
+.toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%) translateY(15px);background:#252b35;color:white;padding:10px 16px;border-radius:10px;font-size:12px;opacity:0;pointer-events:none;transition:.25s;z-index:20}.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.empty{padding:70px 25px;text-align:center}.empty h2{font-size:22px}.empty p{font-size:12px;color:var(--muted)}
+@media(max-width:900px){.sidebar{width:70px;padding:20px 10px}.brand{padding:0 8px}.brand span:last-child,.nav button .nav-label,.profile span{display:none}.nav button{justify-content:center}.profile{justify-content:center}.content{padding:34px 24px}.workspace{grid-template-columns:1fr}.context-panel{display:none}}
+@media(max-width:620px){.sidebar{width:58px}.topbar{padding:0 15px}.content{padding:28px 16px}.page-title{font-size:25px}.hero{display:block}.date{margin-top:10px}.action-card{padding:23px 20px}.action-title{font-size:22px}.lower-grid,.settings-grid{grid-template-columns:1fr}.goal-strip{align-items:flex-start;gap:10px}.goal-strip .text-btn{white-space:nowrap}.messages{padding:17px}.workspace{display:block}.context-panel{display:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><div class="brand-mark">n</div><span>nextstep</span></div>
+    <nav class="nav">
+      <button class="active" data-page="today"><span class="ico">◷</span><span class="nav-label">今天</span></button>
+      <button data-page="goals"><span class="ico">◎</span><span class="nav-label">目标</span></button>
+      <button data-page="ai"><span class="ico">✳</span><span class="nav-label">AI</span></button>
+    </nav>
+    <div class="side-bottom">
+      <nav class="nav"><button data-page="settings"><span class="ico">⚙</span><span class="nav-label">设置</span></button></nav>
+      <div class="profile"><div class="avatar">Y</div><span>个人空间 · 本机</span></div>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div class="crumb" id="crumb">个人空间 / 今天</div>
+      <div class="top-actions"><span class="status">● 本机模式</span><button class="icon-btn" title="帮助" onclick="toast('这是 V1 可交互产品原型')">?</button></div>
+    </header>
+    <div class="content" id="view"></div>
+  </main>
+</div>
+
+<div class="modal-backdrop" id="modal">
+  <div class="modal">
+    <h2 id="modal-title">告诉 AI 你的想法</h2>
+    <p id="modal-desc">你可以调整当前行动，AI 会根据你的反馈重新判断。</p>
+    <textarea id="modal-input" placeholder="例如：我今天时间不多，想先做一个更短的练习。"></textarea>
+    <div class="modal-actions"><button class="secondary" onclick="closeModal()">取消</button><button class="primary" onclick="submitModal()">发送给 AI</button></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const state = {
+ page:'today', goal:'训练一个能够理解个人工作习惯的 AI 助手', goalDescription:'从理解模型训练与后训练开始，逐步具备独立完成个人助手模型微调和评估的能力。', action:'理解 SFT 是如何训练模型的', actionDescription:'先弄清楚训练数据如何变成模型可以学习的样本，以及训练过程如何改变模型参数。', reason:'你已经了解预训练和后训练的区别，但还没有建立 SFT 的训练过程模型。这是后续理解偏好优化的必要基础。', actionType:'当前主线', time:'约 20 分钟', done:false, branch:false, modalMode:'adjust',
+ messages:[
+  {role:'ai',html:'我们先从一个简单问题开始：如果你希望模型学会按照指定格式回答问题，你认为应该给它什么样的训练数据？'},
+  {role:'user',html:'给它问题和对应的标准答案。'},
+  {role:'ai',html:'对，这就是监督微调数据的基本思路。接下来我们要理解，这些样本是怎样参与模型训练的。<br><br>你可以先想一想：模型原本并不知道哪种回答是我们期望的，它是通过什么信号逐渐调整自己的？'}
+ ],
+ goalStages:[
+  {name:'训练基础概念',desc:'已经能够区分预训练与后训练的基本目的。',done:true},
+  {name:'监督微调 SFT',desc:'正在理解数据组织、Loss 与参数更新。',done:false},
+  {name:'偏好优化',desc:'后续可能需要学习，尚未进入。',done:false}
+ ]
+};
+const view=document.getElementById('view');
+function setPage(p){state.page=p;document.querySelectorAll('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));render()}
+document.querySelectorAll('.nav button[data-page]').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page)));
+function render(){
+ const labels={today:'今天',goals:'目标',ai:'与 AI 对话',settings:'设置'};
+ document.getElementById('crumb').textContent='个人空间 / '+labels[state.page];
+ if(state.page==='today') renderToday();
+ if(state.page==='workspace') renderWorkspace();
+ if(state.page==='goals') renderGoals();
+ if(state.page==='ai') renderAI();
+ if(state.page==='settings') renderSettings();
+}
+function renderToday(){
+ view.innerHTML=`
+ <div class="hero"><div><div class="eyebrow">YOUR NEXT STEP</div><h1 class="page-title">今天，向前一步。</h1><div class="sub">不需要规划全部，只需要做好现在最重要的一件事。</div></div><div class="date">个人学习空间 · 持续更新</div></div>
+ <div class="goal-strip"><div><div class="goal-label">当前目标</div><div class="goal-name">${esc(state.goal)}</div></div><button class="text-btn" onclick="setPage('goals')">查看目标 ↗</button></div>
+ <section class="action-card">
+ <div class="card-top"><span class="tag">${state.done?'下一步待重新判断':state.branch?'临时补充':'当前主线'}</span><span class="time">◷ ${state.time}</span></div>
+ <h2 class="action-title">${state.done?'这一步已经完成。':esc(state.action)}</h2>
+ <div class="action-desc">${state.done?'AI 已记录本次学习结果。现在可以重新评估你的学习状态，决定下一步。':esc(state.actionDescription)}</div>
+ <div class="reason"><strong>为什么现在做这件事？</strong><p>${esc(state.done?'根据本次学习结果，下一步应该重新判断，而不是机械地执行旧计划。':state.reason)}</p></div>
+ ${state.done?'':`<div class="criteria"><div class="criteria-title">完成标准</div><ul><li>能够解释监督微调数据的基本结构</li><li>能够说明训练样本如何影响模型参数</li></ul></div>`}
+ <div class="actions-row">${state.done?'<button class="primary" onclick="redecide()">重新判断下一步 →</button>':`<button class="primary" onclick="setPage('workspace')">开始这一步 →</button><button class="secondary" onclick="openModal('adjust')">调整一下</button>`}</div>
+ </section>
+ <div class="lower-grid">
+  <div class="mini-card"><div class="insight"><div class="spark">✳</div><div><div class="mini-title">AI 的观察</div><div class="mini-text">${state.branch?'我们正在补充理解当前主线所需的前置知识。完成后会自动回到原来的学习位置。':'你已经建立了预训练与后训练的初步概念。接下来适合从一个具体训练过程入手。'}</div></div></div></div>
+  <div class="mini-card"><div class="mini-title">学习状态</div><div class="mini-text">当前目标持续进行中<br>最近一次学习：刚刚<br>学习成果会随着实际表现动态更新。</div></div>
+ </div>`;
+}
+function renderWorkspace(){
+ view.innerHTML=`<div class="hero"><div><div class="eyebrow">LEARNING WORKSPACE</div><h1 class="page-title">一起把这一步完成。</h1><div class="sub">${esc(state.action)}</div></div><button class="secondary" onclick="setPage('today')">← 返回今天</button></div>
+ <div class="workspace"><section class="work-main"><div class="work-head"><div><h2>${esc(state.action)}</h2><p>${esc(state.goal)}</p></div><span class="tag">${state.branch?'临时补充':'学习中'}</span></div>
+ <div class="messages" id="messages">${state.messages.map(messageHTML).join('')}</div>
+ <div class="composer"><textarea id="work-input" rows="1" placeholder="说说你的理解、疑问，或直接告诉 AI 你卡在哪里……" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage('work-input')}"></textarea><button class="send" onclick="sendMessage('work-input')">↑</button></div>
+ </section>
+ <aside class="context-panel"><h3>当前学习上下文</h3>
+ <div class="context-item"><div class="context-label">当前目标</div><div class="context-value">${esc(state.goal)}</div></div>
+ <div class="context-item"><div class="context-label">本次行动</div><div class="context-value">${esc(state.action)}</div></div>
+ <div class="context-item"><div class="context-label">完成标准</div><div class="context-value">能够解释训练数据结构，并说明样本如何参与参数更新。</div></div>
+ <div class="context-item"><div class="context-label">AI 当前判断</div><div class="context-value">正在通过提问检查理解，而不是仅凭阅读记录判定掌握。</div></div>
+ <div class="context-item"><div class="context-label">行动进度（演示）</div><div class="progress-line"><span></span></div></div>
+ <button class="secondary" style="width:100%;margin-top:14px" onclick="completeAction()">完成这一步</button>
+ <button class="quiet-link" style="width:100%" onclick="openModal('stuck')">我遇到了知识缺口</button>
+ </aside></div>`;
+}
+function messageHTML(m){return `<div class="msg ${m.role==='user'?'user':''}"><div class="msg-avatar">${m.role==='user'?'我':'✳'}</div><div class="bubble">${m.html}</div></div>`}
+function sendMessage(id){
+ const el=document.getElementById(id);const value=el.value.trim();if(!value)return;
+ state.messages.push({role:'user',html:esc(value)});
+ let reply='我先根据你的回答更新当前理解。你提到的内容与当前目标有关，我们可以继续验证一下：你能不能用自己的话解释，训练样本中的“标准答案”会怎样影响模型的输出？';
+ if(/不懂|不理解|不会|卡住/.test(value)) reply='没关系，我们先缩小问题，不急着推进。你现在卡住的是概念本身，还是不知道它在训练过程中具体起什么作用？我会根据你的回答决定是换一种讲法，还是补充一个必要的前置概念。';
+ else if(/不想|没时间|太难|太简单/.test(value)) reply='收到。我不会把原来的安排当成必须完成的任务。我们可以调整这一步的难度或投入，也可以先重新判断当前最合适的行动。';
+ else if(/loss|损失|参数/.test(value)) reply='你提到的 Loss 和参数更新正是理解 SFT 训练过程的关键。如果你还不熟悉 Loss，我们可以先补充它在训练中的作用，只学到足以理解 SFT 的程度，然后回到当前主线。';
+ state.messages.push({role:'ai',html:reply});el.value='';renderWorkspace();document.getElementById('messages').scrollTop=99999;
+}
+function completeAction(){state.done=true;state.messages.push({role:'ai',html:'这一步先记录为已完成。接下来我会根据你刚才的回答和练习表现重新判断，而不是直接进入预设的下一课。'});toast('已记录本次行动完成（原型演示）');setPage('today')}
+function redecide(){state.done=false;state.branch=false;state.action='用一个小练习验证 SFT 的训练过程';state.actionDescription='通过一个具体例子，确认你是否理解训练样本、预测误差和参数更新之间的关系。';state.reason='你刚才完成了概念学习。现在用独立解释验证理解，比继续阅读更多内容更有价值。';state.time='约 10 分钟';toast('已生成新的下一步（模拟决策）');setPage('today')}
+function renderGoals(){
+ view.innerHTML=`<div class="hero"><div><div class="eyebrow">YOUR DIRECTION</div><h1 class="page-title">目标会变化，成果会留下。</h1><div class="sub">这里展示 AI 对你当前方向和学习成果的理解，而不是固定课程计划。</div></div><button class="primary" onclick="openModal('goal')">调整目标</button></div>
+ <section class="goal-panel"><div class="eyebrow">CURRENT GOAL</div><h2>${esc(state.goal)}</h2><p>${esc(state.goalDescription)}</p><button class="text-btn" onclick="openModal('goal')">与 AI 重新讨论这个目标 →</button></section>
+ <section class="goal-panel"><div class="eyebrow">AI'S CURRENT UNDERSTANDING</div><h3 style="font-size:14px;margin:8px 0 3px">目前的学习阶段</h3><p>阶段是 AI 根据实际学习情况形成的暂时判断，可以调整，也不代表必须按顺序完成。</p>
+ <div class="timeline">${state.goalStages.map(s=>`<div class="timeline-item"><div class="dot ${s.done?'done':''}"></div><div><strong>${s.name}</strong><p>${s.desc}</p></div></div>`).join('')}</div></section>
+ <section class="goal-panel"><div class="eyebrow">LEARNING PRINCIPLE</div><h3 style="font-size:14px;margin:8px 0">已有成果不会因为目标变化而自动作废</h3><p>当你调整方向，AI 会重新判断哪些能力可以复用、哪些内容暂时不再重要，以及新的目标还需要补充什么。</p></section>`;
+}
+function renderAI(){
+ view.innerHTML=`<div class="hero"><div><div class="eyebrow">THINK WITH AI</div><h1 class="page-title">随时和 AI 讨论。</h1><div class="sub">讨论目标、学习困惑，或者告诉它你最近的变化。</div></div></div>
+ <div class="chat-page"><div class="chat-shell"><div class="chat-intro"><h2>你的学习伙伴</h2><p>我会结合当前目标和学习记录理解你的问题，而不只是回答单独的一句话。</p></div><div class="chat-history" id="ai-history">
+ <div class="msg"><div class="msg-avatar">✳</div><div class="bubble">你现在的目标是：<strong>${esc(state.goal)}</strong><br><br>你可以和我讨论这个方向，也可以告诉我最近遇到的困惑。如果你的想法发生变化，我们可以一起重新判断下一步。</div></div>
+ </div><div class="chat-compose"><textarea id="ai-input" rows="1" placeholder="例如：我最近更想通过项目来学习……" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAI()}"></textarea><button class="send" onclick="sendAI()">↑</button></div></div></div>`;
+}
+function sendAI(){const el=document.getElementById('ai-input'),v=el.value.trim();if(!v)return;const h=document.getElementById('ai-history');h.innerHTML+=messageHTML({role:'user',html:esc(v)});let r='我理解你的反馈了。结合你当前的目标，我建议先把这件事放进当前学习上下文，再判断它是否应该改变下一步。这个原型中的回答是模拟的；接入真实模型后，我会读取完整学习状态并生成个性化判断。';if(/目标|不想学|改变|方向/.test(v))r='这听起来可能意味着目标正在变化。我建议先确认：你是想调整最终想实现的结果，还是只是希望换一种学习方式？两者对已有学习成果的影响不同。';h.innerHTML+=messageHTML({role:'ai',html:r});el.value='';}
+function renderSettings(){view.innerHTML=`<div class="hero"><div><div class="eyebrow">PREFERENCES</div><h1 class="page-title">设置</h1><div class="sub">管理模型连接与本机数据。</div></div></div>
+ <div class="settings-grid"><section class="setting-card"><h3>模型服务</h3><p>配置用于理解目标、学习引导和下一步决策的模型服务。</p><div class="field"><label>服务商</label><input value="GLM" /></div><div class="field"><label>模型名称</label><input value="glm-4-plus" /></div><div class="field"><label>API Key</label><input type="password" placeholder="在真实版本中安全保存" /></div><button class="primary" onclick="toast('原型演示：真实版本将在本机服务端测试连接')">测试连接</button></section>
+ <section class="setting-card"><h3>本机数据</h3><p>学习目标、会话和知识证据默认保存在本机。</p><div class="field"><label>数据目录</label><input value="~/.nextstep/data/" readonly /></div><div class="notice">模型请求会将必要的上下文发送给所选模型服务商。请勿在学习内容中输入密码、密钥等敏感信息。</div><div style="display:flex;gap:9px;margin-top:16px"><button class="secondary" onclick="toast('原型演示：备份功能待接入')">导出备份</button><button class="secondary" onclick="toast('原型演示：恢复功能待接入')">恢复数据</button></div></section>
+ <section class="setting-card"><h3>学习偏好</h3><p>AI 会根据学习效果动态调整教学方式，不要求你固定选择一种模式。</p><div class="notice">默认策略：讲解、提问、阅读、练习与实践混合使用。用户反馈会持续修正 AI 的判断。</div></section>
+ <section class="setting-card"><h3>关于</h3><p>Nextstep · Personal Learning Agent<br>V1 Prototype · Local-first</p><div class="notice">当前页面是可交互前端原型。模型连接、数据库和真实决策服务尚未接入。</div></section></div>`}
+function openModal(mode){state.modalMode=mode;const titles={adjust:'调整当前行动',stuck:'告诉 AI 你卡在哪里',goal:'重新讨论你的目标'};const desc={adjust:'你可以告诉 AI 为什么不想做当前推荐，它会重新判断。',stuck:'描述你不理解的概念，AI 会判断是否需要建立临时支线。',goal:'目标可以扩大、缩小或改变。AI 会先评估已有成果如何复用。'};document.getElementById('modal-title').textContent=titles[mode];document.getElementById('modal-desc').textContent=desc[mode];document.getElementById('modal-input').value='';document.getElementById('modal').classList.add('show')}
+function closeModal(){document.getElementById('modal').classList.remove('show')}
+function submitModal(){const v=document.getElementById('modal-input').value.trim();if(!v){toast('先告诉 AI 你的想法');return}if(state.modalMode==='goal'){state.goal=v;state.goalDescription='目标已根据你的最新表达更新。真实版本中 AI 会先分析已有成果的复用情况，并与你确认变更。';toast('目标已在原型中更新')}else if(state.modalMode==='stuck'){state.branch=true;state.action='补充理解当前问题所需的前置知识';state.actionDescription='先解决阻碍当前学习的关键概念，只补充完成主线所必需的程度。';state.reason='你反馈了一个可能影响当前理解的问题，因此暂时离开主线进行最小补充。';state.time='约 10 分钟';toast('已创建临时支线（模拟）')}else{state.action='用更短的练习验证当前理解';state.actionDescription='根据你的反馈调整行动难度与投入。';state.reason='你刚才的反馈说明原推荐需要调整。';state.time='约 8 分钟';toast('已调整当前行动（模拟）')}closeModal();setPage(state.modalMode==='goal'?'goals':'today')}
+function toast(s){const t=document.getElementById('toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2300)}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+render();
+</script>
+</body>
+</html>
