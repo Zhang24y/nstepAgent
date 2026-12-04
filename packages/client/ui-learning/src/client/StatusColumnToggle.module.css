@@ -1,0 +1,5 @@
+/* The status column's header control. Tokens only. */
+
+.icon {
+  transform: scaleX(-1);
+}

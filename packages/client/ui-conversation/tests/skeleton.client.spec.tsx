@@ -331,6 +331,8 @@ function mount(
           useNotices={bindSnapshotSelector(wiring.notices)}
           useLexicon={bindSnapshotSelector(wiring.lexicon)}
           useMenuLauncher={bindSnapshotSelector(createSnapshotStore<string | null>(null))}
+          useContextMeter={bindSnapshotSelector(createSnapshotStore<boolean | undefined>(true))}
+          useAttachments={bindSnapshotSelector(createSnapshotStore<boolean | undefined>(true))}
           stop={stop}
           t={t}
           renderSlotChain={(_key, _owner, options) => options?.fallback}

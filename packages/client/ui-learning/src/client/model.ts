@@ -1,0 +1,402 @@
+/**
+ * The learning state as every page reads it, and the writes they make. React-free:
+ * the pages reach it through the `useLearning` hook the renderer binds to this observable.
+ */
+import type { Context } from '@deepseek-ai/cordis'
+import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+// Type-only: the stream carrier and its reconnection handling.
+import { RemoteSnapshotStream, type RemoteStreamCarrierFailure } from '@deepseek-ai/dsh-api-gateway/client'
+// Type-only: declares the `remoteAccess` Client service.
+import type {} from '@deepseek-ai/dsh-api-remote-access/client'
+// Type-only: pulls the generated `learning` Remote namespace into `ctx.remote`.
+import type {} from '@deepseek-ai/dsh-api-remotes/client'
+// Type-only: the `session` Remote namespace and the model catalog it returns.
+import type {} from '@deepseek-ai/dsh-api-session-controller/client'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
+import type {
+  CompleteResult, GapFlagId, LearningBaselineFrame, LearningChangedFrame, LearningExport, LearningFrame, LearningSnapshot,
+} from '@deepseek-ai/dsh-learning/types'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { GOAL_PANEL, TODAY_PANEL, type LearningPanelId } from './panels.ts'
+import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+
+/** Whether the learning state on screen follows the backend. */
+export type LearningConnection = 'connecting' | 'live' | 'offline'
+
+/** A request that failed, as the pages word it. */
+export interface LearningNotice {
+  readonly message: string
+}
+
+/** What the pages read. A new object is published only when something in it changed. */
+export interface LearningView {
+  readonly connection: LearningConnection
+  /** Null until the first snapshot arrives. */
+  readonly snapshot: LearningSnapshot | null
+  /** Requests in flight; a page disables its buttons while any is. */
+  readonly pending: number
+  /** The request that failed last; cleared by the next success and by `dismissNotice`. */
+  readonly notice: LearningNotice | null
+  /** Whether the frame has room to dock the status column beside the conversation; the column reports it. */
+  readonly dockable: boolean
+  /** Whether the status column is open over the conversation, for frames too narrow to dock it. */
+  readonly overlayOpen: boolean
+}
+
+/** How the frame shows the learning status column. */
+export interface StatusColumnPresentation {
+  /** Whether the column is on screen. */
+  readonly shown: boolean
+  /** Whether the column reserves a track beside the conversation. */
+  readonly track: boolean
+  /** Whether the column covers the conversation instead of sitting beside it. */
+  readonly fullscreen: boolean
+}
+
+/** How the model moves the learner between the conversation, the plugin's panels, and the status column. */
+export interface LearningNavigation {
+  /** Show one conversation in the main column. */
+  openSession(sessionId: SessionId): void
+  /** Show one of the learning panels, or the conversation with null. */
+  selectPanel(panel: LearningPanelId | null): void
+  /** Report the status column as shown: on a track beside the conversation, or covering it. */
+  showColumn(track: boolean, fullscreen: boolean): void
+  /** Report the status column as hidden. */
+  hideColumn(): void
+}
+
+const CARRIER_LOST: RemoteStreamCarrierFailure['code'] = 'gateway/carrier-lost'
+
+/**
+ * One learning state per browser: follows the `learning/follow` stream, carries every write the pages make,
+ * and reports each outcome as part of the same published view.
+ */
+export class LearningModel implements HostObservable<LearningView> {
+  private view: LearningView = {
+    connection: 'connecting', snapshot: null, pending: 0, notice: null, dockable: true, overlayOpen: false,
+  }
+  private readonly listeners = new Set<() => void>()
+  private control: RemoteSnapshotStream<LearningBaselineFrame, LearningChangedFrame> | null = null
+  private openSettings: ((sectionId?: string) => void) | null = null
+
+  /**
+   * @param ctx - Client root context carrying `remote` and `remoteAccess`.
+   * @param navigation - the frame's session and panel navigation.
+   */
+  constructor(
+    private readonly ctx: Pick<Context, 'remote' | 'remoteAccess'>,
+    private readonly navigation: LearningNavigation,
+  ) {}
+
+  /** @returns the current view; the same reference until something in it changes. */
+  readonly getSnapshot = (): LearningView => this.view
+
+  /**
+   * Observe the view.
+   * @param listener - called after each published change.
+   * @returns unsubscribe.
+   */
+  readonly subscribe = (listener: () => void): () => void => {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  /**
+   * Follow the learning state while the current Peer may.
+   * @returns disposer that stops the stream and its access observation.
+   */
+  follow(): () => void {
+    return this.ctx.remoteAccess.whenAccess('learning/follow', () => {
+      const stream = this.ctx.remote.$stream<LearningFrame>({
+        name: 'Learning state',
+        open: signal => this.ctx.remote.learning.follow(signal),
+        carrierFailed: () => { this.publish({ connection: 'offline' }) },
+        ended: (): RemoteStreamCarrierFailure => Object.assign(
+          new Error('Learning state stream ended'), { code: CARRIER_LOST },
+        ),
+      })
+      const control = new RemoteSnapshotStream<LearningBaselineFrame, LearningChangedFrame>(stream, {
+        name: 'Learning state',
+        isSnapshot: (frame): frame is LearningBaselineFrame => frame.type === 'baseline',
+        replace: (frame) => { this.accept(frame.state) },
+        update: (frame) => { this.accept(frame.state) },
+        failed: (error) => {
+          this.publish({ connection: 'offline' })
+          console.error('[learning] Learning state could not be followed:', error)
+        },
+      })
+      this.control = control
+      control.start()
+      return () => {
+        this.control = null
+        void control.dispose()
+      }
+    })
+  }
+
+  /** Open a new generation of the stream after the carrier was lost; the next baseline replaces the view. */
+  reconnect(): void {
+    if (this.view.connection !== 'offline') return
+    this.publish({ connection: 'connecting' })
+    this.control?.restart()
+  }
+
+  /** Record how the settings shell opens its panel; the null-rendering `settings.notice` occupant reports it. */
+  readonly reportOpenSettings = (open: (sectionId?: string) => void): void => {
+    this.openSettings = open
+  }
+
+  /** Record whether the frame can dock the status column; the column reports it on every frame resize. */
+  readonly reportDockable = (dockable: boolean): void => {
+    if (dockable !== this.view.dockable) this.publish({ dockable })
+  }
+
+  /**
+   * Open or close the status column over the conversation.
+   * @param open - whether the status column covers the conversation.
+   */
+  readonly setOverlay = (open: boolean): void => {
+    if (open !== this.view.overlayOpen) this.publish({ overlayOpen: open })
+  }
+
+  /**
+   * Report whether the status column is open over the conversation.
+   * @returns whether the status column is open over the conversation.
+   */
+  readonly isOverlayOpen = (): boolean => this.view.overlayOpen
+
+  /** Clear the last failure. */
+  readonly dismissNotice = (): void => { this.publish({ notice: null }) }
+
+  /** Show the learning pages' settings section, or the Models page when a section id is given. */
+  readonly settings = (sectionId?: string): void => {
+    this.openSettings?.(sectionId)
+  }
+
+  /** Show the Today panel. */
+  readonly showToday = (): void => { this.navigation.selectPanel(TODAY_PANEL) }
+
+  /** Show the Goal panel. */
+  readonly showGoal = (): void => { this.navigation.selectPanel(GOAL_PANEL) }
+
+  /**
+   * Show one conversation in the main column.
+   * @param sessionId - the conversation to show.
+   */
+  readonly open = (sessionId: SessionId): void => { this.navigation.openSession(sessionId) }
+
+  /**
+   * Report how the frame shows the status column.
+   * @param presentation - shown or hidden, on a track or covering the conversation.
+   */
+  readonly presentColumn = (presentation: StatusColumnPresentation): void => {
+    if (presentation.shown) this.navigation.showColumn(presentation.track, presentation.fullscreen)
+    else this.navigation.hideColumn()
+  }
+
+  /**
+   * Start or continue the goal dialogue with something the learner said, then show that conversation.
+   * @param text - the learner's words.
+   */
+  async say(text: string): Promise<void> {
+    const sessionId = await this.call(() => this.ctx.remote.learning.sayToGoal(text))
+    if (sessionId !== null) this.open(sessionId)
+  }
+
+  /** Confirm the goal understanding or change that waits; the decision for the first step follows on the Today page. */
+  async confirmGoal(): Promise<void> {
+    if (await this.call(() => this.ctx.remote.learning.confirmGoal()) !== null) this.showToday()
+  }
+
+  /**
+   * Decline what waits; an optional note continues the conversation that proposed it.
+   * @param note - what the learner wants changed.
+   * @returns whether the request succeeded.
+   */
+  declineGoal(note: string): Promise<boolean> {
+    return this.run(() => this.ctx.remote.learning.declineGoal(note))
+  }
+
+  /** Start the recommended step, or return to the one in progress, and show its conversation. */
+  async start(): Promise<void> {
+    const sessionId = await this.call(() => this.ctx.remote.learning.startAction())
+    if (sessionId !== null) this.open(sessionId)
+  }
+
+  /**
+   * Decline the recommended step; the next step is decided again with the reason.
+   * @param reason - why the learner declined it.
+   * @returns whether the request succeeded.
+   */
+  adjust(reason: string): Promise<boolean> {
+    return this.run(() => this.ctx.remote.learning.adjustAction(reason))
+  }
+
+  /**
+   * Ask to complete the current step. A verification that starts takes the learner back to the conversation.
+   * @returns what happened, or null when the request failed.
+   */
+  async complete(): Promise<CompleteResult | null> {
+    const result = await this.call(() => this.ctx.remote.learning.requestComplete())
+    if (result?.kind === 'verify') this.open(result.sessionId)
+    return result
+  }
+
+  /**
+   * Leave the innermost branch; its saved mainline step comes back as the next step.
+   * @returns whether the request succeeded.
+   */
+  returnToMainline(): Promise<boolean> {
+    return this.run(() => this.ctx.remote.learning.returnToMainline())
+  }
+
+  /**
+   * Agree to fill a reported gap.
+   * @param flagId - the reported gap.
+   * @returns whether the request succeeded.
+   */
+  acceptGap(flagId: GapFlagId): Promise<boolean> {
+    return this.run(() => this.ctx.remote.learning.acceptGap(flagId))
+  }
+
+  /**
+   * Decline a reported gap.
+   * @param flagId - the reported gap.
+   * @returns whether the request succeeded.
+   */
+  dismissGap(flagId: GapFlagId): Promise<boolean> {
+    return this.run(() => this.ctx.remote.learning.dismissGap(flagId))
+  }
+
+  /**
+   * Pause the goal; nothing is decided or started until it resumes.
+   * @returns whether the request succeeded.
+   */
+  pauseGoal(): Promise<boolean> {
+    return this.run(() => this.ctx.remote.learning.pauseGoal())
+  }
+
+  /**
+   * Resume the paused goal.
+   * @returns whether the request succeeded.
+   */
+  resumeGoal(): Promise<boolean> {
+    return this.run(() => this.ctx.remote.learning.resumeGoal())
+  }
+
+  /**
+   * Mark the goal completed.
+   * @returns whether the request succeeded.
+   */
+  completeGoal(): Promise<boolean> {
+    return this.run(() => this.ctx.remote.learning.completeGoal())
+  }
+
+  /**
+   * Run the failed next-step decision again.
+   * @returns whether the request succeeded.
+   */
+  retryDecision(): Promise<boolean> {
+    return this.run(() => this.ctx.remote.learning.retryDecision())
+  }
+
+  /**
+   * Read every learning record for a backup file.
+   * @returns every learning record for a backup file, or null when the read failed.
+   */
+  exportData(): Promise<LearningExport | null> {
+    return this.call(() => this.ctx.remote.learning.exportData())
+  }
+
+  /**
+   * Replace every learning record with a backup's contents.
+   * @param data - a backup produced by `exportData`.
+   * @returns whether the request succeeded.
+   */
+  restoreData(data: LearningExport): Promise<boolean> {
+    return this.run(() => this.ctx.remote.learning.restoreData(data))
+  }
+
+  /**
+   * Delete every learning record.
+   * @returns whether the request succeeded.
+   */
+  clearData(): Promise<boolean> {
+    return this.run(() => this.ctx.remote.learning.clearData())
+  }
+
+  /**
+   * Run one request and publish its outcome.
+   * @returns the result, or null when the request failed.
+   */
+  private async call<T>(request: () => Promise<RemoteResult<T>>): Promise<T | null> {
+    this.publish({ pending: this.view.pending + 1 })
+    try {
+      const result = await request()
+      if (!result.ok) {
+        this.publish({ notice: { message: result.error.message } })
+        return null
+      }
+      this.publish({ notice: null })
+      return result.value
+    } catch (error: unknown) {
+      this.publish({ notice: { message: error instanceof Error ? error.message : String(error) } })
+      return null
+    } finally {
+      this.publish({ pending: this.view.pending - 1 })
+    }
+  }
+
+  /**
+   * Read the live model catalog and the model in use.
+   * @returns the catalog, or null when it could not be read.
+   */
+  async modelCatalog(): Promise<ModelCatalog | null> {
+    const result = await this.ctx.remote.session.modelCatalog()
+    return result.ok ? result.value : null
+  }
+
+  /**
+   * Call a listener whenever the model catalog may have changed: an adapter, a model list, a setting,
+   * or a credential was updated. A provider offers no model until its key is stored, so saving a key
+   * on the Models page changes the catalog.
+   * @param listener - called after each such event.
+   * @returns unsubscribe.
+   */
+  readonly watchCatalog = (listener: () => void): () => void => {
+    const events = [
+      'llm/adapters-updated', 'llm/models-updated', 'settings/document-updated',
+      'credentials/record-updated', 'credentials/reference-updated',
+    ] as const
+    const stops = events.map(event => this.ctx.remote.$on(event, listener))
+    return () => { for (const stop of stops) stop() }
+  }
+
+  /**
+   * Choose the model every next-step decision and every new learning conversation uses.
+   * @param provider - provider route.
+   * @param model - model id inside that provider.
+   * @returns whether the choice was saved.
+   */
+  async chooseModel(provider: string, model: string): Promise<boolean> {
+    return this.run(() => this.ctx.remote.learning.selectModel({ provider, model }))
+  }
+
+  /**
+   * Run one request that returns nothing.
+   * @returns whether it succeeded.
+   */
+  private async run(request: () => Promise<RemoteResult<void>>): Promise<boolean> {
+    return await this.call(request) !== null
+  }
+
+  private accept(state: LearningSnapshot): void {
+    this.publish({ connection: 'live', snapshot: state })
+  }
+
+  private publish(change: Partial<LearningView>): void {
+    this.view = { ...this.view, ...change }
+    notifySubscribers(this.listeners, '[learning] Learning state')
+  }
+}

@@ -848,6 +848,11 @@ export type Config = ModelsConfig
 export interface ModelsConfig {
   /** Offer the browser API-key step automatically when no native shell owns credential onboarding. */
   credentialOnboarding: Volatile<boolean>
+  /**
+   * Whether the product's preview notice is offered once on a new browser. Unset keeps it; a product that
+   * ships without the notice sets false.
+   */
+  welcomeNotice?: Volatile<boolean>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-settings-models -->
@@ -2664,6 +2669,37 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-jobs-local -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-learning -->
+<a id="deepseek-aidsh-learning"></a>
+
+## `@deepseek-ai/dsh-learning`
+
+- `inject`: `agents` · `sessions` · `agentDefaultModel` · `agentPresets` · `llm`
+- `source`: [`packages/learning/learning/src/index.ts:106`](../packages/learning/learning/src/index.ts)
+
+```ts config-catalog
+/** Deployment-varying choices of the learning agent. */
+export interface Config {
+  /** SQLite file holding the learning records; defaults to `data/learning/learning.sqlite` under the Harness home. */
+  databasePath?: string
+  /** Working directory of every learning conversation; defaults to `data/learning/workspace` under the Harness home. */
+  workspaceDirectory?: string
+  /** Days a demonstrated knowledge item goes unassessed before it is due for review. */
+  reviewIntervalDays?: number
+  /** Rejected submissions the next-step decision tolerates before it fails. */
+  maxDecisionRetries?: number
+  /** Longest wait for one next-step decision, in milliseconds. */
+  decisionTimeoutMs?: number
+  /** Run time `run_snippet` allows when the model asks for none, in seconds. */
+  codeTimeoutSeconds?: number
+  /** Longest run time `run_snippet` allows the model to ask for, in seconds. */
+  codeMaxTimeoutSeconds?: number
+  /** Most characters of stdout, and of stderr, that `run_snippet` returns. */
+  codeMaxOutputChars?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-learning -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-linear -->
 <a id="deepseek-aidsh-linear"></a>
@@ -6219,6 +6255,7 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-input-trigger` | — | [`packages/client/ui-input-trigger/src/index.ts`](../packages/client/ui-input-trigger/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-jobs` | — | [`packages/client/ui-jobs/src/index.ts`](../packages/client/ui-jobs/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-layout` | — | [`packages/client/ui-layout/src/index.ts`](../packages/client/ui-layout/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-learning` | — | [`packages/client/ui-learning/src/index.ts`](../packages/client/ui-learning/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-message-feedback` | — | [`packages/client/ui-message-feedback/src/index.ts`](../packages/client/ui-message-feedback/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-model-selection` | — | [`packages/client/ui-model-selection/src/index.ts`](../packages/client/ui-model-selection/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-open-in-app` | — | [`packages/client/ui-open-in-app/src/index.ts`](../packages/client/ui-open-in-app/src/index.ts) |
@@ -6388,6 +6425,7 @@ export interface Config {
 | `@deepseek-ai/dsh-llm-mock-server` | — | [`packages/test-support/llm-mock-server/src/index.ts`](../packages/test-support/llm-mock-server/src/index.ts) |
 | `@deepseek-ai/dsh-loader-smoke` | — | [`packages/test-support/loader-smoke/src/index.ts`](../packages/test-support/loader-smoke/src/index.ts) |
 | `@deepseek-ai/dsh-native-command` | — | [`packages/util/native-command/src/index.ts`](../packages/util/native-command/src/index.ts) |
+| `@deepseek-ai/dsh-nstep-app` | — | [`packages/bundle/nstep-app/src/index.ts`](../packages/bundle/nstep-app/src/index.ts) |
 | `@deepseek-ai/dsh-office-frame-forwarding-bundle` | — | [`packages/experimental/office-frame-forwarding-bundle/src/index.ts`](../packages/experimental/office-frame-forwarding-bundle/src/index.ts) |
 | `@deepseek-ai/dsh-official-bundles` | — | [`packages/util/official-bundles/src/index.ts`](../packages/util/official-bundles/src/index.ts) |
 | `@deepseek-ai/dsh-output-retention` | — | [`packages/util/output-retention/src/index.ts`](../packages/util/output-retention/src/index.ts) |

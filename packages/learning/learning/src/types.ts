@@ -1,0 +1,565 @@
+/**
+ * Wire and domain types of the learning agent: goals, actions, branches,
+ * knowledge items, evidence, gap flags, and the next-step decision.
+ * Browser-safe: no Node or Cordis imports.
+ * @module @deepseek-ai/dsh-learning/types
+ */
+
+import type { Branded } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type {} from '@deepseek-ai/dsh-typert-protocol'
+
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface RemoteErrorDetailsMap {
+    /** The learner's input was blank. */
+    'learning/blank-input': Record<string, never>
+    /** There is no goal to act on. */
+    'learning/no-goal': Record<string, never>
+    /** The goal is not paused. */
+    'learning/not-paused': Record<string, never>
+    /** No goal change waits for the learner. */
+    'learning/no-proposal': Record<string, never>
+    /** There is no action to start or adjust. */
+    'learning/no-action': Record<string, never>
+    /** There is no branch to leave. */
+    'learning/no-branch': Record<string, never>
+    /** The gap report does not exist or no longer waits. */
+    'learning/no-gap': Record<string, never>
+    /** The file is not a learning backup this build understands. */
+    'learning/bad-backup': Record<string, never>
+    /** The model choice names no provider or no model. */
+    'learning/invalid-model': Record<string, never>
+    /** The provider does not offer the chosen model. */
+    'learning/unknown-model': Record<string, never>
+  }
+}
+
+/** Identity of a learning goal. */
+export type GoalId = Branded<'LearningGoalId'>
+/** Identity of a learning action (one next step). */
+export type ActionId = Branded<'LearningActionId'>
+/** Identity of a branch (a side trip that fills a knowledge gap). */
+export type BranchId = Branded<'LearningBranchId'>
+/** Identity of a knowledge item. */
+export type KnowledgeId = Branded<'LearningKnowledgeId'>
+/** Identity of an evidence record. */
+export type EvidenceId = Branded<'LearningEvidenceId'>
+/** Identity of a gap flag reported by the tutoring agent. */
+export type GapFlagId = Branded<'LearningGapFlagId'>
+
+/** Lifecycle of a learning goal. */
+export type LearningGoalStatus = 'exploring' | 'active' | 'paused' | 'completed' | 'archived'
+
+/** Kind of work one action asks the learner to do. */
+export type LearningActionType = 'learn' | 'practice' | 'read' | 'build' | 'review' | 'explore' | 'clarify'
+
+/** Tools an action's conversation may use. */
+export type LearningToolTier = 'none' | 'code' | 'full'
+
+/** Lifecycle of a learning action. */
+export type LearningActionStatus =
+  | 'recommended'
+  | 'in_progress'
+  | 'awaiting_verification'
+  | 'completed'
+  | 'paused'
+  | 'replaced'
+
+/** Lifecycle of a branch. */
+export type LearningBranchStatus = 'in_progress' | 'awaiting_verification' | 'finished' | 'abandoned'
+
+/** How well a knowledge item is mastered. `demonstrated` requires passing evidence. */
+export type LearningMastery = 'unknown' | 'introduced' | 'developing' | 'demonstrated' | 'needs_review'
+
+/** Kind of evidence that a learner produced something. */
+export type LearningEvidenceType = 'recall' | 'explanation' | 'exercise' | 'code' | 'summary'
+
+/** Lifecycle of a gap flag. */
+export type LearningGapFlagStatus = 'open' | 'accepted' | 'dismissed'
+
+/** The decision the next-step call submits. */
+export type LearningDecision =
+  | 'start_learning'
+  | 'practice'
+  | 'read'
+  | 'build'
+  | 'review'
+  | 'clarify_goal'
+  | 'start_branch'
+  | 'resume_mainline'
+  | 'pause'
+
+/** Why the next-step decision ran. */
+export type LearningTrigger =
+  | 'goal_confirmed'
+  | 'action_completed'
+  | 'verify_failed_twice'
+  | 'gap_flag'
+  | 'adjust'
+  | 'branch_abandoned'
+  | 'resume'
+  | 'goal_revised'
+  | 'retry'
+
+/** Which world a conversation session runs in. */
+export type LearningSessionMode = 'onboarding' | 'teach' | 'decide'
+
+/** Product state derived from the stored records. */
+export type LearningAppState =
+  | 'onboarding'
+  | 'exploring_goal'
+  | 'awaiting_decision'
+  | 'waiting_for_action'
+  | 'action_in_progress'
+  | 'branch_in_progress'
+  | 'awaiting_verification'
+  | 'revising_goal'
+  | 'paused'
+  | 'blocked'
+  | 'goal_completed'
+
+/** A learning goal. Identity survives revisions; `version` counts confirmed revisions. */
+export interface LearningGoal {
+  id: GoalId
+  title: string
+  description: string
+  /** The agent's restatement of what the learner wants, in the learner's terms. */
+  aiUnderstanding: string
+  status: LearningGoalStatus
+  version: number
+  createdAt: string
+  updatedAt: string
+}
+
+/** Kind of a recorded goal change. */
+export type LearningGoalEventKind = 'create' | 'revise' | 'pause' | 'resume' | 'complete' | 'archive'
+
+/** One recorded goal change. */
+export interface LearningGoalEvent {
+  id: string
+  goalId: GoalId
+  kind: LearningGoalEventKind
+  fromVersion: number
+  toVersion: number
+  changeReason: string
+  status: 'proposed' | 'confirmed' | 'rejected'
+  createdAt: string
+  confirmedAt: string | null
+}
+
+/** A goal change together with the complete goal before and after it, as the store and an export carry it. */
+export interface LearningGoalChange extends LearningGoalEvent {
+  before: LearningGoal | null
+  after: LearningGoal
+  /** The agent's submission when the change is a proposal awaiting the learner; null otherwise. */
+  proposal: LearningGoalProposal | null
+}
+
+/** A goal understanding or revision proposed by the agent and awaiting the learner's confirmation. */
+export interface LearningGoalProposal {
+  id: string
+  kind: 'create' | 'revise'
+  title: string
+  description: string
+  aiUnderstanding: string
+  baseline: string
+  expectations: string
+  timeConstraint: string
+  changeReason: string
+  createdAt: string
+}
+
+/** One learning action: the next step, a finished step, or a step inside a branch. */
+export interface LearningAction {
+  id: ActionId
+  goalId: GoalId
+  branchId: BranchId | null
+  actionType: LearningActionType
+  title: string
+  description: string
+  /** Why the agent chose this action. */
+  rationale: string
+  /** Verifiable conditions; evidence must cover every one before the action completes. */
+  successCriteria: string[]
+  estimatedMinutes: number | null
+  toolTier: LearningToolTier
+  status: LearningActionStatus
+  verifyFailedCount: number
+  /** Order in which the agent proposed this action within its goal. */
+  sequence: number
+  /** Conversation session hosting this action, once started. */
+  sessionId: SessionId | null
+  createdAt: string
+  startedAt: string | null
+  completedAt: string | null
+}
+
+/** A side trip that fills a knowledge gap; nests at most three deep. */
+export interface LearningBranch {
+  id: BranchId
+  goalId: GoalId
+  parentBranchId: BranchId | null
+  /** 1 for a branch off the mainline, up to the depth limit. */
+  depth: number
+  sourceActionId: ActionId
+  sourceActionTitle: string
+  knowledgeGap: string
+  whyRequired: string
+  minimumScope: string
+  minimumSuccessCriteria: string[]
+  exitCondition: string
+  returnPoint: string
+  returnActionId: ActionId | null
+  status: LearningBranchStatus
+  createdAt: string
+  closedAt: string | null
+}
+
+/** One knowledge item and its mastery. */
+export interface LearningKnowledgeItem {
+  id: KnowledgeId
+  goalId: GoalId
+  concept: string
+  description: string
+  mastery: LearningMastery
+  lastAssessedAt: string | null
+  updatedAt: string
+}
+
+/** Something the learner produced, with the action and criteria it demonstrates. */
+export interface LearningEvidence {
+  id: EvidenceId
+  actionId: ActionId
+  knowledgeId: KnowledgeId | null
+  concept: string
+  evidenceType: LearningEvidenceType
+  /** The learner's words or code, quoted. */
+  content: string
+  outcome: 'pass' | 'fail'
+  /** Indexes into the action's `successCriteria` this record demonstrates. */
+  criterionIndexes: number[]
+  createdAt: string
+}
+
+/** A knowledge gap the tutoring agent reported; the learner decides whether to branch. */
+export interface LearningGapFlag {
+  id: GapFlagId
+  actionId: ActionId
+  gap: string
+  whyItBlocks: string
+  minimumNeeded: string
+  status: LearningGapFlagStatus
+  createdAt: string
+}
+
+/** The next-step decision is not running. */
+export interface LearningDecisionIdle {
+  phase: 'idle'
+}
+
+/** The next-step decision is running for one trigger. */
+export interface LearningDecisionRunning {
+  phase: 'running'
+  trigger: LearningTrigger
+}
+
+/** The next-step decision failed; the previous state is unchanged. */
+export interface LearningDecisionFailed {
+  phase: 'failed'
+  trigger: LearningTrigger
+  error: string
+}
+
+/** Status of the background next-step decision. */
+export type LearningDecisionStatus = LearningDecisionIdle | LearningDecisionRunning | LearningDecisionFailed
+
+/** One row of the learning path shown beside the conversation. */
+export interface LearningPathItem {
+  actionId: ActionId
+  branchId: BranchId | null
+  depth: number
+  title: string
+  actionType: LearningActionType
+  status: LearningActionStatus
+  sequence: number
+}
+
+/** The action that just completed, to acknowledge on the Today page. */
+export interface LearningCompletion {
+  actionId: ActionId
+  title: string
+  completedAt: string
+}
+
+/** A verification waiting for the learner's answers. */
+export interface LearningVerification {
+  actionId: ActionId
+  pendingCriteria: number[]
+}
+
+/** The goal dialogue session that is open. */
+export interface LearningGoalDialogue {
+  sessionId: SessionId
+  kind: 'create' | 'revise'
+}
+
+/** The model the learner chose for every next-step decision and every new learning conversation. */
+export interface LearningModelChoice {
+  /** Provider route, as the Models page lists it. */
+  readonly provider: string
+  /** Model id inside that provider. */
+  readonly model: string
+}
+
+/** Everything the Today page, the right column, and the Goal page render. */
+export interface LearningSnapshot {
+  /** Grows on every stored change; equal values mean an unchanged snapshot. */
+  revision: number
+  state: LearningAppState
+  /** False until a model route is selected and its key is stored; no learning conversation can run then. */
+  modelConfigured: boolean
+  /** The learner's baseline, expectations, and time, as the goal dialogue recorded them. */
+  profile: LearningProfileText | null
+  goal: LearningGoal | null
+  goalProposal: LearningGoalProposal | null
+  /** True while a suggested pause waits for the learner. */
+  pauseProposal: boolean
+  goalDialogue: LearningGoalDialogue | null
+  recommendedAction: LearningAction | null
+  currentAction: LearningAction | null
+  verification: LearningVerification | null
+  branchStack: LearningBranch[]
+  path: LearningPathItem[]
+  knowledge: LearningKnowledgeItem[]
+  recentActions: LearningAction[]
+  /** Evidence recorded for the current or recommended action. */
+  evidence: LearningEvidence[]
+  gapFlags: LearningGapFlag[]
+  decision: LearningDecisionStatus
+  lastCompleted: LearningCompletion | null
+  goalEvents: LearningGoalEvent[]
+}
+
+/** Baseline frame of the `learning/follow` stream. */
+export interface LearningBaselineFrame {
+  type: 'baseline'
+  state: LearningSnapshot
+}
+
+/** Change frame of the `learning/follow` stream`. */
+export interface LearningChangedFrame {
+  type: 'changed'
+  state: LearningSnapshot
+}
+
+/** Frames of the `learning/follow` stream: a complete snapshot, then every new one. */
+export type LearningFrame = LearningBaselineFrame | LearningChangedFrame
+
+/** The learner's baseline, preferences, and constraints as free text. */
+export interface LearningProfileText {
+  /** What the learner already knows and has done. */
+  baseline: string
+  /** What the learner wants to be able to do. */
+  expectations: string
+  /** Time the learner can invest. */
+  timeConstraint: string
+}
+
+/** A portable copy of every learning record, for export and restore. */
+export interface LearningExport {
+  format: 'nstep-learning-backup'
+  version: number
+  exportedAt: string
+  profile: LearningProfileText | null
+  goals: LearningGoal[]
+  goalEvents: LearningGoalChange[]
+  actions: LearningAction[]
+  knowledge: LearningKnowledgeItem[]
+  evidence: LearningEvidence[]
+  branches: LearningBranch[]
+  gapFlags: LearningGapFlag[]
+}
+
+/** The proposal the goal-dialogue agent submits with `submit_goal_proposal`. */
+export interface GoalProposalSubmission {
+  kind: 'create' | 'revise'
+  title: string
+  description: string
+  understanding: string
+  baseline: string
+  expectations: string
+  timeConstraint: string
+  changeReason: string
+}
+
+/** One evidence record the tutoring agent submits with `record_evidence`. */
+export interface EvidenceSubmission {
+  concept: string
+  evidenceType: LearningEvidenceType
+  content: string
+  outcome: 'pass' | 'fail'
+  criteria: number[]
+}
+
+/** What recording evidence told the tutoring agent about the action's coverage. */
+export interface EvidenceResult {
+  coveredCriteria: number[]
+  pendingCriteria: number[]
+  allCovered: boolean
+}
+
+/** A knowledge gap the tutoring agent reports with `flag_gap`. */
+export interface GapFlagSubmission {
+  gap: string
+  whyItBlocks: string
+  minimumNeeded: string
+}
+
+/** A goal change the tutoring agent proposes with `propose_goal_change`. */
+export interface GoalChangeSubmission {
+  title: string
+  description: string
+  reason: string
+  reuseAnalysis: string
+}
+
+/** Per-criterion verdict the tutoring agent submits with `submit_verification`. */
+export interface VerificationVerdict {
+  index: number
+  concept: string
+  passed: boolean
+  feedback: string
+}
+
+/** What a verification changed. */
+export interface VerificationResult {
+  /** True when the evidence now covers every criterion and the action completed. */
+  completed: boolean
+  pendingCriteria: number[]
+}
+
+/** The next action proposed by the next-step decision. */
+export interface NextActionProposal {
+  actionType: LearningActionType
+  title: string
+  description: string
+  estimatedMinutes: number | null
+  successCriteria: string[]
+  relatedKnowledge: string[]
+  toolTier: LearningToolTier
+}
+
+/** The branch proposed by the next-step decision. */
+export interface BranchProposal {
+  knowledgeGap: string
+  whyRequired: string
+  minimumScope: string
+  successCriteria: string[]
+  exitCondition: string
+  returnPoint: string
+}
+
+/** One knowledge-item state the next-step decision reports. */
+export interface KnowledgeUpdate {
+  concept: string
+  description: string
+  mastery: LearningMastery
+}
+
+/** The decision object the next-step call submits with `submit_next_step`. */
+export interface NextStepSubmission {
+  decision: LearningDecision
+  rationale: string
+  confidence: number | null
+  /** What happened in the dialogue that just ended; stored as the session summary. */
+  sessionSummary: string
+  knowledgeUpdates: KnowledgeUpdate[]
+  nextAction: NextActionProposal | null
+  branchProposal: BranchProposal | null
+}
+
+/** The goal as the next-step decision reads it. */
+export interface DecisionGoal {
+  title: string
+  description: string
+  understanding: string
+  status: LearningGoalStatus
+}
+
+/** One knowledge item as the next-step decision reads it. */
+export interface DecisionKnowledge {
+  concept: string
+  description: string
+  mastery: LearningMastery
+  lastAssessedAt: string | null
+}
+
+/** One evidence record as the next-step decision reads it. */
+export interface DecisionEvidence {
+  concept: string
+  evidenceType: LearningEvidenceType
+  outcome: string
+  criterionIndexes: number[]
+  createdAt: string
+}
+
+/** One past action as the next-step decision reads it. */
+export interface DecisionAction {
+  sequence: number
+  title: string
+  actionType: LearningActionType
+  status: LearningActionStatus
+  depth: number
+}
+
+/** One active branch as the next-step decision reads it. */
+export interface DecisionBranch {
+  depth: number
+  knowledgeGap: string
+  minimumSuccessCriteria: string[]
+  exitCondition: string
+  returnPoint: string
+  coveredCriteria: number[]
+}
+
+/** One open gap flag as the next-step decision reads it. */
+export interface DecisionGapFlag {
+  gap: string
+  whyItBlocks: string
+  minimumNeeded: string
+}
+
+/** The learning context handed to the next-step decision. */
+export interface DecisionContext {
+  trigger: LearningTrigger
+  triggerDetail: string
+  goal: DecisionGoal
+  profile: LearningProfileText
+  knowledge: DecisionKnowledge[]
+  recentEvidence: DecisionEvidence[]
+  actionHistory: DecisionAction[]
+  branchStack: DecisionBranch[]
+  openGapFlags: DecisionGapFlag[]
+  dialogueTail: string
+}
+
+/** Asking to complete succeeded: every criterion already had passing evidence. */
+export interface CompleteDone {
+  kind: 'completed'
+}
+
+/** Asking to complete started a verification of the listed criteria in the action's session. */
+export interface CompleteVerify {
+  kind: 'verify'
+  pendingCriteria: number[]
+  sessionId: SessionId
+}
+
+/** Asking to complete did nothing; there is no completable action. */
+export interface CompleteUnavailable {
+  kind: 'unavailable'
+  error: string
+}
+
+/** Result of asking to complete the current action. */
+export type CompleteResult = CompleteDone | CompleteVerify | CompleteUnavailable

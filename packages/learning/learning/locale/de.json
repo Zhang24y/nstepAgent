@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Lern-Agent",
+    "description": "Speichert Lernziele, Aktionen und Nachweise und entscheidet den nächsten Schritt des Lernenden."
+  }
+}

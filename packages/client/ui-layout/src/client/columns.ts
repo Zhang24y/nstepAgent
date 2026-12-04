@@ -28,7 +28,11 @@ export const RIGHTBAR_MIN = 300
 /** Maximum normal right panel width as a fraction of the frame. */
 export const RIGHTBAR_MAX_RATIO = 0.7
 /** First-open right panel preference as a fraction of the frame. */
-export const RIGHTBAR_DEFAULT_RATIO = 0.45
+/**
+ * First-open right panel width as a fraction of the frame. The learning status column is a narrow
+ * inspector (it floors at RIGHTBAR_MIN below about 1250px), not the 45% work surface of the coding product.
+ */
+export const RIGHTBAR_DEFAULT_RATIO = 0.24
 
 /**
  * Clamp a panel width into its contract range.

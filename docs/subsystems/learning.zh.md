@@ -1,0 +1,210 @@
+# Learning
+
+[English](learning.md) | 中文
+
+Learning 子系统由 [`@deepseek-ai/dsh-learning`](../../packages/learning/learning/README.zh.md) 拥有，由 [`@deepseek-ai/dsh-client-ui-learning`](../../packages/client/ui-learning/README.zh.md) 渲染。它一次只给一位学习者一个下一步：目标在一段简短的对话里定下来，每一步的完成标准都要有学习者自己的证据，下一步在一次对学习者隐藏的模型会话里决定。行为、配置、提示词和限制见[包 README](../../packages/learning/learning/README.zh.md)。
+
+源码：[`packages/learning/learning/src/index.ts`](../../packages/learning/learning/src/index.ts)
+
+## 服务
+
+`ctx.learning` 是一个 Host 服务，公开方法就是 `learning` Remote 命名空间：浏览器跟随 `follow`（一份完整快照，之后是每一次变化）并调用各个写入方法，别的一概不改学习者的记录。每次写入都在一个 SQLite 事务里完成，最后给出一份新的完整 `LearningSnapshot`。
+
+## 定下一步
+
+`submit_next_step` 是定下一步那段会话唯一的工具。一份提交被 JSON schema 拒绝，和被领域规则拒绝一样计入 `maxDecisionRetries`；每次拒绝都点名字段，模型一次重试就能改对。
+
+## 记录与对话
+
+记录保存在产品数据目录下的一个 SQLite 数据库里；对话原文留在 Session 日志里。在学习数据设置页做的备份只包含记录。
+
+## 使用方
+
+| 使用方 | 角色 |
+|---|---|
+| [`@deepseek-ai/dsh-client-ui-learning`](../../packages/client/ui-learning/README.zh.md) | 跟随快照流，渲染今天页、目标页、学习状态栏、最近学习和各个设置页。 |
+
+<!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
+
+<a id="cordis-surface"></a>
+
+## Cordis API
+
+Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxlearning--learningservice"></a>
+
+### `ctx.learning` — `LearningService`
+
+The learning agent service.
+
+```ts cordis-catalog
+/**
+ * Build everything the pages render from the store and the in-memory run state.
+ * @returns everything the pages render, derived from the store and the in-memory run state.
+ */
+snapshot(): LearningSnapshot
+
+/**
+ * Read the complete learning state.
+ * @returns the complete learning state.
+ */
+@Remote read(): LearningSnapshot
+
+/**
+ * Follow the learning state; every connection starts with a complete snapshot.
+ * @param signal - generation cancellation.
+ * @returns the baseline snapshot and every later one.
+ */
+@Remote({ mode: 'stream' }) async *follow(signal: AbortSignal): AsyncIterable<LearningFrame>
+
+/**
+ * Start or continue the goal dialogue with something the learner said.
+ * @param text - the learner's words.
+ * @param signal - request cancellation.
+ * @returns the conversation session that carries the dialogue.
+ */
+@Remote async sayToGoal(text: string, signal: AbortSignal): Promise<SessionId>
+
+/**
+ * Apply the goal proposal that waits for the learner.
+ * @param signal - request cancellation.
+ */
+@Remote async confirmGoal(signal: AbortSignal): Promise<void>
+
+/**
+ * Decline the waiting goal proposal; the goal dialogue continues with the learner's note.
+ * @param note - what the learner wants changed.
+ * @param signal - request cancellation.
+ */
+@Remote async declineGoal(note: string, signal: AbortSignal): Promise<void>
+
+/**
+ * Start the recommended action, or return to the one in progress.
+ * @param signal - request cancellation.
+ * @returns the conversation session that carries the action.
+ */
+@Remote async startAction(signal: AbortSignal): Promise<SessionId>
+
+/**
+ * Replace the recommended action because the learner declined it.
+ * @param reason - why the learner declined it.
+ * @param signal - request cancellation.
+ */
+@Remote async adjustAction(reason: string, signal: AbortSignal): Promise<void>
+
+/**
+ * Ask to complete the current action. It completes at once when passing evidence
+ * already covers every success criterion; otherwise a verification starts.
+ * @param signal - request cancellation.
+ * @returns what happened.
+ */
+@Remote async requestComplete(signal: AbortSignal): Promise<CompleteResult>
+
+/**
+ * Leave the innermost branch and put its saved mainline action back as the next step.
+ * @param signal - request cancellation.
+ */
+@Remote async returnToMainline(signal: AbortSignal): Promise<void>
+
+/**
+ * Agree to fill a reported gap; the next-step decision decides how.
+ * @param flagId - the reported gap.
+ * @param signal - request cancellation.
+ */
+@Remote async acceptGap(flagId: GapFlagId, signal: AbortSignal): Promise<void>
+
+/**
+ * Decline a reported gap.
+ * @param flagId - the reported gap.
+ * @param signal - request cancellation.
+ */
+@Remote async dismissGap(flagId: GapFlagId, signal: AbortSignal): Promise<void>
+
+/**
+ * Choose the model every next-step decision and every new learning conversation uses. A
+ * conversation already open keeps the model it started with.
+ * @param choice - provider route and model id, as the Models page lists them.
+ * @param signal - request cancellation.
+ * @throws RemoteError when the choice is blank or the provider does not offer the model.
+ */
+@Remote async selectModel(choice: LearningModelChoice, signal: AbortSignal): Promise<void>
+
+/**
+ * Pause the goal; nothing is decided or started until it resumes.
+ * @param signal - request cancellation.
+ */
+@Remote async pauseGoal(signal: AbortSignal): Promise<void>
+
+/**
+ * Resume the paused goal and decide the next step when none is waiting.
+ * @param signal - request cancellation.
+ */
+@Remote async resumeGoal(signal: AbortSignal): Promise<void>
+
+/**
+ * Mark the goal completed; its records stay for the Goal page.
+ * @param signal - request cancellation.
+ */
+@Remote async completeGoal(signal: AbortSignal): Promise<void>
+
+/**
+ * Run the next-step decision again after it failed.
+ * @param signal - request cancellation.
+ */
+@Remote async retryDecision(signal: AbortSignal): Promise<void>
+
+/**
+ * Read every learning record for a backup file. Conversation transcripts are not included.
+ * @returns every learning record, for a backup file. Conversation transcripts are not included.
+ */
+@Remote exportData(): LearningExport
+
+/**
+ * Replace every learning record with a backup's contents. The database as it
+ * was is copied beside itself first.
+ * @param data - a backup produced by `exportData`.
+ * @param signal - request cancellation.
+ */
+@Remote async restoreData(data: LearningExport, signal: AbortSignal): Promise<void>
+
+/**
+ * Delete every learning record. Conversation transcripts are not learning records and stay.
+ * @param signal - request cancellation.
+ */
+@Remote async clearData(signal: AbortSignal): Promise<void>
+
+/**
+ * Store a goal proposal from the goal-dialogue agent; it waits for the learner.
+ * @param sessionId - the goal-dialogue session.
+ * @param submission - what the agent understood.
+ */
+submitGoalProposal(sessionId: SessionId, submission: GoalProposalSubmission): void
+
+/**
+ * Record something the learner produced during tutoring.
+ * @param sessionId - the tutoring session.
+ * @param submission - the evidence.
+ * @returns how the action's success criteria stand now.
+ */
+recordEvidence(sessionId: SessionId, submission: EvidenceSubmission): EvidenceResult
+
+/**
+ * Store a knowledge gap the tutoring agent reported.
+ * @param sessionId - the tutoring session.
+ * @param submission - the gap.
+ */
+flagGap(sessionId: SessionId, submission: GapFlagSubmission): void
+
+/**
+ * Store a goal change the tutoring agent proposed; it waits for the learner.
+ * @param sessionId - the tutoring session.
+ * @param submission - the proposed change.
+ */
+proposeGoalChange(sessionId: SessionId, submission: GoalChangeSubmission): void
+```
+
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/learning/learning/src/index.ts`](../../packages/learning/learning/src/index.ts)
+<!-- END GENERATED cordis-surface -->

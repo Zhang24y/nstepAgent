@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/learning/README.md
+/:
+  en: e116bc36bbc6b39b
+  zh: 27bf38c4d7cf878d
+/learning-the-learning-agent:
+  en: a65c2caf846e756c
+  zh: 4a301c8eaf22c508
+/learning-the-learning-agent/summary:
+  en: c0db1198832d5564
+  zh: eb34c6e1a3a1223e
+/learning-the-learning-agent/table-of-contents:
+  en: 09848f4d056e4fc1
+  zh: 8df6139cff0288f6
+/learning-the-learning-agent/packages:
+  en: f40e5768366c180d
+  zh: 90cb4e0d75eb186b
+/learning-the-learning-agent/related-documentation:
+  en: f5102e68fd17f55a
+  zh: eef0b0dd7451c0a7
+/learning-the-learning-agent/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

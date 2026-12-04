@@ -2654,6 +2654,142 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'learning',
+    summary: 'The learning agent service.',
+    description: 'The learning agent service.',
+    methods: [
+      {
+        signature: 'snapshot(): LearningSnapshot',
+        description: 'Build everything the pages render from the store and the in-memory run state.',
+        parameters: [],
+        returns: 'everything the pages render, derived from the store and the in-memory run state.',
+      },
+      {
+        signature: '@Remote read(): LearningSnapshot',
+        description: 'Read the complete learning state.',
+        parameters: [],
+        returns: 'the complete learning state.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *follow(signal: AbortSignal): AsyncIterable<LearningFrame>',
+        description: 'Follow the learning state; every connection starts with a complete snapshot.',
+        parameters: [{ name: 'signal', description: 'generation cancellation.' }],
+        returns: 'the baseline snapshot and every later one.',
+      },
+      {
+        signature: '@Remote async sayToGoal(text: string, signal: AbortSignal): Promise<SessionId>',
+        description: 'Start or continue the goal dialogue with something the learner said.',
+        parameters: [{ name: 'text', description: 'the learner\'s words.' }, { name: 'signal', description: 'request cancellation.' }],
+        returns: 'the conversation session that carries the dialogue.',
+      },
+      {
+        signature: '@Remote async confirmGoal(signal: AbortSignal): Promise<void>',
+        description: 'Apply the goal proposal that waits for the learner.',
+        parameters: [{ name: 'signal', description: 'request cancellation.' }],
+      },
+      {
+        signature: '@Remote async declineGoal(note: string, signal: AbortSignal): Promise<void>',
+        description: 'Decline the waiting goal proposal; the goal dialogue continues with the learner\'s note.',
+        parameters: [{ name: 'note', description: 'what the learner wants changed.' }, { name: 'signal', description: 'request cancellation.' }],
+      },
+      {
+        signature: '@Remote async startAction(signal: AbortSignal): Promise<SessionId>',
+        description: 'Start the recommended action, or return to the one in progress.',
+        parameters: [{ name: 'signal', description: 'request cancellation.' }],
+        returns: 'the conversation session that carries the action.',
+      },
+      {
+        signature: '@Remote async adjustAction(reason: string, signal: AbortSignal): Promise<void>',
+        description: 'Replace the recommended action because the learner declined it.',
+        parameters: [{ name: 'reason', description: 'why the learner declined it.' }, { name: 'signal', description: 'request cancellation.' }],
+      },
+      {
+        signature: '@Remote async requestComplete(signal: AbortSignal): Promise<CompleteResult>',
+        description: 'Ask to complete the current action. It completes at once when passing evidence already covers every success criterion; otherwise a verification starts.',
+        parameters: [{ name: 'signal', description: 'request cancellation.' }],
+        returns: 'what happened.',
+      },
+      {
+        signature: '@Remote async returnToMainline(signal: AbortSignal): Promise<void>',
+        description: 'Leave the innermost branch and put its saved mainline action back as the next step.',
+        parameters: [{ name: 'signal', description: 'request cancellation.' }],
+      },
+      {
+        signature: '@Remote async acceptGap(flagId: GapFlagId, signal: AbortSignal): Promise<void>',
+        description: 'Agree to fill a reported gap; the next-step decision decides how.',
+        parameters: [{ name: 'flagId', description: 'the reported gap.' }, { name: 'signal', description: 'request cancellation.' }],
+      },
+      {
+        signature: '@Remote async dismissGap(flagId: GapFlagId, signal: AbortSignal): Promise<void>',
+        description: 'Decline a reported gap.',
+        parameters: [{ name: 'flagId', description: 'the reported gap.' }, { name: 'signal', description: 'request cancellation.' }],
+      },
+      {
+        signature: '@Remote async selectModel(choice: LearningModelChoice, signal: AbortSignal): Promise<void>',
+        description: 'Choose the model every next-step decision and every new learning conversation uses. A conversation already open keeps the model it started with.',
+        parameters: [{ name: 'choice', description: 'provider route and model id, as the Models page lists them.' }, { name: 'signal', description: 'request cancellation.' }],
+        throws: ['RemoteError when the choice is blank or the provider does not offer the model.'],
+      },
+      {
+        signature: '@Remote async pauseGoal(signal: AbortSignal): Promise<void>',
+        description: 'Pause the goal; nothing is decided or started until it resumes.',
+        parameters: [{ name: 'signal', description: 'request cancellation.' }],
+      },
+      {
+        signature: '@Remote async resumeGoal(signal: AbortSignal): Promise<void>',
+        description: 'Resume the paused goal and decide the next step when none is waiting.',
+        parameters: [{ name: 'signal', description: 'request cancellation.' }],
+      },
+      {
+        signature: '@Remote async completeGoal(signal: AbortSignal): Promise<void>',
+        description: 'Mark the goal completed; its records stay for the Goal page.',
+        parameters: [{ name: 'signal', description: 'request cancellation.' }],
+      },
+      {
+        signature: '@Remote async retryDecision(signal: AbortSignal): Promise<void>',
+        description: 'Run the next-step decision again after it failed.',
+        parameters: [{ name: 'signal', description: 'request cancellation.' }],
+      },
+      {
+        signature: '@Remote exportData(): LearningExport',
+        description: 'Read every learning record for a backup file. Conversation transcripts are not included.',
+        parameters: [],
+        returns: 'every learning record, for a backup file. Conversation transcripts are not included.',
+      },
+      {
+        signature: '@Remote async restoreData(data: LearningExport, signal: AbortSignal): Promise<void>',
+        description: 'Replace every learning record with a backup\'s contents. The database as it was is copied beside itself first.',
+        parameters: [{ name: 'data', description: 'a backup produced by `exportData`.' }, { name: 'signal', description: 'request cancellation.' }],
+      },
+      {
+        signature: '@Remote async clearData(signal: AbortSignal): Promise<void>',
+        description: 'Delete every learning record. Conversation transcripts are not learning records and stay.',
+        parameters: [{ name: 'signal', description: 'request cancellation.' }],
+      },
+      {
+        signature: 'submitGoalProposal(sessionId: SessionId, submission: GoalProposalSubmission): void',
+        description: 'Store a goal proposal from the goal-dialogue agent; it waits for the learner.',
+        parameters: [{ name: 'sessionId', description: 'the goal-dialogue session.' }, { name: 'submission', description: 'what the agent understood.' }],
+      },
+      {
+        signature: 'recordEvidence(sessionId: SessionId, submission: EvidenceSubmission): EvidenceResult',
+        description: 'Record something the learner produced during tutoring.',
+        parameters: [{ name: 'sessionId', description: 'the tutoring session.' }, { name: 'submission', description: 'the evidence.' }],
+        returns: 'how the action\'s success criteria stand now.',
+      },
+      {
+        signature: 'flagGap(sessionId: SessionId, submission: GapFlagSubmission): void',
+        description: 'Store a knowledge gap the tutoring agent reported.',
+        parameters: [{ name: 'sessionId', description: 'the tutoring session.' }, { name: 'submission', description: 'the gap.' }],
+      },
+      {
+        signature: 'proposeGoalChange(sessionId: SessionId, submission: GoalChangeSubmission): void',
+        description: 'Store a goal change the tutoring agent proposed; it waits for the learner.',
+        parameters: [{ name: 'sessionId', description: 'the tutoring session.' }, { name: 'submission', description: 'the proposed change.' }],
+      },
+    ],
+  },
+  {
     key: 'liveshareShares',
     summary: 'Owner-only Remote surface over the share-management operations.',
     description: 'Owner-only Remote surface over the share-management operations.\n\nThe Gateway decides each call through remote access, so a `share-viewer` Peer is refused before a method runs; the owner Peer reaches the one implementation that owns each share-management side effect. `create` takes its Session as the `sessionId` of its single request object, so the Session resource kind\'s default resolver names that Session for the call without a reader declared here.',
@@ -6957,6 +7093,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ActionCardView {\n    readonly proposals: Readonly<Record<string, ActionCardProposal>>;\n    readonly decisions: Readonly<Record<string, ActionCardDecision>>;\n}',
   },
   {
+    name: 'ActionId',
+    declaration: 'export type ActionId = Branded<\'LearningActionId\'>;',
+  },
+  {
     name: 'AdapterRegistrationHandle',
     declaration: 'export interface AdapterRegistrationHandle {\n    (): void;\n    replace(providers: string[]): void;\n}',
   },
@@ -7281,6 +7421,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface BoxProps {\n    readonly flexDirection?: \'row\' | \'column\' | undefined;\n    readonly paddingX?: number | undefined;\n    readonly paddingY?: number | undefined;\n    readonly padding?: number | undefined;\n    readonly gap?: number | undefined;\n    readonly border?: boolean | string | undefined;\n    readonly borderColor?: string | undefined;\n    readonly children?: UiNode | undefined;\n}',
   },
   {
+    name: 'BranchId',
+    declaration: 'export type BranchId = Branded<\'LearningBranchId\'>;',
+  },
+  {
     name: 'BranchUpdateMethod',
     declaration: 'export type BranchUpdateMethod = \'merge\' | \'rebase\';',
   },
@@ -7547,6 +7691,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CompactionTrigger',
     declaration: 'export type CompactionTrigger = \'pressure\' | \'context-overflow\';',
+  },
+  {
+    name: 'CompleteDone',
+    declaration: 'export interface CompleteDone {\n    kind: \'completed\';\n}',
+  },
+  {
+    name: 'CompleteResult',
+    declaration: 'export type CompleteResult = CompleteDone | CompleteVerify | CompleteUnavailable;',
+  },
+  {
+    name: 'CompleteUnavailable',
+    declaration: 'export interface CompleteUnavailable {\n    kind: \'unavailable\';\n    error: string;\n}',
+  },
+  {
+    name: 'CompleteVerify',
+    declaration: 'export interface CompleteVerify {\n    kind: \'verify\';\n    pendingCriteria: number[];\n    sessionId: SessionId;\n}',
   },
   {
     name: 'CompositionRowEnablement',
@@ -8197,6 +8357,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EveryScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'every\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly everySeconds: number;\n    readonly scheduledAt: string;\n}',
   },
   {
+    name: 'EvidenceId',
+    declaration: 'export type EvidenceId = Branded<\'LearningEvidenceId\'>;',
+  },
+  {
+    name: 'EvidenceResult',
+    declaration: 'export interface EvidenceResult {\n    coveredCriteria: number[];\n    pendingCriteria: number[];\n    allCovered: boolean;\n}',
+  },
+  {
+    name: 'EvidenceSubmission',
+    declaration: 'export interface EvidenceSubmission {\n    concept: string;\n    evidenceType: LearningEvidenceType;\n    content: string;\n    outcome: \'pass\' | \'fail\';\n    criteria: number[];\n}',
+  },
+  {
     name: 'FeedbackCategory',
     declaration: 'export type FeedbackCategory = \'task-result\' | \'instruction-following\' | \'product-interaction\' | \'service-stability\' | \'resource-cost\' | \'security-privacy-permission\' | \'other\';',
   },
@@ -8681,6 +8853,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface FsWriteOutcome {\n    operation: \'create\' | \'update\';\n    version: FsVersion;\n    before: string | null;\n    after: string;\n}',
   },
   {
+    name: 'GapFlagId',
+    declaration: 'export type GapFlagId = Branded<\'LearningGapFlagId\'>;',
+  },
+  {
+    name: 'GapFlagSubmission',
+    declaration: 'export interface GapFlagSubmission {\n    gap: string;\n    whyItBlocks: string;\n    minimumNeeded: string;\n}',
+  },
+  {
     name: 'GenerateOptions',
     declaration: 'export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {\n    provider: string;\n    model: string;\n    reasoningEffort?: ReasoningEffortId;\n    messages: RequestMessage[];\n    system?: string;\n    tools?: ToolSchema[];\n    toolHistory?: ToolHistory;\n    temperature?: number;\n    maxTokens?: number;\n    stop?: string[];\n    signal?: AbortSignal;\n    sessionId?: Branded<\'SessionId\'>;\n    purpose?: Purpose;\n}',
   },
@@ -8709,8 +8889,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GoalChanged {\n    readonly operation: GoalOperation;\n    readonly ref: GoalRef;\n    readonly goal?: GoalView;\n}',
   },
   {
-    name: 'GoalId',
-    declaration: 'export type GoalId = Branded<\'GoalId\'>;',
+    name: 'GoalChangeSubmission',
+    declaration: 'export interface GoalChangeSubmission {\n    title: string;\n    description: string;\n    reason: string;\n    reuseAnalysis: string;\n}',
   },
   {
     name: 'GoalOperation',
@@ -8719,6 +8899,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GoalPhase',
     declaration: 'export type GoalPhase = \'active\' | \'paused\' | \'blocked\' | \'complete\';',
+  },
+  {
+    name: 'GoalProposalSubmission',
+    declaration: 'export interface GoalProposalSubmission {\n    kind: \'create\' | \'revise\';\n    title: string;\n    description: string;\n    understanding: string;\n    baseline: string;\n    expectations: string;\n    timeConstraint: string;\n    changeReason: string;\n}',
   },
   {
     name: 'GoalRef',
@@ -9209,6 +9393,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type JsonValue = null | boolean | number | string | JsonValue[] | {\n    [key: string]: JsonValue;\n};',
   },
   {
+    name: 'KnowledgeId',
+    declaration: 'export type KnowledgeId = Branded<\'LearningKnowledgeId\'>;',
+  },
+  {
     name: 'KnownSubagentCatalogFields',
     declaration: 'export type KnownSubagentCatalogFields = {\n    readonly mode: \'one-shot\';\n    readonly label?: string;\n} | {\n    readonly mode: \'external\';\n    readonly label?: string;\n    readonly name?: string;\n} | {\n    readonly mode: \'continuable\';\n    readonly label: string;\n    readonly name?: string;\n};',
   },
@@ -9227,6 +9415,146 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'KvUnitDescriptor',
     declaration: 'export interface KvUnitDescriptor {\n    readonly name: string;\n    readonly version: number;\n    readonly tables: readonly string[];\n    readonly hasGlobal: boolean;\n    readonly layout?: \'single\' | \'per-record\';\n    readonly compatibleVersions?: readonly number[];\n}',
+  },
+  {
+    name: 'LearningAction',
+    declaration: 'export interface LearningAction {\n    id: ActionId;\n    goalId: GoalId;\n    branchId: BranchId | null;\n    actionType: LearningActionType;\n    title: string;\n    description: string;\n    rationale: string;\n    successCriteria: string[];\n    estimatedMinutes: number | null;\n    toolTier: LearningToolTier;\n    status: LearningActionStatus;\n    verifyFailedCount: number;\n    sequence: number;\n    sessionId: SessionId | null;\n    createdAt: string;\n    startedAt: string | null;\n    completedAt: string | null;\n}',
+  },
+  {
+    name: 'LearningActionStatus',
+    declaration: 'export type LearningActionStatus = \'recommended\' | \'in_progress\' | \'awaiting_verification\' | \'completed\' | \'paused\' | \'replaced\';',
+  },
+  {
+    name: 'LearningActionType',
+    declaration: 'export type LearningActionType = \'learn\' | \'practice\' | \'read\' | \'build\' | \'review\' | \'explore\' | \'clarify\';',
+  },
+  {
+    name: 'LearningAppState',
+    declaration: 'export type LearningAppState = \'onboarding\' | \'exploring_goal\' | \'awaiting_decision\' | \'waiting_for_action\' | \'action_in_progress\' | \'branch_in_progress\' | \'awaiting_verification\' | \'revising_goal\' | \'paused\' | \'blocked\' | \'goal_completed\';',
+  },
+  {
+    name: 'LearningBaselineFrame',
+    declaration: 'export interface LearningBaselineFrame {\n    type: \'baseline\';\n    state: LearningSnapshot;\n}',
+  },
+  {
+    name: 'LearningBranch',
+    declaration: 'export interface LearningBranch {\n    id: BranchId;\n    goalId: GoalId;\n    parentBranchId: BranchId | null;\n    depth: number;\n    sourceActionId: ActionId;\n    sourceActionTitle: string;\n    knowledgeGap: string;\n    whyRequired: string;\n    minimumScope: string;\n    minimumSuccessCriteria: string[];\n    exitCondition: string;\n    returnPoint: string;\n    returnActionId: ActionId | null;\n    status: LearningBranchStatus;\n    createdAt: string;\n    closedAt: string | null;\n}',
+  },
+  {
+    name: 'LearningBranchStatus',
+    declaration: 'export type LearningBranchStatus = \'in_progress\' | \'awaiting_verification\' | \'finished\' | \'abandoned\';',
+  },
+  {
+    name: 'LearningChangedFrame',
+    declaration: 'export interface LearningChangedFrame {\n    type: \'changed\';\n    state: LearningSnapshot;\n}',
+  },
+  {
+    name: 'LearningCompletion',
+    declaration: 'export interface LearningCompletion {\n    actionId: ActionId;\n    title: string;\n    completedAt: string;\n}',
+  },
+  {
+    name: 'LearningDecisionFailed',
+    declaration: 'export interface LearningDecisionFailed {\n    phase: \'failed\';\n    trigger: LearningTrigger;\n    error: string;\n}',
+  },
+  {
+    name: 'LearningDecisionIdle',
+    declaration: 'export interface LearningDecisionIdle {\n    phase: \'idle\';\n}',
+  },
+  {
+    name: 'LearningDecisionRunning',
+    declaration: 'export interface LearningDecisionRunning {\n    phase: \'running\';\n    trigger: LearningTrigger;\n}',
+  },
+  {
+    name: 'LearningDecisionStatus',
+    declaration: 'export type LearningDecisionStatus = LearningDecisionIdle | LearningDecisionRunning | LearningDecisionFailed;',
+  },
+  {
+    name: 'LearningEvidence',
+    declaration: 'export interface LearningEvidence {\n    id: EvidenceId;\n    actionId: ActionId;\n    knowledgeId: KnowledgeId | null;\n    concept: string;\n    evidenceType: LearningEvidenceType;\n    content: string;\n    outcome: \'pass\' | \'fail\';\n    criterionIndexes: number[];\n    createdAt: string;\n}',
+  },
+  {
+    name: 'LearningEvidenceType',
+    declaration: 'export type LearningEvidenceType = \'recall\' | \'explanation\' | \'exercise\' | \'code\' | \'summary\';',
+  },
+  {
+    name: 'LearningExport',
+    declaration: 'export interface LearningExport {\n    format: \'nstep-learning-backup\';\n    version: number;\n    exportedAt: string;\n    profile: LearningProfileText | null;\n    goals: LearningGoal[];\n    goalEvents: LearningGoalChange[];\n    actions: LearningAction[];\n    knowledge: LearningKnowledgeItem[];\n    evidence: LearningEvidence[];\n    branches: LearningBranch[];\n    gapFlags: LearningGapFlag[];\n}',
+  },
+  {
+    name: 'LearningFrame',
+    declaration: 'export type LearningFrame = LearningBaselineFrame | LearningChangedFrame;',
+  },
+  {
+    name: 'LearningGapFlag',
+    declaration: 'export interface LearningGapFlag {\n    id: GapFlagId;\n    actionId: ActionId;\n    gap: string;\n    whyItBlocks: string;\n    minimumNeeded: string;\n    status: LearningGapFlagStatus;\n    createdAt: string;\n}',
+  },
+  {
+    name: 'LearningGapFlagStatus',
+    declaration: 'export type LearningGapFlagStatus = \'open\' | \'accepted\' | \'dismissed\';',
+  },
+  {
+    name: 'LearningGoal',
+    declaration: 'export interface LearningGoal {\n    id: GoalId;\n    title: string;\n    description: string;\n    aiUnderstanding: string;\n    status: LearningGoalStatus;\n    version: number;\n    createdAt: string;\n    updatedAt: string;\n}',
+  },
+  {
+    name: 'LearningGoalChange',
+    declaration: 'export interface LearningGoalChange extends LearningGoalEvent {\n    before: LearningGoal | null;\n    after: LearningGoal;\n    proposal: LearningGoalProposal | null;\n}',
+  },
+  {
+    name: 'LearningGoalDialogue',
+    declaration: 'export interface LearningGoalDialogue {\n    sessionId: SessionId;\n    kind: \'create\' | \'revise\';\n}',
+  },
+  {
+    name: 'LearningGoalEvent',
+    declaration: 'export interface LearningGoalEvent {\n    id: string;\n    goalId: GoalId;\n    kind: LearningGoalEventKind;\n    fromVersion: number;\n    toVersion: number;\n    changeReason: string;\n    status: \'proposed\' | \'confirmed\' | \'rejected\';\n    createdAt: string;\n    confirmedAt: string | null;\n}',
+  },
+  {
+    name: 'LearningGoalEventKind',
+    declaration: 'export type LearningGoalEventKind = \'create\' | \'revise\' | \'pause\' | \'resume\' | \'complete\' | \'archive\';',
+  },
+  {
+    name: 'LearningGoalProposal',
+    declaration: 'export interface LearningGoalProposal {\n    id: string;\n    kind: \'create\' | \'revise\';\n    title: string;\n    description: string;\n    aiUnderstanding: string;\n    baseline: string;\n    expectations: string;\n    timeConstraint: string;\n    changeReason: string;\n    createdAt: string;\n}',
+  },
+  {
+    name: 'LearningGoalStatus',
+    declaration: 'export type LearningGoalStatus = \'exploring\' | \'active\' | \'paused\' | \'completed\' | \'archived\';',
+  },
+  {
+    name: 'LearningKnowledgeItem',
+    declaration: 'export interface LearningKnowledgeItem {\n    id: KnowledgeId;\n    goalId: GoalId;\n    concept: string;\n    description: string;\n    mastery: LearningMastery;\n    lastAssessedAt: string | null;\n    updatedAt: string;\n}',
+  },
+  {
+    name: 'LearningMastery',
+    declaration: 'export type LearningMastery = \'unknown\' | \'introduced\' | \'developing\' | \'demonstrated\' | \'needs_review\';',
+  },
+  {
+    name: 'LearningModelChoice',
+    declaration: 'export interface LearningModelChoice {\n    readonly provider: string;\n    readonly model: string;\n}',
+  },
+  {
+    name: 'LearningPathItem',
+    declaration: 'export interface LearningPathItem {\n    actionId: ActionId;\n    branchId: BranchId | null;\n    depth: number;\n    title: string;\n    actionType: LearningActionType;\n    status: LearningActionStatus;\n    sequence: number;\n}',
+  },
+  {
+    name: 'LearningProfileText',
+    declaration: 'export interface LearningProfileText {\n    baseline: string;\n    expectations: string;\n    timeConstraint: string;\n}',
+  },
+  {
+    name: 'LearningSnapshot',
+    declaration: 'export interface LearningSnapshot {\n    revision: number;\n    state: LearningAppState;\n    modelConfigured: boolean;\n    profile: LearningProfileText | null;\n    goal: LearningGoal | null;\n    goalProposal: LearningGoalProposal | null;\n    pauseProposal: boolean;\n    goalDialogue: LearningGoalDialogue | null;\n    recommendedAction: LearningAction | null;\n    currentAction: LearningAction | null;\n    verification: LearningVerification | null;\n    branchStack: LearningBranch[];\n    path: LearningPathItem[];\n    knowledge: LearningKnowledgeItem[];\n    recentActions: LearningAction[];\n    evidence: LearningEvidence[];\n    gapFlags: LearningGapFlag[];\n    decision: LearningDecisionStatus;\n    lastCompleted: LearningCompletion | null;\n    goalEvents: LearningGoalEvent[];\n}',
+  },
+  {
+    name: 'LearningToolTier',
+    declaration: 'export type LearningToolTier = \'none\' | \'code\' | \'full\';',
+  },
+  {
+    name: 'LearningTrigger',
+    declaration: 'export type LearningTrigger = \'goal_confirmed\' | \'action_completed\' | \'verify_failed_twice\' | \'gap_flag\' | \'adjust\' | \'branch_abandoned\' | \'resume\' | \'goal_revised\' | \'retry\';',
+  },
+  {
+    name: 'LearningVerification',
+    declaration: 'export interface LearningVerification {\n    actionId: ActionId;\n    pendingCriteria: number[];\n}',
   },
   {
     name: 'ListVersionsOptions',

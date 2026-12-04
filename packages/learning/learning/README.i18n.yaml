@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/learning/learning/README.md
+/:
+  en: 6b7c06f0c4885641
+  zh: 977b0e20a843e451
+/deepseek-ai-dsh-learning:
+  en: e4680f69cf953598
+  zh: a26c68a5f39e8b6d
+/deepseek-ai-dsh-learning/summary:
+  en: 13a23a76951b0122
+  zh: e0a853c7e6e77e7a
+/deepseek-ai-dsh-learning/table-of-contents:
+  en: 76368b6b1da79c80
+  zh: 52384aee991ac542
+/deepseek-ai-dsh-learning/use-this-package:
+  en: c8dfbdfcfe8c3011
+  zh: 1345023f87788989
+/deepseek-ai-dsh-learning/use-this-package/minimal-configuration:
+  en: 51de872a383f4f1c
+  zh: cc1779d6d82699c3
+/deepseek-ai-dsh-learning/use-this-package/the-conversations:
+  en: fa3b8107e1919d69
+  zh: 790eaf9780715f76
+/deepseek-ai-dsh-learning/understand-the-implementation:
+  en: 399cb79165eaf246
+  zh: 6858b3c1121e53c5
+/deepseek-ai-dsh-learning/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-learning/model-experience/request-context-and-condition:
+  en: cd8530c72534ee6b
+  zh: 16dbf6046e7e51fd
+/deepseek-ai-dsh-learning/model-experience/request-context-and-condition/what-the-model-sees:
+  en: 79a0d736db0fe405
+  zh: 0ed41cb6c4b5f7d3
+/deepseek-ai-dsh-learning/model-experience/request-context-and-condition/token-effect:
+  en: 2a53ec293e2b91e0
+  zh: 94af8146c356fc2d
+/deepseek-ai-dsh-learning/model-experience/request-context-and-condition/kv-cache-effect:
+  en: 3f495accbc83fe41
+  zh: d9887b862d06c972
+/deepseek-ai-dsh-learning/known-limitations-and-deferred-work:
+  en: 8fa0bba400778690
+  zh: 8083ef01abf80d3f
+/deepseek-ai-dsh-learning/known-limitations-and-deferred-work/dev-note:
+  en: d6afb00991e2bca1
+  zh: 4ddf2a741b9be7b1

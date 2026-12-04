@@ -28,6 +28,12 @@ import { ClientRoster, type ClientRosterRow } from './roster.ts'
  */
 export const WEB_PROFILE_BUNDLES: readonly string[] = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
 
+/**
+ * The `nstep` profile's bundle layers: the learning product (`nstep-app`) applied after the `web`
+ * profile's two.
+ */
+export const NSTEP_PROFILE_BUNDLES: readonly string[] = [...WEB_PROFILE_BUNDLES, '@deepseek-ai/dsh-nstep-app']
+
 interface PackageManifest {
   name?: unknown
   dsh?: { bundle?: { patch?: unknown }; client?: unknown }
@@ -162,5 +168,10 @@ const webProfileServices: Readonly<Record<string, object | undefined>> = { profi
 
 /** The `web` profile's browser roster, composed with its profile name and no business Host services. */
 export const webApp: ClientRoster = bundleRoster(WEB_PROFILE_BUNDLES, undefined, {
+  get: (name: string) => webProfileServices[name],
+})
+
+/** The `nstep` profile's browser roster: the learning product over the `web` profile, composed like `webApp`. */
+export const nstepApp: ClientRoster = bundleRoster(NSTEP_PROFILE_BUNDLES, undefined, {
   get: (name: string) => webProfileServices[name],
 })

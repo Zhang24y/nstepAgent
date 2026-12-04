@@ -164,6 +164,12 @@ export class DirectoryBrowseError extends Error {
   }
 }
 
+/** Startup restoration stays on while a caller states no choice about it. */
+const RESTORE_UNSPECIFIED: ObservableSnapshot<boolean | undefined> = {
+  getSnapshot: () => undefined,
+  subscribe: () => () => {},
+}
+
 /** Implements Workspace archive and directory UI operations. */
 class UiWorkspaceService extends Service implements UiWorkspace {
   /** The latest in-flight connection per Workspace; a request joins it only when both name the same preset. */
@@ -188,6 +194,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
    * @param notify - show one notice through the Workspace notice channel.
    * @param recentViewLimit - Host-synced count of recently viewed Sessions needing no attention kept
    * besides the main-view Session; absent until a value arrives, and followed while it changes.
+   * @param restoreOnLoad - Host-synced choice of whether startup may restore a Conversation; absent keeps it.
    */
   constructor(
     ctx: Context,
@@ -197,6 +204,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     private readonly view: Pick<WorkspaceViewStoreActions, 'pinSessionOrder' | 'placeForkOrder'>,
     private readonly notify: (toast: RowToast) => void,
     recentViewLimit: ObservableSnapshot<number | undefined>,
+    // A caller that states no choice keeps startup restoration.
+    private readonly restoreOnLoad: ObservableSnapshot<boolean | undefined> = RESTORE_UNSPECIFIED,
   ) {
     super(ctx, 'uiWorkspace')
     this.recentViews = new RecentSessionViews(sessions, workspaces, ctx.uiSession.sessionStatus, recentViewLimit)
@@ -467,6 +476,11 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       const sessions = this.sessions.list.getSnapshot()
       if (workspace.phase !== 'ready' || sessions.phase !== 'ready') return
       if (this.mainReference !== undefined) {
+        initial = 'done'
+        return
+      }
+      // A deployment with its own navigation keeps the page it opens on: no blank Conversation is created for it.
+      if (this.restoreOnLoad.getSnapshot() === false) {
         initial = 'done'
         return
       }

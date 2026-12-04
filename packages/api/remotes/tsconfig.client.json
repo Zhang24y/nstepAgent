@@ -76,6 +76,7 @@
     {
       "path": "../../interaction/user-questions"
     },
+    { "path": "../../learning/learning" },
     {
       "path": "../job-controller/tsconfig.client.json"
     },

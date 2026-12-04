@@ -8,4 +8,11 @@ export interface ConversationConfig {
   busyEnter: Volatile<BusyEnterBehavior>
   /** Maximum generic-file uploads allowed to run concurrently in browser Workers. */
   maxConcurrentFileUploads: Volatile<number>
+  /** Whether the composer shows the context-usage meter under itself. */
+  contextMeter: Volatile<boolean>
+  /**
+   * Whether the composer takes attachments: the add button that opens the file picker and the command
+   * menu, and picked, dropped, and pasted files.
+   */
+  attachments: Volatile<boolean>
 }

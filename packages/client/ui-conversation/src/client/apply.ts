@@ -497,6 +497,8 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
             notices: ABSENT_NOTICES,
             lexicon: ABSENT_LEXICON,
             menuLauncher: ABSENT_MENU_LAUNCHER,
+            contextMeter: config.contextMeter,
+            attachments: config.attachments,
           },
         }
       }
@@ -577,6 +579,8 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
           notices: shell.notices,
           lexicon: shell.lexicon,
           menuLauncher: inputTriggers?.launcher ?? ABSENT_MENU_LAUNCHER,
+          contextMeter: config.contextMeter,
+          attachments: config.attachments,
         },
       }
     },

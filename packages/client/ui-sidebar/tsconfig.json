@@ -12,6 +12,12 @@
       "path": "../../api/workspace-controller/tsconfig.client.json"
     },
     {
+      "path": "../config"
+    },
+    {
+      "path": "../../../vendor/schemastery"
+    },
+    {
       "path": "../../../vendor/cordis"
     },
     {

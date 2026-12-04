@@ -1,0 +1,26 @@
+/* The product's mark and name in the sidebar's brand row. Tokens only. */
+
+.mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--mark-size, 24px);
+  height: var(--mark-size, 24px);
+  border-radius: calc(var(--mark-size, 24px) * 0.28);
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-label-on-color);
+}
+
+.markGlyph {
+  display: block;
+  width: calc(var(--mark-size, 24px) * 0.62);
+  height: calc(var(--mark-size, 24px) * 0.62);
+}
+
+.name {
+  font-family: var(--dsw-font-family-brand);
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}

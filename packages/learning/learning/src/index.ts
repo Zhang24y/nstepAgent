@@ -1,0 +1,1718 @@
+/**
+ * The learning agent: one service that owns the learning records, the four
+ * conversation worlds (goal dialogue, tutoring, verification, next-step
+ * decision), and the Remote API the Today page, the right column, and the
+ * Goal page read.
+ * @module @deepseek-ai/dsh-learning
+ */
+
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { Service } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+import { installModelSelection } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentHandle, AgentOptions, ModelSelection } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-agent-default-model'
+import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { credentialRef, credentialRefConfigured } from '@deepseek-ai/dsh-credentials'
+import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
+import { dshPath } from '@deepseek-ai/dsh-home-paths'
+import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
+import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
+import type { ContextFormed, UserMessage } from '@deepseek-ai/dsh-llm'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
+// Type-only: the optional `sessionTitle` service on the context.
+import type {} from '@deepseek-ai/dsh-session-title'
+import { ToolArgsError } from '@deepseek-ai/dsh-tools'
+import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import {
+  branchCoverage,
+  buildDecisionContext,
+  coveredCriteria,
+  dueForReview,
+  masteryAfterEvidence,
+  mergeReportedMastery,
+  pendingCriteria,
+  validateNextStep,
+} from './domain.ts'
+import type { NextStepFacts } from './domain.ts'
+import { DECISION_PROMPT, GOAL_PROMPT, renderDecisionInput, teachContext, teachPrompt, verificationInstruction } from './prompts.ts'
+import { createNextStepTool, createRunSnippetTool, createVerificationTool } from './runtime-tools.ts'
+import { openLearningDatabase } from './schema.ts'
+import { LearningStore } from './store.ts'
+import type { LearningSessionRecord } from './store.ts'
+import type {
+  ActionId,
+  BranchId,
+  CompleteResult,
+  DecisionContext,
+  DecisionGapFlag,
+  EvidenceId,
+  EvidenceResult,
+  EvidenceSubmission,
+  GapFlagId,
+  GapFlagSubmission,
+  GoalChangeSubmission,
+  GoalId,
+  GoalProposalSubmission,
+  KnowledgeId,
+  LearningAction,
+  LearningBranch,
+  LearningEvidence,
+  LearningExport,
+  LearningFrame,
+  LearningGoal,
+  LearningGoalChange,
+  LearningKnowledgeItem,
+  LearningMastery,
+  LearningModelChoice,
+  LearningProfileText,
+  LearningSessionMode,
+  LearningSnapshot,
+  LearningTrigger,
+  NextStepSubmission,
+  VerificationVerdict,
+} from './types.ts'
+import {
+  DIALOGUE_TAIL_CHARS,
+  EVIDENCE_CONTENT_CHARS,
+  MAX_VERIFY_FAILURES,
+  PRESET_FULL,
+  PRESET_GOAL,
+  PRESET_LEARN,
+} from './constants.ts'
+
+export type * from './types.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Owner of the learning records and of every learning conversation. */
+    learning: LearningService
+  }
+}
+
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    /** Instructions the learning agent itself adds to a conversation, such as a verification request. */
+    'nstep-learning': { kind: 'nstep-learning' } & ContextFormed
+  }
+}
+
+/** Deployment-varying choices of the learning agent. */
+export interface Config {
+  /** SQLite file holding the learning records; defaults to `data/learning/learning.sqlite` under the Harness home. */
+  databasePath?: string
+  /** Working directory of every learning conversation; defaults to `data/learning/workspace` under the Harness home. */
+  workspaceDirectory?: string
+  /** Days a demonstrated knowledge item goes unassessed before it is due for review. */
+  reviewIntervalDays?: number
+  /** Rejected submissions the next-step decision tolerates before it fails. */
+  maxDecisionRetries?: number
+  /** Longest wait for one next-step decision, in milliseconds. */
+  decisionTimeoutMs?: number
+  /** Run time `run_snippet` allows when the model asks for none, in seconds. */
+  codeTimeoutSeconds?: number
+  /** Longest run time `run_snippet` allows the model to ask for, in seconds. */
+  codeMaxTimeoutSeconds?: number
+  /** Most characters of stdout, and of stderr, that `run_snippet` returns. */
+  codeMaxOutputChars?: number
+}
+
+/** Plugin config with every optional choice filled in. */
+interface ResolvedConfig {
+  readonly databasePath: string
+  readonly workspaceDirectory: string
+  readonly reviewIntervalDays: number
+  readonly maxDecisionRetries: number
+  readonly decisionTimeoutMs: number
+  readonly codeTimeoutSeconds: number
+  readonly codeMaxTimeoutSeconds: number
+  readonly codeMaxOutputChars: number
+}
+
+/** The learner's turn that starts an action's conversation. */
+const START_REQUEST = '开始这一步。'
+/** The learner's turn that returns to a paused action's conversation. */
+const RESUME_REQUEST = '继续这一步。'
+/** The learner's turn that asks to complete an action. */
+const COMPLETE_REQUEST = '我想把这一步标记为完成。'
+/** Name of the system-prompt section holding a learning agent's complete persona. */
+const PERSONA_SECTION = 'nstep:persona'
+/** Every branch status; used when the path needs all branches. */
+const ALL_BRANCH_STATUSES = ['in_progress', 'awaiting_verification', 'finished', 'abandoned'] as const
+
+/** One open verification of an action. */
+interface VerificationRun {
+  readonly pending: number[]
+  userAnswers: number
+  dispose(): void
+}
+
+/** A trigger and what the learner or the agent said about it. */
+interface DecisionRequest {
+  readonly trigger: LearningTrigger
+  readonly detail: string
+}
+
+/** The dialogue tail of the action that just finished, for the next decision. */
+interface DialogueTail {
+  readonly actionId: ActionId
+  readonly sessionId: SessionId
+  readonly tail: string
+}
+
+/** Delivers change frames to one follower of the `learning/follow` stream. */
+class Follower {
+  private readonly queue: LearningFrame[] = []
+  private waiting: (() => void) | null = null
+  private closed = false
+
+  /** Queue one frame and wake the reader. */
+  push(frame: LearningFrame): void {
+    this.queue.push(frame)
+    this.wake()
+  }
+
+  /** End the stream once the queued frames are read. */
+  close(): void {
+    this.closed = true
+    this.wake()
+  }
+
+  /**
+   * Yield frames in arrival order.
+   * @param signal - aborting it ends the iteration.
+   * @returns the queued frames and every later one.
+   */
+  async *read(signal: AbortSignal): AsyncIterable<LearningFrame> {
+    while (true) {
+      const frame = this.queue.shift()
+      if (frame !== undefined) {
+        yield frame
+        continue
+      }
+      if (this.closed) return
+      await this.arrival(signal)
+    }
+  }
+
+  private arrival(signal: AbortSignal): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      if (signal.aborted) {
+        reject(signal.reason)
+        return
+      }
+      const onAbort = (): void => {
+        this.waiting = null
+        reject(signal.reason)
+      }
+      this.waiting = () => {
+        signal.removeEventListener('abort', onAbort)
+        resolve()
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+  }
+
+  private wake(): void {
+    const waiting = this.waiting
+    this.waiting = null
+    waiting?.()
+  }
+}
+
+/** The learning agent service. */
+export class LearningService extends TypertRemoteService {
+  static inject = ['agents', 'sessions', 'agentDefaultModel', 'agentPresets', 'llm']
+  /** The plugin's configuration as the Loader validates it. */
+  static Config: z<Config> = z.object({
+    databasePath: z.string(),
+    workspaceDirectory: z.string(),
+    reviewIntervalDays: z.number().step(1).min(1).default(7),
+    maxDecisionRetries: z.number().step(1).min(0).default(2),
+    decisionTimeoutMs: z.number().step(1).min(1000).default(180_000),
+    codeTimeoutSeconds: z.number().step(1).min(1).default(30),
+    codeMaxTimeoutSeconds: z.number().step(1).min(1).default(120),
+    codeMaxOutputChars: z.number().step(1).min(200).default(8000),
+  })
+
+  private readonly resolved: ResolvedConfig
+  private store: LearningStore | null = null
+  private revision = 0
+  private decision: LearningSnapshot['decision'] = { phase: 'idle' }
+  private pending: DecisionRequest | null = null
+  private lastRequest: DecisionRequest | null = null
+  private draining: Promise<void> | null = null
+  private lastTail: DialogueTail | null = null
+  private readonly verifications = new Map<ActionId, VerificationRun>()
+  private readonly followers = new Set<Follower>()
+  private readonly handles = new Set<AgentHandle>()
+  /** Last answer to whether the default model route's key is stored, with the route it was asked for. */
+  private modelKey: { provider: string; ready: boolean } | null = null
+  /** When the route's key was last asked about; a publish asks again at most this often. */
+  private modelKeyCheckedAt = 0
+
+  /** @param ctx - Host services supplying agents, sessions, the default model, and presets. */
+  constructor(ctx: Context, config: Config = {}) {
+    super(ctx, 'learning', { namespace: 'learning' })
+    this.resolved = {
+      databasePath: config.databasePath ?? dshPath('data', 'learning', 'learning.sqlite'),
+      workspaceDirectory: config.workspaceDirectory ?? dshPath('data', 'learning', 'workspace'),
+      reviewIntervalDays: config.reviewIntervalDays ?? 7,
+      maxDecisionRetries: config.maxDecisionRetries ?? 2,
+      decisionTimeoutMs: config.decisionTimeoutMs ?? 180_000,
+      codeTimeoutSeconds: config.codeTimeoutSeconds ?? 30,
+      codeMaxTimeoutSeconds: config.codeMaxTimeoutSeconds ?? 120,
+      codeMaxOutputChars: config.codeMaxOutputChars ?? 8000,
+    }
+  }
+
+  protected async [Service.init](): Promise<void> {
+    const db = await openLearningDatabase(this.resolved.databasePath)
+    this.store = new LearningStore(db)
+    await mkdir(this.resolved.workspaceDirectory, { recursive: true })
+    this.ctx.effect(() => () => {
+      for (const handle of this.handles) void handle.dispose()
+      this.handles.clear()
+      for (const follower of this.followers) follower.close()
+      this.followers.clear()
+      this.store?.close()
+      this.store = null
+    }, 'learning: close store and agents')
+    this.ctx.on('agent/created', ({ agent }) => { this.composeWorld(agent) })
+    // A key typed on the Models page changes whether the model can be called.
+    this.ctx.on('credentials/reference-updated', () => { this.askModelKey() })
+    this.askModelKey()
+    this.recoverAfterRestart()
+  }
+
+  // ---- reading ----------------------------------------------------------------
+
+  /**
+   * Build everything the pages render from the store and the in-memory run state.
+   * @returns everything the pages render, derived from the store and the in-memory run state.
+   */
+  snapshot(): LearningSnapshot {
+    const store = this.requireStore()
+    const goal = store.currentGoal()
+    const dialogue = store.openDialogue()
+    type Blank = Pick<LearningSnapshot, 'modelConfigured' | 'profile' | 'goalProposal' | 'pauseProposal' | 'currentAction' | 'verification'
+      | 'branchStack' | 'path' | 'knowledge' | 'recentActions' | 'evidence' | 'gapFlags' | 'lastCompleted' | 'goalEvents'>
+    const blank: Blank = {
+      modelConfigured: this.modelConfigured(),
+      profile: store.getProfile(),
+      goalProposal: null,
+      pauseProposal: false,
+      currentAction: null,
+      verification: null,
+      branchStack: [],
+      path: [],
+      knowledge: [],
+      recentActions: [],
+      evidence: [],
+      gapFlags: [],
+      lastCompleted: null,
+      goalEvents: [],
+    }
+    if (goal === null) {
+      return {
+        revision: this.revision,
+        state: dialogue === null ? 'onboarding' : 'exploring_goal',
+        ...blank,
+        goal: null,
+        goalDialogue: dialogue === null ? null : { sessionId: dialogue.dshSessionId, kind: 'create' },
+        recommendedAction: null,
+        decision: this.decision,
+      }
+    }
+    const proposed = store.proposedGoalEvent(goal.id)
+    const goalProposal = proposed?.proposal ?? null
+    const recommended = store.actionsWithStatus(goal.id, ['recommended']).at(-1) ?? null
+    const current = this.currentAction(goal.id)
+    const actions = store.actionsForGoal(goal.id)
+    const branches = store.branchesWithStatus(goal.id, ALL_BRANCH_STATUSES)
+    const depthOf = new Map(branches.map(branch => [branch.id, branch.depth]))
+    const focus = current ?? recommended
+    const finished = actions.filter(action => action.status === 'completed').at(-1) ?? null
+    return {
+      revision: this.revision,
+      state: this.stateOf(goal, goalProposal, recommended, current),
+      modelConfigured: this.modelConfigured(),
+      profile: store.getProfile(),
+      goal,
+      goalProposal,
+      pauseProposal: proposed?.kind === 'pause',
+      goalDialogue: dialogue === null ? null : { sessionId: dialogue.dshSessionId, kind: goal.version === 0 ? 'create' : 'revise' },
+      recommendedAction: recommended,
+      currentAction: current,
+      verification: current !== null && current.status === 'awaiting_verification'
+        ? {
+          actionId: current.id,
+          pendingCriteria: this.verifications.get(current.id)?.pending ?? pendingCriteria(current, store.evidenceForAction(current.id)),
+        }
+        : null,
+      branchStack: branches.filter(branch => branch.status === 'in_progress' || branch.status === 'awaiting_verification'),
+      path: actions.map(action => ({
+        actionId: action.id,
+        branchId: action.branchId,
+        depth: action.branchId === null ? 0 : depthOf.get(action.branchId) ?? 0,
+        title: action.title,
+        actionType: action.actionType,
+        status: action.status,
+        sequence: action.sequence,
+      })),
+      knowledge: store.knowledgeForGoal(goal.id),
+      recentActions: actions.filter(action => action.status !== 'recommended' && action.id !== current?.id).slice(-8).reverse(),
+      evidence: focus === null ? [] : store.evidenceForAction(focus.id),
+      gapFlags: store.gapFlagsForGoal(goal.id).slice(0, 10),
+      decision: this.decision,
+      lastCompleted: finished === null
+        ? null
+        : { actionId: finished.id, title: finished.title, completedAt: finished.completedAt ?? finished.createdAt },
+      goalEvents: store.goalEvents(goal.id).slice(0, 10),
+    }
+  }
+
+  /**
+   * Read the complete learning state.
+   * @returns the complete learning state.
+   */
+  @Remote
+  read(): LearningSnapshot {
+    return this.snapshot()
+  }
+
+  /**
+   * Follow the learning state; every connection starts with a complete snapshot.
+   * @param signal - generation cancellation.
+   * @returns the baseline snapshot and every later one.
+   */
+  @Remote({ mode: 'stream' })
+  async *follow(signal: AbortSignal): AsyncIterable<LearningFrame> {
+    const follower = new Follower()
+    this.followers.add(follower)
+    try {
+      yield { type: 'baseline', state: this.snapshot() }
+      for await (const frame of follower.read(signal)) yield frame
+    } finally {
+      this.followers.delete(follower)
+      follower.close()
+    }
+  }
+
+  // ---- the goal ----------------------------------------------------------------
+
+  /**
+   * Start or continue the goal dialogue with something the learner said.
+   * @param text - the learner's words.
+   * @param signal - request cancellation.
+   * @returns the conversation session that carries the dialogue.
+   */
+  @Remote
+  async sayToGoal(text: string, signal: AbortSignal): Promise<SessionId> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    if (text.trim() === '') throw new RemoteError('learning/blank-input', 'Say what you want to learn first.', {})
+    const open = store.openDialogue()
+    if (open !== null) {
+      const agent = await this.ensureAgent(open.dshSessionId, PRESET_GOAL, signal)
+      agent.followup(this.userTurn(text))
+      return open.dshSessionId
+    }
+    // One goal at a time: a finished goal makes room for the new one.
+    const goal = this.archiveIfFinished(store.currentGoal())
+    const revising = goal !== null && goal.version > 0
+    const handle = await this.openAgent({
+      mode: 'onboarding', goalId: goal?.id ?? null, actionId: null, preset: PRESET_GOAL,
+      title: revising ? '调整目标' : '定目标',
+    })
+    if (revising) {
+      handle.agent.inject(this.learningNote(reviseNote(goal, store.actionsForGoal(goal.id), store.knowledgeForGoal(goal.id))))
+    }
+    handle.agent.followup(this.userTurn(text))
+    this.publish()
+    return handle.agent.session.id
+  }
+
+  /**
+   * The goal and the goal change that wait for the learner.
+   * @param store - the open store.
+   * @returns both, or a remote error naming which is missing.
+   */
+  private waitingGoalChange(store: LearningStore): { goal: LearningGoal; proposed: LearningGoalChange } {
+    const goal = store.currentGoal()
+    if (goal === null) throw new RemoteError('learning/no-goal', 'There is no goal yet.', {})
+    const proposed = store.proposedGoalEvent(goal.id)
+    if (proposed === null) throw new RemoteError('learning/no-proposal', 'Nothing waits for the learner.', {})
+    return { goal, proposed }
+  }
+
+  /**
+   * Apply the goal proposal that waits for the learner.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async confirmGoal(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    const { goal, proposed } = this.waitingGoalChange(store)
+    const dialogue = store.openDialogue()
+    const now = this.now()
+    if (proposed.kind === 'pause') {
+      store.transaction(() => {
+        store.updateGoal({ ...goal, status: 'paused', updatedAt: now })
+        store.settleGoalEvent(proposed.id, 'confirmed', now)
+      })
+      this.publish()
+      return
+    }
+    const proposal = proposed.proposal
+    store.transaction(() => {
+      // Confirming a revision of a paused goal resumes it: the learner just restated what they want.
+      store.updateGoal(proposed.kind === 'revise' && proposed.after.status === 'paused'
+        ? { ...proposed.after, status: 'active' }
+        : proposed.after)
+      store.settleGoalEvent(proposed.id, 'confirmed', now)
+      const previous = store.getProfile()
+      if (proposal !== null) {
+        store.setProfile({
+          baseline: proposal.baseline || previous?.baseline || '',
+          expectations: proposal.expectations || previous?.expectations || '',
+          timeConstraint: proposal.timeConstraint || previous?.timeConstraint || '',
+        }, now)
+      }
+      store.closeOpenDialogue(now)
+      if (proposed.kind === 'revise') this.replaceRecommended(store, goal.id)
+    })
+    // The dialogue that settled the goal now carries the goal's own title.
+    const dialogueSession = dialogue !== null ? this.ctx.sessions.get(dialogue.dshSessionId) : undefined
+    if (dialogueSession !== undefined) this.title(dialogueSession, proposed.after.title)
+    this.publish()
+    this.requestDecision(proposed.kind === 'create' ? 'goal_confirmed' : 'goal_revised',
+      proposed.kind === 'create' ? '用户刚确认了目标，这是第一步。' : '用户把目标修订成了现在的版本，已有成果要尽量复用。')
+  }
+
+  /**
+   * Decline the waiting goal proposal; the goal dialogue continues with the learner's note.
+   * @param note - what the learner wants changed.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async declineGoal(note: string, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    const { goal, proposed } = this.waitingGoalChange(store)
+    store.settleGoalEvent(proposed.id, 'rejected', this.now())
+    this.publish()
+    if (note.trim() === '') return
+    // The note continues whichever conversation proposed the change: the goal dialogue, or the action's tutoring.
+    const open = store.openDialogue()
+    if (open !== null) {
+      const agent = await this.ensureAgent(open.dshSessionId, PRESET_GOAL, signal)
+      agent.followup(this.userTurn(note))
+      return
+    }
+    const tutoring = this.currentAction(goal.id)
+    if (tutoring?.sessionId != null) {
+      const agent = await this.ensureAgent(tutoring.sessionId, this.presetFor(tutoring), signal)
+      agent.followup(this.userTurn(note))
+    }
+  }
+
+  // ---- actions -----------------------------------------------------------------
+
+  /**
+   * Start the recommended action, or return to the one in progress.
+   * @param signal - request cancellation.
+   * @returns the conversation session that carries the action.
+   */
+  @Remote
+  async startAction(signal: AbortSignal): Promise<SessionId> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    const goal = this.requireActiveGoal()
+    const current = this.currentAction(goal.id)
+    const action = current ?? store.actionsWithStatus(goal.id, ['recommended']).at(-1) ?? null
+    if (action === null) throw new RemoteError('learning/no-action', 'There is no action to start.', {})
+    const preset = this.presetFor(action)
+    if (action.sessionId !== null) {
+      const resuming = action.status === 'recommended'
+      if (resuming) store.updateAction({ ...action, status: 'in_progress' })
+      const agent = await this.ensureAgent(action.sessionId, preset, signal)
+      if (resuming) {
+        agent.followup(this.userTurn(RESUME_REQUEST))
+        this.publish()
+      }
+      return action.sessionId
+    }
+    const now = this.now()
+    const handle = await this.openAgent({ mode: 'teach', goalId: goal.id, actionId: action.id, preset, title: action.title })
+    const sessionId = handle.agent.session.id
+    store.updateAction({ ...action, status: 'in_progress', startedAt: now, sessionId })
+    handle.agent.followup(this.userTurn(START_REQUEST))
+    this.publish()
+    return sessionId
+  }
+
+  /**
+   * Replace the recommended action because the learner declined it.
+   * @param reason - why the learner declined it.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async adjustAction(reason: string, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    const goal = this.requireActiveGoal()
+    const recommended = store.actionsWithStatus(goal.id, ['recommended']).at(-1) ?? null
+    if (recommended === null) throw new RemoteError('learning/no-action', 'There is no action to adjust.', {})
+    store.updateAction({ ...recommended, status: 'replaced' })
+    this.publish()
+    this.requestDecision('adjust', `用户拒绝了「${recommended.title}」。原因：${reason.trim() === '' ? '没有说明' : reason.trim()}`)
+  }
+
+  /**
+   * Ask to complete the current action. It completes at once when passing evidence
+   * already covers every success criterion; otherwise a verification starts.
+   * @param signal - request cancellation.
+   * @returns what happened.
+   */
+  @Remote
+  async requestComplete(signal: AbortSignal): Promise<CompleteResult> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    const goal = this.requireActiveGoal()
+    const action = this.currentAction(goal.id)
+    if (action === null || action.sessionId === null) {
+      return { kind: 'unavailable', error: 'There is no action in progress.' }
+    }
+    const run = this.verifications.get(action.id)
+    if (run !== undefined) return { kind: 'verify', pendingCriteria: [...run.pending], sessionId: action.sessionId }
+    if (action.status !== 'in_progress') return { kind: 'unavailable', error: 'This action is not waiting to be completed.' }
+    const pending = pendingCriteria(action, store.evidenceForAction(action.id))
+    if (pending.length === 0) {
+      this.complete(action, 'action_completed', `行动「${action.title}」的每条完成标准都有证据覆盖，已完成。`)
+      return { kind: 'completed' }
+    }
+    const sessionId = await this.beginVerification(action, pending, signal)
+    return { kind: 'verify', pendingCriteria: pending, sessionId }
+  }
+
+  /**
+   * Leave the innermost branch and put its saved mainline action back as the next step.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async returnToMainline(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    const goal = this.requireActiveGoal()
+    const top = this.activeBranches(goal.id).at(-1) ?? null
+    if (top === null) throw new RemoteError('learning/no-branch', 'There is no branch to leave.', {})
+    const now = this.now()
+    store.transaction(() => this.abandonBranch(top, now))
+    this.publish()
+  }
+
+  // ---- gap flags ---------------------------------------------------------------
+
+  /**
+   * Agree to fill a reported gap; the next-step decision decides how.
+   * @param flagId - the reported gap.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async acceptGap(flagId: GapFlagId, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    this.requireActiveGoal()
+    const flag = store.gapFlag(flagId)
+    if (flag === null || flag.status !== 'open') throw new RemoteError('learning/no-gap', 'This gap report is no longer open.', {})
+    store.updateGapFlag({ ...flag, status: 'accepted' })
+    this.publish()
+    this.requestDecision('gap_flag', `带学的智能体报告用户缺一个前置知识，用户同意为此补课。缺口：${flag.gap}；它怎么挡住当前这一步：${flag.whyItBlocks}；补到什么程度就够：${flag.minimumNeeded}`)
+  }
+
+  /**
+   * Decline a reported gap.
+   * @param flagId - the reported gap.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async dismissGap(flagId: GapFlagId, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    const flag = store.gapFlag(flagId)
+    if (flag === null) throw new RemoteError('learning/no-gap', 'This gap report is not stored.', {})
+    store.updateGapFlag({ ...flag, status: 'dismissed' })
+    this.publish()
+  }
+
+  /**
+   * Choose the model every next-step decision and every new learning conversation uses. A
+   * conversation already open keeps the model it started with.
+   * @param choice - provider route and model id, as the Models page lists them.
+   * @param signal - request cancellation.
+   * @throws RemoteError when the choice is blank or the provider does not offer the model.
+   */
+  @Remote
+  async selectModel(choice: LearningModelChoice, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const provider = choice.provider.trim()
+    const model = choice.model.trim()
+    if (provider === '' || model === '') throw new RemoteError('learning/invalid-model', 'Choose a provider and a model.', {})
+    if (!await this.ctx.llm.isModelInCatalog(provider, model)) {
+      throw new RemoteError('learning/unknown-model', `"${model}" is not a model that "${provider}" offers.`, {})
+    }
+    await this.ctx.agentDefaultModel.saveSelection({ provider, model } satisfies ModelSelection)
+    this.modelKey = null
+    this.askModelKey()
+    this.publish()
+  }
+
+  // ---- goal lifecycle ----------------------------------------------------------
+
+  /**
+   * Pause the goal; nothing is decided or started until it resumes.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async pauseGoal(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    const goal = this.requireActiveGoal()
+    const now = this.now()
+    store.transaction(() => {
+      store.updateGoal({ ...goal, status: 'paused', updatedAt: now })
+      store.insertGoalEvent({
+        id: randomUUID(), goalId: goal.id, kind: 'pause', fromVersion: goal.version, toVersion: goal.version,
+        changeReason: '用户暂停了目标。', before: goal, after: { ...goal, status: 'paused' }, proposal: null,
+        status: 'confirmed', createdAt: now, confirmedAt: now,
+      })
+    })
+    this.publish()
+  }
+
+  /**
+   * Resume the paused goal and decide the next step when none is waiting.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async resumeGoal(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    const goal = store.currentGoal()
+    if (goal === null || goal.status !== 'paused') throw new RemoteError('learning/not-paused', 'The goal is not paused.', {})
+    const now = this.now()
+    store.transaction(() => {
+      store.updateGoal({ ...goal, status: 'active', updatedAt: now })
+      store.insertGoalEvent({
+        id: randomUUID(), goalId: goal.id, kind: 'resume', fromVersion: goal.version, toVersion: goal.version,
+        changeReason: '用户恢复了目标。', before: goal, after: { ...goal, status: 'active' }, proposal: null,
+        status: 'confirmed', createdAt: now, confirmedAt: now,
+      })
+    })
+    this.publish()
+    if (this.currentAction(goal.id) === null && store.actionsWithStatus(goal.id, ['recommended']).length === 0) {
+      this.requestDecision('resume', '用户恢复了暂停的目标。')
+    }
+  }
+
+  /**
+   * Mark the goal completed; its records stay for the Goal page.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async completeGoal(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    const goal = store.currentGoal()
+    if (goal === null || goal.status === 'completed' || goal.status === 'archived') {
+      throw new RemoteError('learning/no-goal', 'There is no goal to complete.', {})
+    }
+    const now = this.now()
+    store.transaction(() => {
+      for (const action of store.actionsWithStatus(goal.id, ['recommended', 'in_progress', 'awaiting_verification'])) {
+        store.updateAction({ ...action, status: 'replaced' })
+      }
+      store.updateGoal({ ...goal, status: 'completed', updatedAt: now })
+      store.insertGoalEvent({
+        id: randomUUID(), goalId: goal.id, kind: 'complete', fromVersion: goal.version, toVersion: goal.version,
+        changeReason: '用户把目标标记为已完成。', before: goal, after: { ...goal, status: 'completed' }, proposal: null,
+        status: 'confirmed', createdAt: now, confirmedAt: now,
+      })
+      store.closeOpenDialogue(now)
+    })
+    this.decision = { phase: 'idle' }
+    this.verifications.clear()
+    this.publish()
+  }
+
+  /**
+   * Run the next-step decision again after it failed.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async retryDecision(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    this.requireActiveGoal()
+    const previous = this.lastRequest
+    this.requestDecision('retry', previous === null ? '用户要求重试。' : `上一次没能定出下一步，用户要求重试。原来的事项：${previous.detail}`)
+  }
+
+  // ---- data --------------------------------------------------------------------
+
+  /**
+   * Read every learning record for a backup file. Conversation transcripts are not included.
+   * @returns every learning record, for a backup file. Conversation transcripts are not included.
+   */
+  @Remote
+  exportData(): LearningExport {
+    return this.requireStore().exportAll(this.now())
+  }
+
+  /**
+   * Replace every learning record with a backup's contents. The database as it
+   * was is copied beside itself first.
+   * @param data - a backup produced by `exportData`.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async restoreData(data: LearningExport, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    if (data.format !== 'nstep-learning-backup' || data.version !== 1 || !Array.isArray(data.goals)) {
+      throw new RemoteError('learning/bad-backup', 'This file is not a learning backup this build understands.', {})
+    }
+    const store = this.requireStore()
+    store.backupTo(`${this.resolved.databasePath}.before-restore-${Date.now()}`)
+    store.transaction(() => store.restoreAll(data))
+    this.decision = { phase: 'idle' }
+    this.verifications.clear()
+    this.lastTail = null
+    this.publish()
+  }
+
+  /**
+   * Delete every learning record. Conversation transcripts are not learning records and stay.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async clearData(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    store.backupTo(`${this.resolved.databasePath}.before-clear-${Date.now()}`)
+    store.transaction(() => store.deleteAll())
+    this.decision = { phase: 'idle' }
+    this.verifications.clear()
+    this.lastTail = null
+    this.publish()
+  }
+
+  // ---- tool entry points (host, not Remote) ------------------------------------
+
+  /**
+   * Store a goal proposal from the goal-dialogue agent; it waits for the learner.
+   * @param sessionId - the goal-dialogue session.
+   * @param submission - what the agent understood.
+   */
+  submitGoalProposal(sessionId: SessionId, submission: GoalProposalSubmission): void {
+    const store = this.requireStore()
+    const record = store.learningSession(sessionId)
+    if (record === null || record.mode !== 'onboarding') {
+      throw new HarnessError('submit_goal_proposal runs only inside a goal dialogue', 'LEARNING_NOT_TEACHING')
+    }
+    const required: readonly (readonly [string, string])[] = [
+      ['title', submission.title], ['description', submission.description], ['understanding', submission.understanding],
+    ]
+    for (const [field, value] of required) {
+      if (value.trim() === '') throw new ToolArgsError([`${field} must not be blank`])
+    }
+    const now = this.now()
+    const eventId = randomUUID()
+    const current = store.currentGoal()
+    if (submission.kind === 'create') {
+      if (current !== null && current.version > 0) {
+        throw new ToolArgsError(['a goal already exists; submit kind "revise" with the complete revised goal'])
+      }
+      store.transaction(() => {
+        const goal = current ?? {
+          id: brandString<GoalId>(randomUUID()), title: submission.title, description: submission.description,
+          aiUnderstanding: submission.understanding, status: 'exploring' as const, version: 0, createdAt: now, updatedAt: now,
+        }
+        if (current === null) {
+          store.insertGoal(goal)
+          store.bindLearningSessionGoal(record.id, goal.id)
+        }
+        const after: LearningGoal = {
+          ...goal, title: submission.title, description: submission.description, aiUnderstanding: submission.understanding,
+          status: 'active', version: 1, updatedAt: now,
+        }
+        store.rejectProposedGoalEvents(goal.id, eventId, now)
+        store.insertGoalEvent({
+          id: eventId, goalId: goal.id, kind: 'create', fromVersion: 0, toVersion: 1, changeReason: '', before: null, after,
+          proposal: { id: eventId, kind: 'create', title: submission.title, description: submission.description,
+            aiUnderstanding: submission.understanding, baseline: submission.baseline, expectations: submission.expectations,
+            timeConstraint: submission.timeConstraint, changeReason: '', createdAt: now },
+          status: 'proposed', createdAt: now, confirmedAt: null,
+        })
+      })
+    } else {
+      const goal = current
+      if (goal === null || goal.version === 0) throw new ToolArgsError(['there is no goal to revise yet'])
+      store.transaction(() => {
+        const after: LearningGoal = {
+          ...goal, title: submission.title, description: submission.description, aiUnderstanding: submission.understanding,
+          version: goal.version + 1, updatedAt: now,
+        }
+        store.rejectProposedGoalEvents(goal.id, eventId, now)
+        store.insertGoalEvent({
+          id: eventId, goalId: goal.id, kind: 'revise', fromVersion: goal.version, toVersion: after.version,
+          changeReason: submission.changeReason, before: goal, after,
+          proposal: { id: eventId, kind: 'revise', title: submission.title, description: submission.description,
+            aiUnderstanding: submission.understanding, baseline: submission.baseline, expectations: submission.expectations,
+            timeConstraint: submission.timeConstraint, changeReason: submission.changeReason, createdAt: now },
+          status: 'proposed', createdAt: now, confirmedAt: null,
+        })
+      })
+    }
+    this.publish()
+  }
+
+  /**
+   * Record something the learner produced during tutoring.
+   * @param sessionId - the tutoring session.
+   * @param submission - the evidence.
+   * @returns how the action's success criteria stand now.
+   */
+  recordEvidence(sessionId: SessionId, submission: EvidenceSubmission): EvidenceResult {
+    const store = this.requireStore()
+    const action = this.tutoringAction(sessionId)
+    if (submission.concept.trim() === '') throw new ToolArgsError(['concept must name the knowledge item'])
+    if (submission.content.trim() === '') throw new ToolArgsError(['content must quote what the learner wrote'])
+    if (submission.content.length > EVIDENCE_CONTENT_CHARS) {
+      throw new ToolArgsError([`content is longer than ${EVIDENCE_CONTENT_CHARS} characters`])
+    }
+    if (submission.criteria.length === 0) throw new ToolArgsError(['criteria needs at least one index'])
+    for (const index of submission.criteria) {
+      if (index < 0 || index >= action.successCriteria.length) {
+        throw new ToolArgsError([`criteria index ${index} is outside the action's ${action.successCriteria.length} success criteria`])
+      }
+    }
+    if (action.status !== 'in_progress' && action.status !== 'awaiting_verification') {
+      throw new HarnessError('this action no longer takes evidence', 'LEARNING_NOT_TEACHING')
+    }
+    const now = this.now()
+    let result: EvidenceResult = { coveredCriteria: [], pendingCriteria: [], allCovered: false }
+    store.transaction(() => {
+      const item = this.knowledgeItem(action.goalId, submission.concept, now)
+      const mastery = masteryAfterEvidence(item.mastery, submission.outcome)
+      if (mastery !== item.mastery) store.updateKnowledge({ ...item, mastery, updatedAt: now })
+      store.insertEvidence({
+        id: brandString<EvidenceId>(randomUUID()), actionId: action.id, knowledgeId: item.id, concept: submission.concept,
+        evidenceType: submission.evidenceType, content: submission.content, outcome: submission.outcome,
+        criterionIndexes: [...submission.criteria], createdAt: now,
+      })
+      result = coverageOf(action, store.evidenceForAction(action.id))
+    })
+    this.publish()
+    return result
+  }
+
+  /**
+   * Store a knowledge gap the tutoring agent reported.
+   * @param sessionId - the tutoring session.
+   * @param submission - the gap.
+   */
+  flagGap(sessionId: SessionId, submission: GapFlagSubmission): void {
+    const store = this.requireStore()
+    const action = this.tutoringAction(sessionId)
+    const required: readonly (readonly [string, string])[] = [
+      ['gap', submission.gap], ['whyItBlocks', submission.whyItBlocks], ['minimumNeeded', submission.minimumNeeded],
+    ]
+    for (const [field, value] of required) {
+      if (value.trim() === '') throw new ToolArgsError([`${field} must not be blank`])
+    }
+    store.insertGapFlag({
+      id: brandString<GapFlagId>(randomUUID()), actionId: action.id, gap: submission.gap, whyItBlocks: submission.whyItBlocks,
+      minimumNeeded: submission.minimumNeeded, status: 'open', createdAt: this.now(),
+    })
+    this.publish()
+  }
+
+  /**
+   * Store a goal change the tutoring agent proposed; it waits for the learner.
+   * @param sessionId - the tutoring session.
+   * @param submission - the proposed change.
+   */
+  proposeGoalChange(sessionId: SessionId, submission: GoalChangeSubmission): void {
+    const store = this.requireStore()
+    const action = this.tutoringAction(sessionId)
+    const required: readonly (readonly [string, string])[] = [
+      ['title', submission.title], ['description', submission.description], ['reason', submission.reason],
+    ]
+    for (const [field, value] of required) {
+      if (value.trim() === '') throw new ToolArgsError([`${field} must not be blank`])
+    }
+    const goal = store.goal(action.goalId)
+    if (goal === null) throw new HarnessError('the goal of this action is no longer stored', 'LEARNING_NOT_FOUND')
+    const profile = store.getProfile()
+    const now = this.now()
+    const eventId = randomUUID()
+    const changeReason = submission.reuseAnalysis.trim() === ''
+      ? submission.reason
+      : `${submission.reason}（已有成果：${submission.reuseAnalysis}）`
+    store.transaction(() => {
+      const after: LearningGoal = {
+        ...goal, title: submission.title, description: submission.description, version: goal.version + 1, updatedAt: now,
+      }
+      store.rejectProposedGoalEvents(goal.id, eventId, now)
+      store.insertGoalEvent({
+        id: eventId, goalId: goal.id, kind: 'revise', fromVersion: goal.version, toVersion: after.version,
+        changeReason, before: goal, after,
+        proposal: {
+          id: eventId, kind: 'revise', title: submission.title, description: submission.description,
+          aiUnderstanding: goal.aiUnderstanding, baseline: profile?.baseline ?? '', expectations: profile?.expectations ?? '',
+          timeConstraint: profile?.timeConstraint ?? '', changeReason, createdAt: now,
+        },
+        status: 'proposed', createdAt: now, confirmedAt: null,
+      })
+    })
+    this.publish()
+  }
+
+  // ---- conversation worlds -----------------------------------------------------
+
+  /** Give a newly created or resumed learning agent its persona and its tier's extra tools. */
+  private composeWorld(agent: Agent): void {
+    const store = this.store
+    if (store === null) return
+    const record = store.learningSession(agent.session.id)
+    if (record === null) return
+    const action = record.actionId === null ? null : store.action(record.actionId)
+    if (record.mode === 'decide') {
+      this.addPersona(agent, DECISION_PROMPT)
+      return
+    }
+    if (record.mode === 'onboarding' || action === null) {
+      this.addPersona(agent, GOAL_PROMPT)
+      return
+    }
+    // A step the learner only revisits takes no more evidence: say so, or the tutor would keep filing it.
+    // A step not yet started is written as in progress right after its conversation opens, so only a step that
+    // ended counts as a revisit.
+    const ended = action.status === 'completed' || action.status === 'paused' || action.status === 'replaced'
+    const revisited = ended
+      ? '\n\n【回看】这一步已经结束或暂时搁置，用户只是回看当时的对话、顺便提问。照常回答，不要再记证据、不要再提交验证。'
+      : ''
+    this.addPersona(agent, teachPrompt(action, this.tutoringContext(action)) + revisited)
+    if (action.toolTier === 'code') {
+      const directory = join(this.resolved.workspaceDirectory, 'scratch', action.id)
+      agent.ctx.effect(() => agent.ctx.tools.register(createRunSnippetTool({
+        directory,
+        defaultTimeoutSeconds: this.resolved.codeTimeoutSeconds,
+        maxTimeoutSeconds: this.resolved.codeMaxTimeoutSeconds,
+        maxOutputChars: this.resolved.codeMaxOutputChars,
+      })), 'learning: run_snippet')
+    }
+  }
+
+  private addPersona(agent: Agent, text: string): void {
+    agent.ctx.effect(() => agent.ctx.systemPrompt.section({ name: PERSONA_SECTION, order: 0, text, complete: true }), 'learning: persona')
+  }
+
+  /** The "学习上下文" block of one action. */
+  private tutoringContext(action: LearningAction): string {
+    const store = this.requireStore()
+    const goal = store.goal(action.goalId)
+    const branch = action.branchId === null ? null : store.branch(action.branchId)
+    return teachContext({
+      goalTitle: goal?.title ?? '',
+      goalDescription: goal?.description ?? '',
+      baseline: store.getProfile()?.baseline ?? '',
+      action,
+      knowledge: store.knowledgeForGoal(action.goalId),
+      branch: branch === null
+        ? null
+        : { knowledgeGap: branch.knowledgeGap, minimumScope: branch.minimumScope, exitCondition: branch.exitCondition },
+    })
+  }
+
+  /**
+   * Create a learning agent and its session record.
+   * @returns the owned handle.
+   */
+  private async openAgent(options: {
+    readonly mode: LearningSessionMode
+    readonly goalId: GoalId | null
+    readonly actionId: ActionId | null
+    readonly preset: string | null
+    /** Hide the session from session lists; used by the private decision. */
+    readonly side?: true
+    /** Title pinned on the new conversation; without it the first message names it. */
+    readonly title?: string
+    readonly setup?: (agentCtx: Context) => void
+  }): Promise<AgentHandle> {
+    const store = this.requireStore()
+    const sessionId = SessionId(`session-${randomUUID()}`)
+    store.insertLearningSession({
+      id: randomUUID(), goalId: options.goalId, actionId: options.actionId, dshSessionId: sessionId, mode: options.mode,
+      status: 'open', summary: '', startedAt: this.now(), endedAt: null,
+    })
+    try {
+      const handle = await this.ctx.agents.create({
+        sessionId,
+        meta: {
+          cwd: this.resolved.workspaceDirectory,
+          ...(options.side === true ? { origin: 'side' as const } : {}),
+          ...(options.preset === null ? {} : { agentPreset: options.preset }),
+        },
+        agentOptions: this.modelOptions(),
+        setup: async (agentCtx) => {
+          installModelSelection(agentCtx)
+          if (options.preset !== null) await this.ctx.agentPresets.mount(agentCtx, options.preset)
+          options.setup?.(agentCtx)
+        },
+      })
+      this.title(handle.agent.session, options.title)
+      this.handles.add(handle)
+      return handle
+    } catch (error: unknown) {
+      store.deleteLearningSession(sessionId)
+      throw error
+    }
+  }
+
+  /**
+   * Pin the title of one learning conversation, so a session list names the goal
+   * dialogue or the step and no model call is spent on inventing a title.
+   * @param session - the conversation's session.
+   * @param title - the title; undefined leaves the session's title alone.
+   */
+  private title(session: Session, title: string | undefined): void {
+    if (title === undefined) return
+    const titles = this.ctx.get('sessionTitle')
+    if (titles === undefined) {
+      this.ctx.logger.warn('learning: no session-title service is mounted; learning conversations keep their default titles')
+      return
+    }
+    titles.rename(session, title)
+  }
+
+  /** The live agent of a learning session, resuming it with its preset when it is cold. */
+  private async ensureAgent(sessionId: SessionId, preset: string, signal: AbortSignal): Promise<Agent> {
+    const live = this.ctx.agents.get(sessionId)
+    if (live !== undefined) return live
+    signal.throwIfAborted()
+    const handle = await this.ctx.agents.resume({
+      resumeSessionId: sessionId,
+      agentOptions: this.modelOptions(),
+      signal,
+      setup: async (agentCtx) => {
+        installModelSelection(agentCtx)
+        await this.ctx.agentPresets.mount(agentCtx, preset)
+      },
+    })
+    return handle.agent
+  }
+
+  private async release(handle: AgentHandle): Promise<void> {
+    if (!this.handles.delete(handle)) return
+    await handle.dispose()
+  }
+
+  private modelOptions(): AgentOptions {
+    return { ...this.ctx.agentDefaultModel.currentSelection() }
+  }
+
+  private modelConfigured(): boolean {
+    const selection = this.ctx.agentDefaultModel.currentSelection()
+    const provider = selection.provider.trim()
+    if (provider === '' || selection.model.trim() === '') return false
+    // Until the route's key has been asked about, the route counts as callable: the answer arrives with
+    // the next snapshot.
+    return this.modelKey?.provider !== provider || this.modelKey.ready
+  }
+
+  /** Ask whether the default model route's key is stored, and publish when the answer changed. */
+  private askModelKey(): void {
+    const selection = this.ctx.agentDefaultModel.currentSelection()
+    const provider = selection.provider.trim()
+    if (provider === '') return
+    this.modelKeyCheckedAt = Date.now()
+    void credentialRefConfigured(this.ctx, routeCredentialRef(provider)).then((ready) => {
+      if (this.modelKey?.provider === provider && this.modelKey.ready === ready) return
+      this.modelKey = { provider, ready }
+      if (this.store !== null) this.publish()
+    }, (error: unknown) => {
+      this.ctx.logger.warn(`learning: could not read whether the model route's key is stored: ${String(error)}`)
+    })
+  }
+
+  private presetFor(action: LearningAction): string {
+    return action.toolTier === 'full' ? PRESET_FULL : PRESET_LEARN
+  }
+
+  private userTurn(text: string): UserMessage {
+    return createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
+  }
+
+  private learningNote(text: string): UserMessage {
+    return createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'nstep-learning', form: 'instructions' } })
+  }
+
+  // ---- verification ------------------------------------------------------------
+
+  private async beginVerification(action: LearningAction, pending: number[], signal: AbortSignal): Promise<SessionId> {
+    const store = this.requireStore()
+    const sessionId = action.sessionId
+    if (sessionId === null) throw new HarnessError('this action has no conversation to verify in', 'LEARNING_NOT_TEACHING')
+    const agent = await this.ensureAgent(sessionId, this.presetFor(action), signal)
+    const run: VerificationRun = { pending: [...pending], userAnswers: 0, dispose: () => undefined }
+    const stopCounting = agent.ctx.on('session/event', (session, event) => {
+      if (session === agent.session && event.type === 'user/message' && event.data.source.kind === 'user') run.userAnswers += 1
+    })
+    const unregister = agent.ctx.tools.register(createVerificationTool({
+      userAnswers: () => run.userAnswers,
+      submit: (verdicts, userAnswer) => Promise.resolve(this.settleVerification(action.id, verdicts, userAnswer)),
+    }))
+    run.dispose = () => {
+      unregister()
+      stopCounting()
+    }
+    this.verifications.set(action.id, run)
+    store.updateAction({ ...action, status: 'awaiting_verification' })
+    agent.inject(this.learningNote(verificationInstruction(pending.map(index => ({ index, criterion: action.successCriteria[index] ?? '' })))))
+    agent.followup(this.userTurn(COMPLETE_REQUEST))
+    this.publish()
+    return sessionId
+  }
+
+  private settleVerification(
+    actionId: ActionId, verdicts: VerificationVerdict[], userAnswer: string,
+  ): { completed: boolean; pendingCriteria: number[] } {
+    const store = this.requireStore()
+    const run = this.verifications.get(actionId)
+    const action = store.action(actionId)
+    if (run === undefined || action === null) throw new HarnessError('no verification is open for this action', 'LEARNING_NOT_VERIFYING')
+    for (const verdict of verdicts) {
+      if (!run.pending.includes(verdict.index)) {
+        throw new ToolArgsError([`criterion ${verdict.index} is not waiting for verification; verify only ${run.pending.join(', ')}`])
+      }
+    }
+    const now = this.now()
+    let remaining: number[] = []
+    let completed = false
+    let failed = false
+    store.transaction(() => {
+      for (const verdict of verdicts) {
+        const item = this.knowledgeItem(action.goalId, verdict.concept, now)
+        store.insertEvidence({
+          id: brandString<EvidenceId>(randomUUID()), actionId: action.id, knowledgeId: item.id, concept: verdict.concept,
+          evidenceType: action.toolTier === 'none' ? 'recall' : 'code', content: userAnswer,
+          outcome: verdict.passed ? 'pass' : 'fail', criterionIndexes: [verdict.index], createdAt: now,
+        })
+      }
+      remaining = pendingCriteria(action, store.evidenceForAction(action.id))
+      if (remaining.length === 0) {
+        completed = true
+      } else if (action.verifyFailedCount + 1 >= MAX_VERIFY_FAILURES) {
+        failed = true
+      } else {
+        store.updateAction({ ...action, status: 'in_progress', verifyFailedCount: action.verifyFailedCount + 1 })
+      }
+    })
+    run.dispose()
+    this.verifications.delete(action.id)
+    if (completed) {
+      this.complete(action, 'action_completed', `验证通过：行动「${action.title}」已完成。`)
+    } else if (failed) {
+      this.giveUp(action)
+    } else {
+      this.publish()
+    }
+    return { completed, pendingCriteria: remaining }
+  }
+
+  // ---- finishing an action -----------------------------------------------------
+
+  /** Mark an action completed, grant demonstrated mastery, close its dialogue, and decide what is next. */
+  private complete(action: LearningAction, trigger: LearningTrigger, detail: string): void {
+    const store = this.requireStore()
+    const now = this.now()
+    store.transaction(() => {
+      store.updateAction({ ...action, status: 'completed', completedAt: now })
+      for (const record of store.evidenceForAction(action.id)) {
+        if (record.outcome !== 'pass' || record.knowledgeId === null) continue
+        const item = store.knowledge(record.knowledgeId)
+        if (item !== null && item.mastery !== 'demonstrated') {
+          store.updateKnowledge({ ...item, mastery: 'demonstrated', lastAssessedAt: now, updatedAt: now })
+        }
+      }
+      this.rememberDialogueTail(action, now)
+    })
+    this.publish()
+    this.requestDecision(trigger, detail)
+  }
+
+  /** Set aside an action the learner could not verify, and decide a smaller step. */
+  private giveUp(action: LearningAction): void {
+    const store = this.requireStore()
+    const now = this.now()
+    store.transaction(() => {
+      store.updateAction({ ...action, status: 'replaced', verifyFailedCount: action.verifyFailedCount + 1 })
+      this.rememberDialogueTail(action, now)
+    })
+    this.publish()
+    this.requestDecision('verify_failed_twice', `用户在行动「${action.title}」上连续 ${MAX_VERIFY_FAILURES} 次没有通过验证。`)
+  }
+
+  /** Capture the end of an action's dialogue and close its session record. */
+  private rememberDialogueTail(action: LearningAction, now: string): void {
+    const store = this.requireStore()
+    const sessionId = action.sessionId
+    if (sessionId === null) return
+    this.lastTail = { actionId: action.id, sessionId, tail: this.dialogueTailOf(sessionId) }
+    store.closeLearningSession(sessionId, '', now)
+  }
+
+  private dialogueTailOf(sessionId: SessionId): string {
+    const agent = this.ctx.agents.get(sessionId)
+    if (agent === undefined) return ''
+    const lines: string[] = []
+    for (const message of agent.session.deriveMessages()) {
+      if (message.role === 'user') {
+        lines.push(`user: ${extractTextContent(message.content)}`)
+      } else if (message.role === 'assistant') {
+        const text = extractTextContent(message.content)
+        if (text.trim() !== '') lines.push(`assistant: ${text}`)
+      }
+    }
+    const joined = lines.join('\n\n')
+    return joined.length > DIALOGUE_TAIL_CHARS ? joined.slice(joined.length - DIALOGUE_TAIL_CHARS) : joined
+  }
+
+  // ---- the next-step decision --------------------------------------------------
+
+  private requestDecision(trigger: LearningTrigger, detail: string): void {
+    const earlier = this.pending
+    this.pending = {
+      trigger,
+      detail: earlier === null ? detail : `${detail}\n另有早先留下的事项（${earlier.trigger}）：${earlier.detail}`,
+    }
+    this.lastRequest = { trigger, detail }
+    if (this.draining !== null) return
+    this.draining = this.drainDecisions().catch((error: unknown) => {
+      this.ctx.logger.error(`learning: next-step decision crashed: ${String(error)}`)
+    }).finally(() => { this.draining = null })
+  }
+
+  /** Run queued decisions one at a time; an action in progress holds later ones until it finishes. */
+  private async drainDecisions(): Promise<void> {
+    while (this.pending !== null) {
+      const store = this.store
+      const goal = store?.currentGoal() ?? null
+      if (store === null || goal === null || goal.status !== 'active') {
+        this.pending = null
+        return
+      }
+      const request = this.pending
+      // A gap report is the one trigger that may cut into an action in progress.
+      if (request.trigger !== 'gap_flag' && this.currentAction(goal.id) !== null) return
+      this.pending = null
+      await this.runDecision(store, goal, request)
+    }
+  }
+
+  private async runDecision(store: LearningStore, goal: LearningGoal, request: DecisionRequest): Promise<void> {
+    this.decision = { phase: 'running', trigger: request.trigger }
+    this.publish()
+    try {
+      this.sweepReviews()
+      const submission = await this.askNextStep(goal.id, this.decisionContext(store, goal, request))
+      store.transaction(() => this.applyNextStep(store, goal, submission))
+      if (request.trigger === 'gap_flag' && submission.decision !== 'start_branch') this.settleGapFlags(store, goal.id)
+      this.decision = { phase: 'idle' }
+    } catch (error: unknown) {
+      this.decision = { phase: 'failed', trigger: request.trigger, error: error instanceof Error ? error.message : String(error) }
+    }
+    this.publish()
+  }
+
+  private decisionContext(store: LearningStore, goal: LearningGoal, request: DecisionRequest): DecisionContext {
+    const emptyProfile: LearningProfileText = { baseline: '', expectations: '', timeConstraint: '' }
+    const gapFlags: DecisionGapFlag[] = store.gapFlagsForGoal(goal.id)
+      .filter(flag => flag.status === 'open' || flag.status === 'accepted')
+      .slice(0, 10)
+      .map(flag => ({ gap: flag.gap, whyItBlocks: flag.whyItBlocks, minimumNeeded: flag.minimumNeeded }))
+    return buildDecisionContext({
+      trigger: request.trigger,
+      triggerDetail: request.detail,
+      goal,
+      profile: store.getProfile() ?? emptyProfile,
+      knowledge: store.knowledgeForGoal(goal.id),
+      evidence: store.recentEvidence(goal.id, 200),
+      actions: store.actionsForGoal(goal.id),
+      branches: store.branchesWithStatus(goal.id, ALL_BRANCH_STATUSES),
+      gapFlags,
+      dialogueTail: this.lastTail?.tail ?? '',
+    })
+  }
+
+  /** Run one private, hidden decision session and return the submitted decision. */
+  private async askNextStep(goalId: GoalId, context: DecisionContext): Promise<NextStepSubmission> {
+    const store = this.requireStore()
+    // Assigned inside the tool body; a list keeps the declared type visible after the await.
+    const staged: NextStepSubmission[] = []
+    let rejection: unknown = undefined
+    let attempts = 0
+    let timedOut = false
+    let failure: unknown = undefined
+    // The refusal that ends the decision cancels its agent, which exists only after the tool below is built.
+    const opened: { agent: Agent | undefined } = { agent: undefined }
+    const terminal = (message: string): HarnessError => new HarnessError(message, 'LEARNING_DECISION_REJECTED')
+    const tool = createNextStepTool({
+      accept: (submission) => {
+        const violations = validateNextStep(submission, this.nextStepFacts(store, goalId))
+        if (violations.length === 0) {
+          staged.push(submission)
+          return
+        }
+        throw new ToolArgsError(violations)
+      },
+      rejected: (message) => {
+        attempts += 1
+        if (attempts <= this.resolved.maxDecisionRetries) return null
+        const exhausted = terminal(`the next step was rejected ${attempts} times: ${message}`)
+        rejection = exhausted
+        opened.agent?.cancel({ kind: 'hook', reason: 'nstep-next-step-rejected' })
+        return exhausted
+      },
+    })
+    const owned = await this.openAgent({
+      mode: 'decide', goalId, actionId: null, preset: null, side: true,
+      setup: (agentCtx) => {
+        agentCtx.effect(() => agentCtx.tools.register(tool), 'learning: submit_next_step')
+        agentCtx.effect(() => agentCtx.tools.restrict({ allow: [] }), 'learning: decision tool mask')
+      },
+    })
+    opened.agent = owned.agent
+    const agent = owned.agent
+    const stopErrors = this.ctx.on('agent/error', ({ agent: subject, error }) => {
+      if (subject === agent && failure === undefined) failure = error
+    })
+    const timer = setTimeout(() => {
+      timedOut = true
+      agent.cancel({ kind: 'hook', reason: 'nstep-decision-timeout' })
+    }, this.resolved.decisionTimeoutMs)
+    try {
+      agent.followup(this.userTurn(renderDecisionInput(context)))
+      await agent.whenIdle()
+    } finally {
+      clearTimeout(timer)
+      stopErrors()
+    }
+    const submitted = staged[0]
+    const summary = submitted === undefined ? '模型没有提交下一步。' : `${submitted.decision}：${submitted.rationale}`
+    store.updateLearningSessionSummary(agent.session.id, summary)
+    if (submitted !== undefined && this.lastTail !== null && submitted.sessionSummary.trim() !== '') {
+      store.updateLearningSessionSummary(this.lastTail.sessionId, submitted.sessionSummary)
+    }
+    await this.ctx.sessions.flush(agent.session)
+    await this.release(owned)
+    if (submitted !== undefined) return submitted
+    if (timedOut) throw new HarnessError(`the next step did not arrive within ${this.resolved.decisionTimeoutMs} ms`, 'LEARNING_DECISION_TIMEOUT')
+    if (rejection !== undefined) throw rejection
+    if (failure !== undefined) throw failure
+    throw new HarnessError('the model ended the decision without submitting a next step', 'LEARNING_DECISION_MISSING')
+  }
+
+  private nextStepFacts(store: LearningStore, goalId: GoalId): NextStepFacts {
+    const top = this.activeBranches(goalId).at(-1) ?? null
+    const actions = store.actionsForGoal(goalId)
+    return {
+      nextBranchDepth: (top?.depth ?? 0) + 1,
+      topBranch: top === null ? null : {
+        minimumSuccessCriteria: top.minimumSuccessCriteria,
+        coveredCriteria: branchCoverage(top, actions, id => store.evidenceForAction(id)),
+      },
+      canBranch: this.currentAction(goalId) !== null || actions.some(action => action.status === 'paused' || action.status === 'replaced'),
+    }
+  }
+
+  /** Store a validated decision: knowledge updates first, then the branch or action it names. */
+  private applyNextStep(store: LearningStore, goal: LearningGoal, submission: NextStepSubmission): void {
+    const now = this.now()
+    const violations = validateNextStep(submission, this.nextStepFacts(store, goal.id))
+    if (violations.length > 0) {
+      throw new HarnessError(`the next step no longer fits the learning state: ${violations.join('; ')}`, 'LEARNING_DECISION_REJECTED')
+    }
+    if (submission.decision === 'pause') {
+      store.rejectProposedGoalEvents(goal.id, null, now)
+      store.insertGoalEvent({
+        id: randomUUID(), goalId: goal.id, kind: 'pause', fromVersion: goal.version, toVersion: goal.version,
+        changeReason: submission.rationale, before: goal, after: { ...goal, status: 'paused' }, proposal: null,
+        status: 'proposed', createdAt: now, confirmedAt: null,
+      })
+      return
+    }
+    const top = this.activeBranches(goal.id).at(-1) ?? null
+    for (const update of submission.knowledgeUpdates) this.applyKnowledgeUpdate(store, goal.id, update, now)
+    if (submission.decision === 'resume_mainline') {
+      if (top === null) throw new HarnessError('there is no branch to leave', 'LEARNING_DECISION_REJECTED')
+      store.updateBranch({ ...top, status: 'finished', closedAt: now })
+      this.restoreReturnAction(store, top)
+      this.replaceRecommended(store, goal.id)
+      return
+    }
+    this.replaceRecommended(store, goal.id)
+    if (submission.decision === 'start_branch') {
+      const proposal = submission.branchProposal
+      const next = submission.nextAction
+      if (proposal === null || next === null) throw new HarnessError('start_branch needs a proposal and a first action', 'LEARNING_DECISION_REJECTED')
+      const source = this.currentAction(goal.id)
+        ?? store.actionsWithStatus(goal.id, ['paused', 'replaced']).at(-1) ?? null
+      if (source === null) throw new HarnessError('there is no earlier action to branch from', 'LEARNING_DECISION_REJECTED')
+      const branch: LearningBranch = {
+        id: brandString<BranchId>(randomUUID()), goalId: goal.id, parentBranchId: top?.id ?? null, depth: (top?.depth ?? 0) + 1,
+        sourceActionId: source.id, sourceActionTitle: source.title, knowledgeGap: proposal.knowledgeGap,
+        whyRequired: proposal.whyRequired, minimumScope: proposal.minimumScope,
+        minimumSuccessCriteria: [...proposal.successCriteria], exitCondition: proposal.exitCondition,
+        returnPoint: proposal.returnPoint, returnActionId: source.id, status: 'in_progress', createdAt: now, closedAt: null,
+      }
+      if (source.status === 'in_progress' || source.status === 'awaiting_verification') {
+        store.updateAction({ ...source, status: 'paused' })
+        this.rememberDialogueTail(source, now)
+      }
+      store.insertBranch(branch)
+      this.insertAction(store, goal.id, submission, branch.id, now)
+      return
+    }
+    this.insertAction(store, goal.id, submission, top?.id ?? null, now)
+  }
+
+  private insertAction(store: LearningStore, goalId: GoalId, submission: NextStepSubmission, branchId: BranchId | null, now: string): void {
+    const next = submission.nextAction
+    if (next === null) return
+    for (const concept of next.relatedKnowledge) this.knowledgeItem(goalId, concept, now)
+    store.insertAction({
+      id: brandString<ActionId>(randomUUID()), goalId, branchId, actionType: next.actionType, title: next.title,
+      description: next.description, rationale: submission.rationale, successCriteria: [...next.successCriteria],
+      estimatedMinutes: next.estimatedMinutes, toolTier: next.toolTier, status: 'recommended', verifyFailedCount: 0,
+      sequence: store.nextSequence(goalId), sessionId: null, createdAt: now, startedAt: null, completedAt: null,
+    })
+  }
+
+  private applyKnowledgeUpdate(
+    store: LearningStore, goalId: GoalId,
+    update: { concept: string; description: string; mastery: LearningMastery }, now: string,
+  ): void {
+    const existing = store.knowledgeByConcept(goalId, update.concept)
+    if (existing === null) {
+      store.insertKnowledge({
+        id: brandString<KnowledgeId>(randomUUID()), goalId, concept: update.concept, description: update.description,
+        mastery: update.mastery === 'demonstrated' ? 'developing' : update.mastery, lastAssessedAt: null, updatedAt: now,
+      })
+      return
+    }
+    store.updateKnowledge({
+      ...existing,
+      description: update.description.trim() === '' ? existing.description : update.description,
+      mastery: mergeReportedMastery(existing.mastery, update.mastery),
+      updatedAt: now,
+    })
+  }
+
+  /** Find or create the knowledge item of one concept; a new item starts unknown. */
+  private knowledgeItem(goalId: GoalId, concept: string, now: string): LearningKnowledgeItem {
+    const store = this.requireStore()
+    const existing = store.knowledgeByConcept(goalId, concept)
+    if (existing !== null) return existing
+    const item: LearningKnowledgeItem = {
+      id: brandString<KnowledgeId>(randomUUID()), goalId, concept, description: '', mastery: 'unknown', lastAssessedAt: null, updatedAt: now,
+    }
+    store.insertKnowledge(item)
+    return item
+  }
+
+  /** Put a finished or abandoned branch's saved action back as the next step. */
+  private restoreReturnAction(store: LearningStore, branch: LearningBranch): void {
+    if (branch.returnActionId === null) return
+    const returned = store.action(branch.returnActionId)
+    if (returned !== null && returned.status === 'paused') {
+      store.updateAction({ ...returned, status: 'recommended', verifyFailedCount: 0 })
+    }
+  }
+
+  private abandonBranch(branch: LearningBranch, now: string): void {
+    const store = this.requireStore()
+    store.updateBranch({ ...branch, status: 'abandoned', closedAt: now })
+    for (const action of store.actionsWithStatus(branch.goalId, ['in_progress', 'awaiting_verification', 'recommended'])) {
+      if (action.branchId !== branch.id) continue
+      this.verifications.get(action.id)?.dispose()
+      this.verifications.delete(action.id)
+      store.updateAction({ ...action, status: 'replaced' })
+      this.rememberDialogueTail(action, now)
+    }
+    this.replaceRecommended(store, branch.goalId)
+    this.restoreReturnAction(store, branch)
+  }
+
+  private replaceRecommended(store: LearningStore, goalId: GoalId): void {
+    for (const action of store.actionsWithStatus(goalId, ['recommended'])) store.updateAction({ ...action, status: 'replaced' })
+  }
+
+  /** A gap report the decision answered without branching is closed as declined. */
+  private settleGapFlags(store: LearningStore, goalId: GoalId): void {
+    for (const flag of store.gapFlagsForGoal(goalId)) {
+      if (flag.status === 'accepted') store.updateGapFlag({ ...flag, status: 'dismissed' })
+    }
+  }
+
+  /** Mark demonstrated knowledge that went unassessed for too long as due for review. */
+  private sweepReviews(): void {
+    const store = this.store
+    if (store === null) return
+    const now = this.now()
+    for (const goal of store.listGoals()) {
+      for (const item of store.knowledgeForGoal(goal.id)) {
+        if (dueForReview(item, now, this.resolved.reviewIntervalDays)) {
+          store.updateKnowledge({ ...item, mastery: 'needs_review', updatedAt: now })
+        }
+      }
+    }
+  }
+
+  /** Repair state a restart interrupted, then finish a decision that never ran. */
+  private recoverAfterRestart(): void {
+    const store = this.requireStore()
+    const now = this.now()
+    store.transaction(() => {
+      // A verification lives in memory only; one a restart interrupted returns its action to tutoring.
+      for (const goal of store.listGoals()) {
+        for (const action of store.actionsWithStatus(goal.id, ['awaiting_verification'])) {
+          store.updateAction({ ...action, status: 'in_progress' })
+        }
+      }
+      store.closeStaleDecisionSessions(now)
+    })
+    this.sweepReviews()
+    const goal = store.currentGoal()
+    if (goal !== null && goal.status === 'active' && this.currentAction(goal.id) === null
+      && store.actionsWithStatus(goal.id, ['recommended']).length === 0 && store.proposedGoalEvent(goal.id) === null) {
+      this.requestDecision('retry', '上一次没能定出下一步（服务重启过）。')
+    }
+    this.publish()
+  }
+
+  // ---- small helpers -----------------------------------------------------------
+
+  /** @returns the goal to build on: a completed goal becomes history, any other one stays as it is. */
+  private archiveIfFinished(goal: LearningGoal | null): LearningGoal | null {
+    if (goal === null || goal.status !== 'completed') return goal
+    const store = this.requireStore()
+    const now = this.now()
+    const archived: LearningGoal = { ...goal, status: 'archived', updatedAt: now }
+    store.transaction(() => {
+      store.updateGoal(archived)
+      store.insertGoalEvent({
+        id: randomUUID(), goalId: goal.id, kind: 'archive', fromVersion: goal.version, toVersion: goal.version,
+        changeReason: '用户开始定新的目标，这个目标留作历史。', before: goal, after: archived, proposal: null,
+        status: 'confirmed', createdAt: now, confirmedAt: now,
+      })
+    })
+    return null
+  }
+
+  private currentAction(goalId: GoalId): LearningAction | null {
+    return this.requireStore().actionsWithStatus(goalId, ['in_progress', 'awaiting_verification']).at(-1) ?? null
+  }
+
+  private activeBranches(goalId: GoalId): LearningBranch[] {
+    return this.requireStore().branchesWithStatus(goalId, ['in_progress', 'awaiting_verification'])
+  }
+
+  private stateOf(goal: LearningGoal, proposal: LearningSnapshot['goalProposal'], recommended: LearningAction | null, current: LearningAction | null): LearningSnapshot['state'] {
+    if (this.decision.phase === 'failed') return 'blocked'
+    if (this.decision.phase === 'running') return 'awaiting_decision'
+    if (proposal !== null && proposal.kind === 'revise') return 'revising_goal'
+    if (goal.status === 'paused') return 'paused'
+    if (goal.status === 'completed') return 'goal_completed'
+    if (goal.status === 'exploring') return 'exploring_goal'
+    if (current !== null) {
+      if (current.status === 'awaiting_verification') return 'awaiting_verification'
+      return current.branchId === null ? 'action_in_progress' : 'branch_in_progress'
+    }
+    return recommended !== null ? 'waiting_for_action' : 'awaiting_decision'
+  }
+
+  private tutoringAction(sessionId: SessionId): LearningAction {
+    const store = this.requireStore()
+    const record: LearningSessionRecord | null = store.learningSession(sessionId)
+    if (record === null || record.actionId === null) {
+      throw new HarnessError('this conversation is not tutoring an action', 'LEARNING_NOT_TEACHING')
+    }
+    const action = store.action(record.actionId)
+    if (action === null) throw new HarnessError('the action of this conversation is no longer stored', 'LEARNING_NOT_FOUND')
+    return action
+  }
+
+  private requireActiveGoal(): LearningGoal {
+    const goal = this.requireStore().currentGoal()
+    if (goal === null || goal.status === 'completed' || goal.status === 'archived') {
+      throw new RemoteError('learning/no-goal', 'There is no goal to work on.', {})
+    }
+    return goal
+  }
+
+  private requireStore(): LearningStore {
+    if (this.store === null) throw new HarnessError('the learning store is not open', 'LEARNING_UNAVAILABLE')
+    return this.store
+  }
+
+  private publish(): void {
+    // The default route can change under the product; its key is asked about again now and then.
+    if (Date.now() - this.modelKeyCheckedAt > 5_000) this.askModelKey()
+    this.revision += 1
+    const state = this.snapshot()
+    for (const follower of this.followers) follower.push({ type: 'changed', state })
+  }
+
+  /** The wall-clock time records are stamped with; tests override it. */
+  protected now(): string {
+    return new Date().toISOString()
+  }
+}
+
+/** Coverage of one action's criteria. */
+function coverageOf(action: LearningAction, evidence: readonly LearningEvidence[]): EvidenceResult {
+  const covered = coveredCriteria(action, evidence)
+  const rest = pendingCriteria(action, evidence)
+  return { coveredCriteria: covered, pendingCriteria: rest, allCovered: rest.length === 0 }
+}
+
+/** What the goal-dialogue agent is told when the learner revises an existing goal. */
+function reviseNote(goal: LearningGoal, actions: readonly LearningAction[], knowledge: readonly LearningKnowledgeItem[]): string {
+  return [
+    '【修订目标】用户想调整已有的目标。请弄清他想改什么，然后调用 submit_goal_proposal，kind 填 revise。',
+    `当前目标（第 ${goal.version} 版）：${goal.title} —— ${goal.description}`,
+    `你对当前目标的理解：${goal.aiUnderstanding}`,
+    `已经做过的行动：${actions.length === 0 ? '还没有' : actions.map(action => `「${action.title}」（${action.status}）`).join('、')}`,
+    `知识点：${knowledge.length === 0 ? '还没有记录' : knowledge.map(item => `${item.concept}（${item.mastery}）`).join('、')}`,
+  ].join('\n')
+}
+
+/**
+ * The credential reference a model route's API key is stored under. The Models page names no other
+ * reference for a route, so a typed key lands under the route's derived name.
+ * @param provider - the route key, such as `zai-coding-cn`.
+ * @returns the reference, such as `ZAI_CODING_CN_API_KEY`.
+ */
+function routeCredentialRef(provider: string): CredentialRef {
+  return credentialRef(`${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`)
+}
+
+export default LearningService

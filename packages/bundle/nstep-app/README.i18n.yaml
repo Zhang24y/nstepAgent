@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/bundle/nstep-app/README.md
+/:
+  en: 633590f9affe543a
+  zh: 471c92d5ac099e07
+/deepseek-ai-dsh-nstep-app:
+  en: 95e31a323c5b53c4
+  zh: 7064f501b321c8e9
+/deepseek-ai-dsh-nstep-app/summary:
+  en: e4f3b7b02f10841d
+  zh: 61c7399b6519553e
+/deepseek-ai-dsh-nstep-app/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: f14f34fce35a8d90
+/deepseek-ai-dsh-nstep-app/use-this-package:
+  en: 96bafff7fb1db5ba
+  zh: d3353f77713918a1
+/deepseek-ai-dsh-nstep-app/understand-the-implementation:
+  en: 6dcb747da0f84e46
+  zh: 07c5254fff487d27
+/deepseek-ai-dsh-nstep-app/understand-the-implementation/source-map:
+  en: 491cae4d95b74436
+  zh: 95734aaeeb4d60cb
+/deepseek-ai-dsh-nstep-app/further-exploration:
+  en: c05b989ea8483676
+  zh: 65c26aceae2e3e62
+/deepseek-ai-dsh-nstep-app/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-nstep-app/model-experience/the-learning-product-s-model-routes:
+  en: c99937111da59187
+  zh: c2a8f52ea85b7d7b
+/deepseek-ai-dsh-nstep-app/model-experience/the-learning-product-s-model-routes/what-the-model-sees:
+  en: 201cae69097766c2
+  zh: fdf0633787bfb832
+/deepseek-ai-dsh-nstep-app/model-experience/the-learning-product-s-model-routes/token-effect:
+  en: ae5f2e0218fdfab4
+  zh: 1c38d40e5288b07e
+/deepseek-ai-dsh-nstep-app/model-experience/the-learning-product-s-model-routes/kv-cache-effect:
+  en: e74951cab919c2be
+  zh: 628f031de7bc17c0
+/deepseek-ai-dsh-nstep-app/known-limitations-and-deferred-work:
+  en: fe47f94768ef64b1
+  zh: ab214d792a9897b1
+/deepseek-ai-dsh-nstep-app/known-limitations-and-deferred-work/dev-note:
+  en: e03b15818ccc6efd
+  zh: bd1ded036ea5449d

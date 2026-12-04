@@ -1,0 +1,7 @@
+/* The learning product's one theme adjustment: its weakest label color is the reading color. The
+   theme's third label color reaches 3.7:1 on the page background; every transcript timestamp,
+   folded process row, and settings hint that uses it reads in the second label color instead.
+   `html body` outranks the theme's own root selectors in the dark palette as well as the light one. */
+html body[data-nstep] {
+  --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary);
+}

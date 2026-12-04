@@ -1,0 +1,38 @@
+/* The frame's right column as the learning product occupies it. Tokens only. */
+
+/* Docked: the column fills the track the frame reserved at its right edge and
+   draws its own separating hairline. */
+.column {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  box-sizing: border-box;
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  animation: column-in var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+@keyframes column-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Covering the conversation on a frame too narrow to dock: the whole frame,
+   above the frame's own overlay layer and below floating panels. */
+.column[data-learning-column='overlay'] {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  border-left: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .column {
+    animation: none;
+  }
+}

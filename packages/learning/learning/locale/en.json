@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Learning agent",
+    "description": "Keeps learning goals, actions, and evidence, and decides the learner's next step."
+  }
+}

@@ -258,6 +258,11 @@ export type SidebarRootInjected = {
     entryPins: ObservableSnapshot<readonly string[]>
     /** Whether `sidebar.panellist.actions` has registrations. */
     entryActions: ObservableSnapshot<boolean>
+    /**
+     * Host-synced choice of whether New Session is offered; absent until a value arrives and for a browser
+     * plugin loaded without a synced Config, and either way New Session stays offered.
+     */
+    sessionStart: ObservableSnapshot<boolean | undefined>
   }
 }
 

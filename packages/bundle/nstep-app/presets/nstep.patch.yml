@@ -1,0 +1,109 @@
+# nstepAgent presets: the conversation worlds of the learning agent.
+#
+# Each preset mounts what ONE learning agent contributes to its session. The
+# persona is not a row here: the learning service registers the complete
+# persona of each world when the agent is created, because it carries that
+# action's own learning context.
+#
+# nstep-plain is the registry default. A session that is not a learning
+# conversation (for example one started from a keyboard shortcut) gets it and
+# only points the learner back to the Today page.
+
+- insert:
+    - id: preset-nstep-plain
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: nstep-plain
+        order: 11
+        name: nstep · 占位
+        description: 不是学习会话的会话使用的空配置，只把用户引回今天页。
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                你是 nstepAgent，一个人的学习智能体。这个会话不是学习会话：请用一句话告诉用户回到「今天」页，从那里开始或继续学习，然后结束这一轮。不要回答别的问题。
+              complete: true
+              includeRuntimeContext: false
+
+    - id: preset-nstep-goal
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: nstep-goal
+        order: 12
+        name: nstep · 建立目标
+        description: 通过简短对话弄清用户想学什么，提交对目标的理解，等用户确认。
+        plugins:
+          - id: learning-goal-tools
+            name: '@deepseek-ai/dsh-learning/tools-goal'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+
+    - id: preset-nstep-learn
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: nstep-learn
+        order: 13
+        name: nstep · 带学
+        description: 带用户完成一个学习行动：对话、提问、记证据；不能运行代码。
+        plugins:
+          - id: learning-teach-tools
+            name: '@deepseek-ai/dsh-learning/tools-teach'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+
+    - id: preset-nstep-full
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: nstep-full
+        order: 14
+        name: nstep · 带学（完整编码）
+        description: 带用户完成一个需要读写文件、运行命令的学习行动。
+        plugins:
+          - id: learning-teach-tools
+            name: '@deepseek-ai/dsh-learning/tools-teach'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024

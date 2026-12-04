@@ -1,0 +1,298 @@
+/**
+ * Pure learning rules: evidence coverage, mastery transitions, the derived
+ * product state, the next-step decision input, and validation of its output.
+ * Nothing here touches storage, the model, or Cordis.
+ * @module @deepseek-ai/dsh-learning/domain
+ */
+
+import type {
+  ActionId,
+  DecisionContext,
+  DecisionGapFlag,
+  LearningAction,
+  LearningAppState,
+  LearningBranch,
+  LearningDecisionStatus,
+  LearningEvidence,
+  LearningGoal,
+  LearningKnowledgeItem,
+  LearningMastery,
+  LearningProfileText,
+  LearningTrigger,
+  NextStepSubmission,
+} from './types.ts'
+import { MAX_BRANCH_DEPTH } from './constants.ts'
+
+/**
+ * Indexes of an action's success criteria that passing evidence covers.
+ * @param action - the action
+ * @param evidence - the evidence to insert
+ * @returns the indexes of the standards that passing evidence covers.
+ */
+export function coveredCriteria(action: Pick<LearningAction, 'successCriteria'>, evidence: readonly LearningEvidence[]): number[] {
+  const covered = new Set<number>()
+  for (const record of evidence) {
+    if (record.outcome !== 'pass') continue
+    for (const index of record.criterionIndexes) {
+      if (Number.isSafeInteger(index) && index >= 0 && index < action.successCriteria.length) covered.add(index)
+    }
+  }
+  return [...covered].sort((a, b) => a - b)
+}
+
+/**
+ * Indexes of an action's success criteria that no passing evidence covers yet.
+ * @param action - the action
+ * @param evidence - the evidence to insert
+ * @returns the indexes of the standards without passing evidence, in order.
+ */
+export function pendingCriteria(action: Pick<LearningAction, 'successCriteria'>, evidence: readonly LearningEvidence[]): number[] {
+  const covered = new Set(coveredCriteria(action, evidence))
+  return action.successCriteria.map((_, index) => index).filter(index => !covered.has(index))
+}
+
+/**
+ * Indexes of a branch's minimum success criteria covered by passing evidence of the actions inside that branch.
+ * @param branch - the branch whose minimum criteria are the standard
+ * @param actions - the actions to count
+ * @param evidenceOf - the evidence of one action, by action id
+ * @returns the branch criteria that the evidence covers, as indexes into the branch's list.
+ */
+export function branchCoverage(branch: Pick<LearningBranch, 'id' | 'minimumSuccessCriteria'>, actions: readonly Pick<LearningAction, 'id' | 'branchId'>[], evidenceOf: (actionId: ActionId) => readonly LearningEvidence[]): number[] {
+  const covered = new Set<number>()
+  for (const action of actions) {
+    if (action.branchId !== branch.id) continue
+    for (const record of evidenceOf(action.id)) {
+      if (record.outcome !== 'pass') continue
+      for (const index of record.criterionIndexes) {
+        if (index >= 0 && index < branch.minimumSuccessCriteria.length) covered.add(index)
+      }
+    }
+  }
+  return [...covered].sort((a, b) => a - b)
+}
+
+/**
+ * Mastery a knowledge item holds after one evidence record; evidence alone never reaches `demonstrated`.
+ * @param current - the mastery state before the evidence
+ * @param outcome - whether the evidence passed
+ * @returns the state after the evidence.
+ */
+export function masteryAfterEvidence(current: LearningMastery, outcome: 'pass' | 'fail'): LearningMastery {
+  if (current === 'demonstrated') return current
+  if (current === 'needs_review' || current === 'developing') return 'developing'
+  return outcome === 'pass' ? 'developing' : 'introduced'
+}
+
+/** Mastery ranks used when a report must not lower what evidence already established. */
+const MASTERY_RANK: Record<LearningMastery, number> = {
+  unknown: 0, introduced: 1, developing: 2, needs_review: 3, demonstrated: 4,
+}
+
+/**
+ * Merge a reported mastery into a stored item. A report can raise a lower
+ * mastery, flag a demonstrated item `needs_review`, or replace a due-review
+ * flag with what the report says; it cannot grant or revoke `demonstrated`.
+ * @param current - the stored mastery.
+ * @param reported - the mastery the next-step decision reported.
+ * @returns the mastery to store.
+ */
+export function mergeReportedMastery(current: LearningMastery, reported: LearningMastery): LearningMastery {
+  if (reported === 'demonstrated') return current
+  if (current === 'demonstrated') return reported === 'needs_review' ? 'needs_review' : current
+  // A due-review flag marks a demonstrated item as stale; any fresh report about that item replaces it.
+  if (current === 'needs_review') return reported
+  return MASTERY_RANK[reported] >= MASTERY_RANK[current] ? reported : current
+}
+
+/**
+ * Whether a demonstrated item has gone unassessed long enough to deserve review.
+ * @param item - the knowledge item
+ * @param now - the time of the change, in ISO form
+ * @param intervalDays - days without an assessment that make an item due
+ * @returns whether the item is due.
+ */
+export function dueForReview(item: Pick<LearningKnowledgeItem, 'mastery' | 'lastAssessedAt'>, now: string, intervalDays: number): boolean {
+  if (item.mastery !== 'demonstrated' || item.lastAssessedAt === null) return false
+  return Date.parse(now) - Date.parse(item.lastAssessedAt) >= intervalDays * 86_400_000
+}
+
+/** Records the product state is derived from. */
+export interface StateInput {
+  goal: LearningGoal | null
+  /** A proposed goal change waiting for the learner. */
+  revising: boolean
+  recommended: LearningAction | null
+  current: LearningAction | null
+  decision: LearningDecisionStatus
+}
+
+/**
+ * Derive the product state from stored records; nothing stores it separately.
+ * @param input - the stored records to derive from
+ * @returns the state the pages render.
+ */
+export function deriveState(input: StateInput): LearningAppState {
+  if (input.decision.phase === 'failed') return 'blocked'
+  const { goal } = input
+  if (goal === null) return input.revising ? 'exploring_goal' : 'onboarding'
+  if (input.decision.phase === 'running') return 'awaiting_decision'
+  if (input.revising) return 'revising_goal'
+  if (goal.status === 'paused') return 'paused'
+  if (goal.status === 'completed') return 'goal_completed'
+  if (goal.status === 'exploring') return 'exploring_goal'
+  const { current } = input
+  if (current !== null) {
+    if (current.status === 'awaiting_verification') return 'awaiting_verification'
+    return current.branchId === null ? 'action_in_progress' : 'branch_in_progress'
+  }
+  return input.recommended !== null ? 'waiting_for_action' : 'awaiting_decision'
+}
+
+/** Records the next-step decision reads. */
+export interface DecisionInput {
+  trigger: LearningTrigger
+  triggerDetail: string
+  goal: LearningGoal
+  profile: LearningProfileText
+  knowledge: readonly LearningKnowledgeItem[]
+  evidence: readonly LearningEvidence[]
+  actions: readonly LearningAction[]
+  branches: readonly LearningBranch[]
+  gapFlags: readonly DecisionGapFlag[]
+  dialogueTail: string
+}
+
+/**
+ * Assemble everything the next-step decision is told, bounded to what it can use.
+ * @param input - the stored records to derive from
+ * @returns what the decision reads.
+ */
+export function buildDecisionContext(input: DecisionInput): DecisionContext {
+  const active = input.branches.filter(branch => branch.status === 'in_progress' || branch.status === 'awaiting_verification')
+  return {
+    trigger: input.trigger,
+    triggerDetail: input.triggerDetail,
+    goal: {
+      title: input.goal.title,
+      description: input.goal.description,
+      understanding: input.goal.aiUnderstanding,
+      status: input.goal.status,
+    },
+    profile: input.profile,
+    knowledge: input.knowledge.map(item => ({
+      concept: item.concept, description: item.description, mastery: item.mastery, lastAssessedAt: item.lastAssessedAt,
+    })),
+    recentEvidence: input.evidence.slice(0, 20).map(record => ({
+      concept: record.concept, evidenceType: record.evidenceType, outcome: record.outcome,
+      criterionIndexes: record.criterionIndexes, createdAt: record.createdAt,
+    })),
+    actionHistory: [...input.actions].reverse().slice(0, 30).reverse().map(action => ({
+      sequence: action.sequence, title: action.title, actionType: action.actionType, status: action.status,
+      depth: action.branchId === null ? 0 : input.branches.find(branch => branch.id === action.branchId)?.depth ?? 0,
+    })),
+    branchStack: active.map(branch => ({
+      depth: branch.depth,
+      knowledgeGap: branch.knowledgeGap,
+      minimumSuccessCriteria: branch.minimumSuccessCriteria,
+      exitCondition: branch.exitCondition,
+      returnPoint: branch.returnPoint,
+      coveredCriteria: branchCoverage(branch, input.actions, id =>
+        input.evidence.filter(record => record.actionId === id)),
+    })),
+    openGapFlags: input.gapFlags.map(flag => ({ gap: flag.gap, whyItBlocks: flag.whyItBlocks, minimumNeeded: flag.minimumNeeded })),
+    dialogueTail: input.dialogueTail,
+  }
+}
+
+/** Stored facts the next-step output is validated against. */
+export interface NextStepFacts {
+  /** Depth a new branch would have: one below the innermost active branch, or 1. */
+  nextBranchDepth: number
+  /** The innermost active branch, when one is. */
+  topBranch: { minimumSuccessCriteria: string[]; coveredCriteria: number[] } | null
+  /** Whether an action exists that a new branch could lead back to. */
+  canBranch: boolean
+}
+
+/** The decision that matches each action type; a mismatch is a violation. */
+const DECISION_ACTION_TYPE: Partial<Record<NextStepSubmission['decision'], LearningAction['actionType']>> = {
+  start_learning: 'learn', practice: 'practice', read: 'read', build: 'build', review: 'review', clarify_goal: 'clarify',
+}
+
+function nonBlank(value: string): boolean {
+  return value.trim().length > 0
+}
+
+function nextActionViolations(submission: NextStepSubmission): string[] {
+  const next = submission.nextAction
+  if (next === null) return ['nextAction is required for this decision']
+  const violations: string[] = []
+  if (!nonBlank(next.title)) violations.push('nextAction.title must not be blank')
+  if (!nonBlank(next.description)) violations.push('nextAction.description must not be blank')
+  if (next.successCriteria.length === 0) violations.push('nextAction.successCriteria needs at least one verifiable criterion')
+  if (next.successCriteria.some(criterion => !nonBlank(criterion))) violations.push('nextAction.successCriteria entries must not be blank')
+  if (next.estimatedMinutes !== null && (!Number.isSafeInteger(next.estimatedMinutes) || next.estimatedMinutes <= 0)) {
+    violations.push('nextAction.estimatedMinutes must be a positive whole number of minutes or null')
+  }
+  const expected = DECISION_ACTION_TYPE[submission.decision]
+  if (expected !== undefined && next.actionType !== expected) {
+    violations.push(`nextAction.actionType must be "${expected}" for decision ${submission.decision}`)
+  }
+  return violations
+}
+
+function branchProposalViolations(submission: NextStepSubmission): string[] {
+  const proposal = submission.branchProposal
+  if (proposal === null) return ['branchProposal is required for start_branch']
+  const violations: string[] = []
+  if (!nonBlank(proposal.knowledgeGap)) violations.push('branchProposal.knowledgeGap must not be blank')
+  if (!nonBlank(proposal.whyRequired)) violations.push('branchProposal.whyRequired must not be blank')
+  if (!nonBlank(proposal.minimumScope)) violations.push('branchProposal.minimumScope must not be blank')
+  if (!nonBlank(proposal.exitCondition)) violations.push('branchProposal.exitCondition must not be blank')
+  if (!nonBlank(proposal.returnPoint)) violations.push('branchProposal.returnPoint must not be blank')
+  if (proposal.successCriteria.length === 0) violations.push('branchProposal.successCriteria needs at least one criterion')
+  return violations
+}
+
+/**
+ * Check a submitted decision against the stored facts.
+ * @param submission - the model's output, already schema-valid.
+ * @param facts - what the store holds when the decision is applied.
+ * @returns violations in reading order; empty means the decision can be applied.
+ */
+export function validateNextStep(submission: NextStepSubmission, facts: NextStepFacts): string[] {
+  const violations: string[] = []
+  if (!nonBlank(submission.rationale)) violations.push('rationale must not be blank')
+  if (submission.confidence !== null && (submission.confidence < 0 || submission.confidence > 1)) {
+    violations.push('confidence must be between 0 and 1, or null')
+  }
+  for (const update of submission.knowledgeUpdates) {
+    if (!nonBlank(update.concept)) violations.push('knowledgeUpdates concept must not be blank')
+    if (update.mastery === 'demonstrated') {
+      violations.push(`knowledgeUpdates cannot report "${update.concept}" as demonstrated: demonstrated is granted only by evidence`)
+    }
+  }
+  switch (submission.decision) {
+    case 'start_branch':
+      violations.push(...branchProposalViolations(submission), ...nextActionViolations(submission))
+      if (facts.nextBranchDepth > MAX_BRANCH_DEPTH) {
+        violations.push(`branches nest at most ${MAX_BRANCH_DEPTH} deep; choose another decision`)
+      }
+      if (!facts.canBranch) violations.push('there is no earlier action to branch from; continue on the mainline')
+      break
+    case 'resume_mainline': {
+      const top = facts.topBranch
+      if (top === null) violations.push('there is no active branch to leave')
+      else if (top.coveredCriteria.length < top.minimumSuccessCriteria.length) {
+        violations.push('the current branch has not met its minimum success criteria yet; continue inside it or start a nested branch')
+      }
+      break
+    }
+    case 'pause':
+      break
+    default:
+      violations.push(...nextActionViolations(submission))
+  }
+  return violations
+}

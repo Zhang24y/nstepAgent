@@ -76,6 +76,7 @@ const GROUP_ORDER = [
   'core',
   'typert',
   'goal',
+  'learning',
   'experimental',
   'process',
   'bash',
@@ -107,6 +108,14 @@ const GROUP_ORDER = [
 ]
 
 const SERVICE_ROLES: ServiceRole[] = [
+  {
+    key: 'learning',
+    pkg: 'learning',
+    title: 'The learning agent',
+    mode: 'service',
+    consumers: ['client-ui-learning'],
+    note: "Owns the learner's records, every learning conversation, and the hidden next-step decision behind the `learning` Host Remote; its Client plugin renders the Today page, the Goal page, and the status column.",
+  },
   {
     key: 'remoteConnection',
     pkg: 'client-remote-connection',

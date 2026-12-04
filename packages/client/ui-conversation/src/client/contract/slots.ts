@@ -655,6 +655,13 @@ export interface ComposerBarInjected {
     notices: ObservableSnapshot<InputNotice | null>
     lexicon: ObservableSnapshot<ReadonlyMap<'/' | '@', readonly string[]>>
     menuLauncher: ObservableSnapshot<string | null>
+    /** Live choice of showing the context-usage meter under the composer; `undefined`, like `true`, shows it. */
+    contextMeter: ObservableSnapshot<boolean | undefined>
+    /**
+     * Live choice of taking attachments into the draft; `undefined`, like `true`, keeps the add
+     * button and accepts picked, dropped, and pasted files.
+     */
+    attachments: ObservableSnapshot<boolean | undefined>
   }
 }
 

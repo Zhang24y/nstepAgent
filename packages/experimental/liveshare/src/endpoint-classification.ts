@@ -249,6 +249,25 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'schedule/list': 'owner-only', // owner schedules
   'schedule/run': 'owner-only', // owner schedules
   'schedule/view': 'owner-only', // owner schedules
+  'learning/acceptGap': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/adjustAction': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/clearData': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/completeGoal': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/confirmGoal': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/declineGoal': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/dismissGap': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/exportData': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/follow': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/pauseGoal': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/selectModel': 'owner-only', // the owner's model choice for the whole product: a share viewer may neither read nor change it
+  'learning/read': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/requestComplete': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/restoreData': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/resumeGoal': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/retryDecision': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/returnToMainline': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/sayToGoal': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/startAction': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'subagents/interruptByUser': 'owner-only', // owner subagents
   'subagents/prompt': 'owner-only', // owner subagents
   'subagents/selectModelByUser': 'owner-only', // owner selects a subagent model

@@ -115,6 +115,8 @@ Concurrent `ModelsSettingsStore.load()` callers resolve after the current refres
 
 The notice step owns its exact copy in `src/client/locales.ts` and its acknowledgement version in `src/onboarding-copy.ts`. Authenticated browsers compare and write `ui-settings-general.welcomeNoticeVersion` through the shared configuration form; only an explicit Continue records the current version, and an unavailable namespace or a refused write leaves the notice unacknowledged. Users who acknowledged an earlier version see the current notice again. The DeepSeek step targets `deepseek-official` in `llm-deepseek` and renders the existing `ProviderEditor` in credential-only mode inside the shared onboarding modal; `credentials.set` stays the only secret write, and no provider settings are changed.
 
+The volatile Config field `welcomeNotice` (`true` by default) lets a product that ships without the notice turn it off: the Host then syncs `false` and the step is not registered.
+
 </details>
 
 -----

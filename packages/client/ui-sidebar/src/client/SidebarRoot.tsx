@@ -160,6 +160,7 @@ export function SidebarRoot({
   useEntryActions,
   useShortcuts,
   usePanelInfo,
+  useSessionStart,
   t,
   renderSlot,
   renderFactorySlot,
@@ -170,8 +171,11 @@ export function SidebarRoot({
   const hasEntryActions = useEntryActions(registered => registered)
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))
-  // A page whose access snapshot excludes starting a Session offers no New Session affordance.
-  const canStartSession = useRemoteAccess('session/create')
+  // A page whose access snapshot excludes starting a Session, or a deployment that turned New Session off,
+  // offers no New Session affordance.
+  const createAccess = useRemoteAccess('session/create')
+  const sessionStart = useSessionStart(allowed => allowed !== false)
+  const canStartSession = createAccess && sessionStart
   const toggleLabel = collapsed ? t('toggle.open') : t('toggle.collapse')
   // Wide content stays mounted while the collapse animates (fading via
   // .collapsed .wide), unmounts at settle, and remounts right away on expand.

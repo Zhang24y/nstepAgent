@@ -99,6 +99,8 @@ interface BenchOptions {
   variant?: 'hero' | 'composer'
   occurrence?: 'main' | 'embedded'
   registerFileIntake?: ComposerFileIntake
+  /** The `attachments` switch turned off. */
+  attachmentsOff?: boolean
   placeholder?: string
   renderSlotChain?: InputBarProps['renderSlotChain']
   t?: InputBarProps['t']
@@ -234,6 +236,8 @@ function bench(over?: BenchOptions) {
     useNotices: bindSnapshotSelector(shell.notices),
     useLexicon: bindSnapshotSelector(shell.lexicon),
     useMenuLauncher: bindSnapshotSelector(menuLauncher),
+    useContextMeter: bindSnapshotSelector(createSnapshotStore<boolean | undefined>(true)),
+    useAttachments: bindSnapshotSelector(createSnapshotStore<boolean | undefined>(!over?.attachmentsOff)),
     stop,
     // Mirrors the real lookup chain (conversation namespace, then common).
     t: over?.t ?? makeTranslate(zh, commonZh),
@@ -716,6 +720,21 @@ describe('image draft rail', () => {
     expect(register.mock.calls[1]![0].occurrence).toBe('main')
     result.view.unmount()
     expect(leave).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows no add button and takes no files while attachments are switched off', () => {
+    const on = bench()
+    expect(on.view.container.querySelector('button[aria-label="添加文件或调用指令"]')).not.toBeNull()
+    expect(on.view.container.querySelector('input[type="file"]')).not.toBeNull()
+    cleanup()
+
+    const register = vi.fn<ComposerFileIntake>(() => () => {})
+    const addFiles = vi.fn(() => null)
+    const off = bench({ addFiles, registerFileIntake: register, attachmentsOff: true })
+    expect(off.view.container.querySelector('button[aria-label="添加文件或调用指令"]')).toBeNull()
+    expect(off.view.container.querySelector('input[type="file"]')).toBeNull()
+    expect(register.mock.calls[0]![0].accepts()).toBe(false)
+    expect(off.view.getByRole('button', { name: '发送消息' })).not.toBeNull()
   })
 
   it('announces the format problem before any limit when the batch holds a non-image', () => {

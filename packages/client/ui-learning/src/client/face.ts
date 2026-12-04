@@ -1,0 +1,112 @@
+/**
+ * What every learning registration injects: the learning state as one observable, and the writes
+ * the pages make. The renderer binds the observable to the `useLearning` selector hook; every
+ * other member is a plain callback closed over the apply world.
+ */
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+// Type-only: the model catalog the Models page's learning row lists.
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { GapFlagId, LearningExport } from '@deepseek-ai/dsh-learning/types'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { LearningModel, LearningView, StatusColumnPresentation } from './model.ts'
+
+/** The injected face of the Today page, the Goal page, the status column, recent learning, and the data settings page. */
+export interface LearningInjected {
+  /** The learning state, for the renderer to bind. */
+  hooks: { learning: HostObservable<LearningView> }
+  /** Start or continue the goal dialogue with something the learner said, then show that conversation. */
+  say: (text: string) => Promise<void>
+  /** Confirm the goal understanding or change that waits. */
+  confirmGoal: () => Promise<void>
+  /** Decline the goal understanding or change that waits; the note continues the conversation. */
+  declineGoal: (note: string) => Promise<boolean>
+  /** Start the recommended step or return to the one in progress, and show its conversation. */
+  start: () => Promise<void>
+  /** Decline the recommended step; the next step is decided again with the reason. */
+  adjust: (reason: string) => Promise<boolean>
+  /** Ask to complete the current step. */
+  complete: () => Promise<void>
+  /** Leave the innermost branch. */
+  returnToMainline: () => Promise<boolean>
+  /** Agree to fill a reported gap. */
+  acceptGap: (flagId: GapFlagId) => Promise<boolean>
+  /** Decline a reported gap. */
+  dismissGap: (flagId: GapFlagId) => Promise<boolean>
+  pauseGoal: () => Promise<boolean>
+  resumeGoal: () => Promise<boolean>
+  completeGoal: () => Promise<boolean>
+  /** Run the failed next-step decision again. */
+  retryDecision: () => Promise<boolean>
+  /** Read every learning record for a backup file. */
+  exportData: () => Promise<LearningExport | null>
+  /** Replace every learning record with a backup's contents. */
+  restoreData: (data: LearningExport) => Promise<boolean>
+  /** Delete every learning record. */
+  clearData: () => Promise<boolean>
+  /** Clear the request that failed last. */
+  dismissNotice: () => void
+  /** Open a new generation of the learning stream after the carrier was lost. */
+  reconnect: () => void
+  /** Show the Today panel. */
+  showToday: () => void
+  /** Show the Goal panel. */
+  showGoal: () => void
+  /** Show one conversation in the main column. */
+  openSession: (sessionId: SessionId) => void
+  /** Open settings, on one section when it is named. */
+  openSettings: (sectionId?: string) => void
+  /** Open or close the status column over the conversation. */
+  setOverlay: (open: boolean) => void
+  /** Report how the frame shows the status column. */
+  presentColumn: (presentation: StatusColumnPresentation) => void
+  /** Report whether the frame has room to dock the status column; the status column calls it as the frame resizes. */
+  reportDockable: (dockable: boolean) => void
+  /** Read the live model catalog and the model in use. */
+  modelCatalog: () => Promise<ModelCatalog | null>
+  /** Call a listener whenever the model catalog may have changed; returns unsubscribe. */
+  watchCatalog: (listener: () => void) => () => void
+  /** Choose the model every next-step decision and every new learning conversation uses. */
+  chooseModel: (provider: string, model: string) => Promise<boolean>
+}
+
+/** The part of the face the model row on the Models page uses. */
+export type LearningModelInjected = Pick<LearningInjected, 'modelCatalog' | 'watchCatalog' | 'chooseModel'>
+
+/**
+ * Name every callback the pages receive, once.
+ * @param model - the plugin's learning model.
+ * @returns the face every registration injects.
+ */
+export function learningFace(model: LearningModel): LearningInjected {
+  return {
+    hooks: { learning: model },
+    say: text => model.say(text),
+    confirmGoal: () => model.confirmGoal(),
+    declineGoal: note => model.declineGoal(note),
+    start: () => model.start(),
+    adjust: reason => model.adjust(reason),
+    complete: async () => { await model.complete() },
+    returnToMainline: () => model.returnToMainline(),
+    acceptGap: flagId => model.acceptGap(flagId),
+    dismissGap: flagId => model.dismissGap(flagId),
+    pauseGoal: () => model.pauseGoal(),
+    resumeGoal: () => model.resumeGoal(),
+    completeGoal: () => model.completeGoal(),
+    retryDecision: () => model.retryDecision(),
+    exportData: () => model.exportData(),
+    restoreData: data => model.restoreData(data),
+    clearData: () => model.clearData(),
+    dismissNotice: model.dismissNotice,
+    reconnect: () => model.reconnect(),
+    showToday: model.showToday,
+    showGoal: model.showGoal,
+    openSession: sessionId => model.open(sessionId),
+    openSettings: model.settings,
+    setOverlay: model.setOverlay,
+    presentColumn: model.presentColumn,
+    reportDockable: model.reportDockable,
+    modelCatalog: () => model.modelCatalog(),
+    watchCatalog: model.watchCatalog,
+    chooseModel: (provider, chosen) => model.chooseModel(provider, chosen),
+  }
+}

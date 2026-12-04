@@ -166,6 +166,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   const notify = (toast: RowToast): void => { rowToast.set({ ...toast, seq: ++toastSeq }) }
   const uiWorkspace = new UiWorkspaceService(
     ctx, ctx.remote.directoryPicker, workspaces, sessions, viewInstance.actions, notify, config.recentViewLimit,
+    config.sessionControls,
   )
   ctx.slots.provideRoot({
     hooks: { workspaces: workspaces.list },
@@ -271,8 +272,12 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     },
     unarchiveSession,
   })
-  installWorkspaceShortcuts(ctx, uiWorkspace, shortcutControls, archiveInjected().archiveSession,
-    (reason) => { notify({ kind: 'shortcutForkFailed', reason }) }, markSession)
+  // The session and Workspace commands belong to the session browser; a deployment that replaces the browser
+  // offers none of them.
+  if (config.sessionControls.get() !== false) {
+    installWorkspaceShortcuts(ctx, uiWorkspace, shortcutControls, archiveInjected().archiveSession,
+      (reason) => { notify({ kind: 'shortcutForkFailed', reason }) }, markSession)
+  }
   const archiveConfirmInjected = (): SessionArchiveConfirmInjected => ({
     hooks: { archiveRequest },
     settleSessionArchive: () => { archiveRequest.set(null) },

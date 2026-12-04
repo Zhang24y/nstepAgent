@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Agent d'apprentissage",
+    "description": "Conserve les objectifs, les actions et les preuves d'apprentissage et décide de la prochaine étape de l'apprenant."
+  }
+}

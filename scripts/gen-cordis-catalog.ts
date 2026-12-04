@@ -50,6 +50,7 @@ export { REGION_BEGIN, REGION_END }
  * errors, so the partition can never silently drift from the service API.
  */
 export const SERVICE_PAGE: Record<string, string> = {
+  learning: 'learning.md',
   headlessStartup: 'boot.md',
   translator: 'translation.md',
   cotTranslation: 'translation.md',
@@ -1200,6 +1201,18 @@ export const FOUNDATION_TYPE_NAMES: ReadonlySet<string> = new Set([
 
 /** Project types deliberately documented outside the subsystems catalog. */
 export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
+  // The learning agent's wire types: the product's own domain, documented by its package README.
+  CompleteResult: 'packages/learning/learning/README.md',
+  EvidenceResult: 'packages/learning/learning/README.md',
+  EvidenceSubmission: 'packages/learning/learning/README.md',
+  GapFlagId: 'packages/learning/learning/README.md',
+  GapFlagSubmission: 'packages/learning/learning/README.md',
+  GoalChangeSubmission: 'packages/learning/learning/README.md',
+  GoalProposalSubmission: 'packages/learning/learning/README.md',
+  LearningExport: 'packages/learning/learning/README.md',
+  LearningFrame: 'packages/learning/learning/README.md',
+  LearningModelChoice: 'packages/learning/learning/README.md',
+  LearningSnapshot: 'packages/learning/learning/README.md',
   AnyConnectorAccountView: 'generic connector account view is owned by packages/client/ui-connector-account/README.md',
   ConnectorAccountRegistration: 'Plugins page account registration is owned by packages/client/ui-connector-account/README.md',
   ConnectorAccountsView: 'registered account stream item is owned by packages/client/ui-connector-account/README.md',

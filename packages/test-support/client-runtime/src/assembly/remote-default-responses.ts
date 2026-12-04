@@ -68,5 +68,14 @@ export const remoteDefaultResponses: RemoteTable = {
     'connectorAccounts/watch': openStream([{ accounts: [] }]),
     // client-hmr browser `apply`: open without a baseline, so the page keeps the boot graph the harness composed.
     'pluginEvents/follow': openStream(),
+    // ui-learning `apply`: the learning state of an empty store — no goal, no model route ready — then open.
+    'learning/follow': openStream([{
+      type: 'baseline',
+      state: {
+        revision: 0, state: 'onboarding', modelConfigured: false, profile: null, goal: null, goalProposal: null, pauseProposal: false,
+        goalDialogue: null, recommendedAction: null, currentAction: null, verification: null, branchStack: [], path: [], knowledge: [],
+        recentActions: [], evidence: [], gapFlags: [], decision: { phase: 'idle' }, lastCompleted: null, goalEvents: [],
+      },
+    }]),
   },
 }

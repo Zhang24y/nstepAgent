@@ -1,0 +1,273 @@
+import { statSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { LEARNING_SCHEMA_VERSION, openLearningDatabase } from '../src/schema.ts'
+import { LearningStore } from '../src/store.ts'
+import type { LearningStore as Store } from '../src/store.ts'
+import type {
+  ActionId,
+  BranchId,
+  EvidenceId,
+  GapFlagId,
+  GoalId,
+  KnowledgeId,
+  LearningAction,
+  LearningBranch,
+  LearningGoal,
+  LearningKnowledgeItem,
+} from '../src/types.ts'
+
+const roots: string[] = []
+const stores: LearningStore[] = []
+
+async function open(): Promise<Store> {
+  const db = await openLearningDatabase(':memory:')
+  const store = new LearningStore(db)
+  stores.push(store)
+  return store
+}
+
+afterEach(async () => {
+  for (const store of stores.splice(0)) store.close()
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
+})
+
+const goalId = (id: string): GoalId => brandString<GoalId>(id)
+const knowledgeId = (id: string): KnowledgeId => brandString<KnowledgeId>(id)
+const evidenceId = (id: string): EvidenceId => brandString<EvidenceId>(id)
+const flagId = (id: string): GapFlagId => brandString<GapFlagId>(id)
+
+const goal = (id: string, status: LearningGoal['status'] = 'active'): LearningGoal => ({
+  id: brandString<GoalId>(id), title: '学会编程', description: '从零开始', aiUnderstanding: '能写出小程序', status, version: 1,
+  createdAt: '2026-12-04T00:00:00.000Z', updatedAt: '2026-12-04T00:00:00.000Z',
+})
+
+const action = (goalId: string, sequence: number, patch: Partial<LearningAction> = {}): LearningAction => ({
+  id: brandString<ActionId>(`action-${sequence}`), goalId: brandString<GoalId>(goalId), branchId: null, actionType: 'learn',
+  title: `第 ${sequence} 步`, description: '', rationale: '', successCriteria: ['能做到 A', '能做到 B'], estimatedMinutes: 20,
+  toolTier: 'none', status: 'recommended', verifyFailedCount: 0, sequence, sessionId: null,
+  createdAt: '2026-12-04T00:00:00.000Z', startedAt: null, completedAt: null, ...patch,
+})
+
+describe('opening the database', () => {
+  it('creates a file database owner-only, stamped with the schema version', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nstep-learning-'))
+    roots.push(root)
+    const path = join(root, 'nested', 'learning.sqlite')
+    const db = await openLearningDatabase(path)
+    try {
+      const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
+      expect(user_version).toBe(LEARNING_SCHEMA_VERSION)
+      const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map(row => row.name)
+      expect(tables).toEqual(['actions', 'branches', 'gap_flags', 'goal_events', 'goals', 'knowledge_items', 'learning_evidence', 'learning_sessions', 'user_profile'])
+    } finally {
+      db.close()
+    }
+    expect(statSync(path).mode & 0o777).toBe(0o600)
+  })
+
+  it('reopens an existing database without re-running migrations and keeps its rows', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nstep-learning-'))
+    roots.push(root)
+    const path = join(root, 'learning.sqlite')
+    const first = new LearningStore(await openLearningDatabase(path))
+    first.insertGoal(goal('goal-1'))
+    first.close()
+    const second = new LearningStore(await openLearningDatabase(path))
+    stores.push(second)
+    expect(second.currentGoal()?.id).toBe('goal-1')
+  })
+
+  it('refuses a database written by a newer build', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nstep-learning-'))
+    roots.push(root)
+    const path = join(root, 'learning.sqlite')
+    const db = await openLearningDatabase(path)
+    db.exec(`PRAGMA user_version = ${LEARNING_SCHEMA_VERSION + 1}`)
+    db.close()
+    await expect(openLearningDatabase(path)).rejects.toMatchObject({ code: 'LEARNING_SCHEMA_VERSION' })
+  })
+})
+
+describe('goals and actions', () => {
+  it('stores a goal, its actions in proposal order, and finds them by status and session', async () => {
+    const store = await open()
+    store.insertGoal(goal('goal-1'))
+    const sessionId = SessionId('session-a')
+    store.insertAction(action('goal-1', 1, { status: 'completed', completedAt: '2026-12-04T01:00:00.000Z' }))
+    store.insertAction(action('goal-1', 2, { status: 'in_progress', sessionId, startedAt: '2026-12-04T01:10:00.000Z', toolTier: 'code', estimatedMinutes: null }))
+    store.insertAction(action('goal-1', 3))
+    expect(store.nextSequence(goalId('goal-1'))).toBe(4)
+    expect(store.actionsWithStatus(goalId('goal-1'), ['in_progress', 'awaiting_verification']).map(item => item.sequence)).toEqual([2])
+    expect(store.actionsWithStatus(goalId('goal-1'), ['recommended']).map(item => item.sequence)).toEqual([3])
+    expect(store.actionBySession(sessionId)?.sequence).toBe(2)
+    const read = store.action(brandString<ActionId>('action-2'))
+    expect(read).toMatchObject({ title: '第 2 步', status: 'in_progress', toolTier: 'code', estimatedMinutes: null, successCriteria: ['能做到 A', '能做到 B'], sessionId })
+  })
+
+  it('rolls back every change of a failed transaction', async () => {
+    const store = await open()
+    store.insertGoal(goal('goal-1'))
+    expect(() => store.transaction(() => {
+      store.insertAction(action('goal-1', 1))
+      throw new Error('boom')
+    })).toThrow('boom')
+    expect(store.actionsForGoal(goalId('goal-1'))).toEqual([])
+  })
+
+  it('treats an action inside a branch as belonging to it', async () => {
+    const store = await open()
+    store.insertGoal(goal('goal-1'))
+    store.insertAction(action('goal-1', 1, { status: 'paused' }))
+    const branch: LearningBranch = {
+      id: brandString<BranchId>('branch-1'), goalId: brandString<GoalId>('goal-1'), parentBranchId: null, depth: 1,
+      sourceActionId: brandString<ActionId>('action-1'), sourceActionTitle: '第 1 步', knowledgeGap: '循环', whyRequired: '例子都用到',
+      minimumScope: '会写 for', minimumSuccessCriteria: ['能写 for'], exitCondition: '独立写出一个', returnPoint: '回到第 1 步',
+      returnActionId: brandString<ActionId>('action-1'), status: 'in_progress', createdAt: '2026-12-04T00:00:00.000Z', closedAt: null,
+    }
+    store.insertBranch(branch)
+    store.insertAction(action('goal-1', 2, { branchId: branch.id, status: 'in_progress' }))
+    expect(store.branchesWithStatus(goalId('goal-1'), ['in_progress', 'awaiting_verification'])[0]).toMatchObject({ depth: 1, minimumSuccessCriteria: ['能写 for'] })
+    expect(store.actionsForGoal(goalId('goal-1')).map(item => [item.sequence, item.branchId])).toEqual([[1, null], [2, 'branch-1']])
+    expect(store.branch(brandString<BranchId>('branch-1'))?.returnActionId).toBe('action-1')
+  })
+})
+
+describe('knowledge, evidence, and gap flags', () => {
+  it('keeps one item per concept and lists the evidence of an action oldest first', async () => {
+    const store = await open()
+    store.insertGoal(goal('goal-1'))
+    store.insertAction(action('goal-1', 1))
+    const item: LearningKnowledgeItem = {
+      id: knowledgeId('knowledge-1'), goalId: brandString<GoalId>('goal-1'), concept: '变量', description: '', mastery: 'unknown',
+      lastAssessedAt: null, updatedAt: '2026-12-04T00:00:00.000Z',
+    }
+    store.insertKnowledge(item)
+    store.updateKnowledge({ ...item, mastery: 'developing', updatedAt: '2026-12-04T01:00:00.000Z' })
+    expect(store.knowledgeByConcept(goalId('goal-1'), '变量')).toMatchObject({ id: 'knowledge-1', mastery: 'developing' })
+    expect(store.knowledge(knowledgeId('knowledge-1'))?.concept).toBe('变量')
+    const base = { actionId: brandString<ActionId>('action-1'), knowledgeId: knowledgeId('knowledge-1'), concept: '变量', content: '用户原话', createdAt: '2026-12-04T00:00:00.000Z' }
+    store.insertEvidence({ ...base, id: evidenceId('evidence-1'), evidenceType: 'recall', outcome: 'fail', criterionIndexes: [0] })
+    store.insertEvidence({ ...base, id: evidenceId('evidence-2'), evidenceType: 'recall', outcome: 'pass', criterionIndexes: [0, 1] })
+    expect(store.evidenceForAction(brandString<ActionId>('action-1')).map(record => [record.outcome, record.criterionIndexes])).toEqual([['fail', [0]], ['pass', [0, 1]]])
+    expect(store.recentEvidence(goalId('goal-1'), 10).map(record => record.id)).toEqual(['evidence-2', 'evidence-1'])
+  })
+
+  it('stores a gap flag under its action and changes its status', async () => {
+    const store = await open()
+    store.insertGoal(goal('goal-1'))
+    store.insertAction(action('goal-1', 1))
+    const flag = { id: flagId('flag-1'), actionId: brandString<ActionId>('action-1'), gap: '循环', whyItBlocks: '看不懂例子', minimumNeeded: '会写 for', status: 'open' as const, createdAt: '2026-12-04T00:00:00.000Z' }
+    store.insertGapFlag(flag)
+    store.updateGapFlag({ ...flag, status: 'accepted' })
+    expect(store.gapFlagsForGoal(goalId('goal-1'))).toEqual([expect.objectContaining({ id: 'flag-1', status: 'accepted', gap: '循环' })])
+    expect(store.gapFlag(flagId('flag-1'))?.status).toBe('accepted')
+  })
+})
+
+describe('goal changes', () => {
+  it('keeps the complete goal before and after a change and the proposal attached to it', async () => {
+    const store = await open()
+    const before = goal('goal-1')
+    store.insertGoal(before)
+    const after = { ...before, title: '学会 Python', version: 2 }
+    store.insertGoalEvent({
+      id: 'change-1', goalId: before.id, kind: 'revise', fromVersion: 1, toVersion: 2, changeReason: '缩小范围', before, after,
+      proposal: { id: 'change-1', kind: 'revise', title: after.title, description: '', aiUnderstanding: '', baseline: '', expectations: '', timeConstraint: '', changeReason: '缩小范围', createdAt: '2026-12-04T02:00:00.000Z' },
+      status: 'proposed', createdAt: '2026-12-04T02:00:00.000Z', confirmedAt: null,
+    })
+    const proposed = store.proposedGoalEvent(goalId('goal-1'))
+    expect(proposed).toMatchObject({ id: 'change-1', before: { title: '学会编程', version: 1 }, after: { title: '学会 Python', version: 2 } })
+    expect(proposed?.proposal?.kind).toBe('revise')
+    store.settleGoalEvent('change-1', 'confirmed', '2026-12-04T02:05:00.000Z')
+    expect(store.proposedGoalEvent(goalId('goal-1'))).toBeNull()
+    expect(store.goalEvents(goalId('goal-1'))).toEqual([expect.objectContaining({ id: 'change-1', status: 'confirmed', confirmedAt: '2026-12-04T02:05:00.000Z' })])
+  })
+
+  it('rejects every waiting proposal except the one named', async () => {
+    const store = await open()
+    const goal1 = goal('goal-1')
+    store.insertGoal(goal1)
+    const event = (id: string, status: 'proposed' | 'confirmed') => ({
+      id, goalId: goal1.id, kind: 'pause' as const, fromVersion: 1, toVersion: 1, changeReason: '', before: goal1, after: goal1, proposal: null,
+      status, createdAt: '2026-12-04T02:00:00.000Z', confirmedAt: null,
+    })
+    store.insertGoalEvent(event('a', 'proposed'))
+    store.insertGoalEvent(event('b', 'proposed'))
+    store.insertGoalEvent(event('c', 'confirmed'))
+    store.rejectProposedGoalEvents(goal1.id, 'b', '2026-12-04T03:00:00.000Z')
+    expect(store.proposedGoalEvent(goalId('goal-1'))?.id).toBe('b')
+    expect(store.goalEvents(goalId('goal-1')).map(item => [item.id, item.status]).sort()).toEqual([['a', 'rejected'], ['b', 'proposed'], ['c', 'confirmed']])
+  })
+})
+
+describe('conversation sessions', () => {
+  it('finds the open goal dialogue and closes it; keeps decision sessions apart', async () => {
+    const store = await open()
+    const sessionId = SessionId('session-dialogue')
+    store.insertLearningSession({ id: 'ls-1', goalId: null, actionId: null, dshSessionId: sessionId, mode: 'onboarding', status: 'open', summary: '', startedAt: '2026-12-04T00:00:00.000Z', endedAt: null })
+    store.insertLearningSession({ id: 'ls-2', goalId: null, actionId: null, dshSessionId: SessionId('session-decide'), mode: 'decide', status: 'open', summary: '', startedAt: '2026-12-04T00:01:00.000Z', endedAt: null })
+    expect(store.openDialogue()?.dshSessionId).toBe(sessionId)
+    expect(store.learningSession(sessionId)).toMatchObject({ mode: 'onboarding', status: 'open' })
+    store.closeStaleDecisionSessions('2026-12-04T00:02:00.000Z')
+    expect(store.learningSession(SessionId('session-decide'))).toMatchObject({ status: 'closed', endedAt: '2026-12-04T00:02:00.000Z' })
+    store.updateLearningSessionSummary(sessionId, '用户想学编程')
+    store.closeOpenDialogue('2026-12-04T00:03:00.000Z')
+    expect(store.openDialogue()).toBeNull()
+    expect(store.learningSession(sessionId)).toMatchObject({ status: 'closed', summary: '用户想学编程' })
+  })
+})
+
+describe('export, restore, and clear', () => {
+  it('round-trips every record through an export, including branches that reference actions', async () => {
+    const store = await open()
+    store.setProfile({ baseline: '没学过', expectations: '能写脚本', timeConstraint: '每周 3 小时' }, '2026-12-04T00:00:00.000Z')
+    store.insertGoal(goal('goal-1'))
+    const paused = action('goal-1', 1, { status: 'paused', sessionId: SessionId('session-1') })
+    store.insertAction(paused)
+    const branch: LearningBranch = {
+      id: brandString<BranchId>('branch-1'), goalId: paused.goalId, parentBranchId: null, depth: 1, sourceActionId: paused.id,
+      sourceActionTitle: paused.title, knowledgeGap: '循环', whyRequired: '例子都用到', minimumScope: '会写 for', minimumSuccessCriteria: ['能写 for'],
+      exitCondition: '独立写出一个', returnPoint: '回到第 1 步', returnActionId: paused.id, status: 'in_progress',
+      createdAt: '2026-12-04T00:00:00.000Z', closedAt: null,
+    }
+    store.insertBranch(branch)
+    store.insertAction(action('goal-1', 2, { branchId: branch.id, status: 'in_progress' }))
+    store.insertGoalEvent({
+      id: 'change-1', goalId: paused.goalId, kind: 'create', fromVersion: 0, toVersion: 1, changeReason: '', before: null, after: goal('goal-1'), proposal: null,
+      status: 'confirmed', createdAt: '2026-12-04T00:00:00.000Z', confirmedAt: '2026-12-04T00:00:00.000Z',
+    })
+    const exported = store.exportAll('2026-12-04T05:00:00.000Z')
+    expect(exported).toMatchObject({ format: 'nstep-learning-backup', version: 1, profile: { baseline: '没学过' } })
+    expect(exported.actions.map(item => [item.sequence, item.status, item.branchId])).toEqual([[1, 'paused', null], [2, 'in_progress', 'branch-1']])
+    expect(exported.goalEvents[0]?.after?.title).toBe('学会编程')
+
+    const other = await open()
+    other.restoreAll(exported)
+    expect(other.exportAll('2026-12-04T05:00:00.000Z')).toEqual(exported)
+    expect(other.learningSession(SessionId('session-1'))).toMatchObject({ mode: 'teach', status: 'closed' })
+
+    other.transaction(() => other.deleteAll())
+    expect(other.currentGoal()).toBeNull()
+    expect(other.exportAll('2026-12-04T05:00:00.000Z')).toMatchObject({ goals: [], actions: [], profile: null })
+  })
+
+  it('writes a backup copy beside the database', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nstep-learning-'))
+    roots.push(root)
+    const path = join(root, 'learning.sqlite')
+    const store = new LearningStore(await openLearningDatabase(path))
+    stores.push(store)
+    store.insertGoal(goal('goal-1'))
+    const backup = join(root, 'learning.backup.sqlite')
+    store.backupTo(backup)
+    const copy = new LearningStore(await openLearningDatabase(backup))
+    stores.push(copy)
+    expect(copy.currentGoal()?.id).toBe('goal-1')
+    expect(store.currentGoal()?.id).toBe('goal-1')
+  })
+})
