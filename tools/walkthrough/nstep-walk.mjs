@@ -112,7 +112,7 @@ const steps = [
     await settle(700)
     await shot('18-verified')
   }],
-  ['asking for another step redecides with the reason', async () => {
+  ['asking for another step redecides, and so does declining a proposed pause', async () => {
     await click('回到今天')
     await see('读一篇')
     await click('换一步')
@@ -121,6 +121,18 @@ const steps = [
     await see('换一步：速览')
     await settle(600)
     await shot('19-adjusted')
+    // A learner who says the week is busy is offered a pause instead of a step.
+    await click('换一步')
+    await page.locator('[data-learning-today] textarea').fill('这周很忙')
+    await click('重新定')
+    await see('建议先暂停这个目标')
+    await settle(600)
+    await shot('19b-pause-proposed')
+    // Declining leaves nothing waiting, so the next step is decided right away rather than waited for.
+    await page.locator('[data-learning-today]').getByRole('button', { name: '继续学', exact: true }).click()
+    await see('换一步：速览')
+    await settle(600)
+    await shot('19c-pause-declined')
   }],
   ['the Goal page', async () => {
     await page.locator('nav').getByRole('button', { name: '目标' }).click()

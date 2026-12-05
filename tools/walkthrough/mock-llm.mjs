@@ -58,8 +58,13 @@ const nextSteps = [
   },
 ]
 
-/** The decision for one trigger. */
-function decisionFor(trigger, state) {
+/**
+ * The decision for one trigger.
+ * @param trigger - the reason the product gives for deciding.
+ * @param state - the learning state the request carries.
+ * @param request - the whole request text, where the learner's own words appear.
+ */
+function decisionFor(trigger, state, request) {
   const done = (state?.actionHistory ?? []).filter(action => action.status === 'completed').length
   if (trigger === 'gap_flag') {
     return {
@@ -75,6 +80,10 @@ function decisionFor(trigger, state) {
     }
   }
   if (trigger === 'adjust') {
+    // A learner who says the week is busy is offered a pause instead of another step.
+    if (request.includes('原因：这周很忙')) {
+      return { decision: 'pause', rationale: '用户说这一周很忙，建议先停一停，下周再接着学。', confidence: 0.7, sessionSummary: '', knowledgeUpdates: [], nextAction: null, branchProposal: null }
+    }
     return {
       decision: 'read', rationale: '你说过这部分已经会了，那就换一种方式快速过一遍。', confidence: 0.6, sessionSummary: '', knowledgeUpdates: [],
       branchProposal: null,
@@ -119,7 +128,7 @@ function respond(body) {
     let state = null
     try { state = JSON.parse(everything.slice(start + '学习状态（JSON）：'.length, end === -1 ? undefined : end)) } catch { state = null }
     // Like a model that follows the tool description: a field that does not apply is left out, not nulled.
-    const { nextAction, branchProposal, ...rest } = decisionFor(trigger, state)
+    const { nextAction, branchProposal, ...rest } = decisionFor(trigger, state, everything)
     return { tool: { name: 'submit_next_step', arguments: { ...rest, ...(nextAction === null ? {} : { nextAction }), ...(branchProposal === null ? {} : { branchProposal }) } } }
   }
 
