@@ -195,22 +195,18 @@ export function Working({ text }: { text: string }): ReactNode {
 }
 
 /**
- * A state the learner cannot work in from here, with the ways out.
+ * A state the learner cannot work in from here, with the way back.
  * @param props.title - what is wrong.
  * @param props.body - why, and what to do.
  * @param props.retryLabel - name of the retry control.
- * @param props.onRetry - run the failed request again.
- * @param props.settingsLabel - name of the control that opens model settings.
- * @param props.onSettings - open model settings.
+ * @param props.onRetry - reach the learning state again.
  * @returns the card.
  */
-export function UnavailableCard({ title, body, retryLabel, settingsLabel, onRetry, onSettings }: {
+export function UnavailableCard({ title, body, retryLabel, onRetry }: {
   title: string
   body: string
   retryLabel: string
-  settingsLabel?: string
   onRetry: () => void
-  onSettings?: () => void
 }): ReactNode {
   return (
     <section className={css.card}>
@@ -221,9 +217,6 @@ export function UnavailableCard({ title, body, retryLabel, settingsLabel, onRetr
         </div>
         <div className={css.actions}>
           <Button variant="primary" onClick={onRetry}>{retryLabel}</Button>
-          {settingsLabel !== undefined && onSettings !== undefined && (
-            <Button variant="outline" onClick={onSettings}>{settingsLabel}</Button>
-          )}
         </div>
       </div>
     </section>

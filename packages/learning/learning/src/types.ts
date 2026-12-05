@@ -96,6 +96,7 @@ export type LearningTrigger =
   | 'verify_failed_twice'
   | 'gap_flag'
   | 'adjust'
+  | 'branch_ended'
   | 'branch_abandoned'
   | 'resume'
   | 'goal_revised'

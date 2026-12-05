@@ -49,6 +49,7 @@ export interface LearningSessionRecord {
 
 function text(row: Row, key: string): string {
   const value = row[key]
+  /* v8 ignore next -- the column is STRICT TEXT NOT NULL: the database holds text or refuses the row */
   if (typeof value !== 'string') throw new HarnessError(`learning record field "${key}" is not text`, 'LEARNING_STORAGE')
   return value
 }
@@ -56,12 +57,14 @@ function text(row: Row, key: string): string {
 function optionalText(row: Row, key: string): string | null {
   const value = row[key]
   if (value === null) return null
+  /* v8 ignore next -- the column is STRICT TEXT: the database holds text, a null, or refuses the row */
   if (typeof value !== 'string') throw new HarnessError(`learning record field "${key}" is neither text nor null`, 'LEARNING_STORAGE')
   return value
 }
 
 function integer(row: Row, key: string): number {
   const value = row[key]
+  /* v8 ignore next -- the column is STRICT INTEGER NOT NULL: the database holds an integer or refuses the row */
   if (typeof value !== 'number') throw new HarnessError(`learning record field "${key}" is not an integer`, 'LEARNING_STORAGE')
   return value
 }
@@ -69,8 +72,23 @@ function integer(row: Row, key: string): number {
 function optionalInteger(row: Row, key: string): number | null {
   const value = row[key]
   if (value === null) return null
+  /* v8 ignore next -- the column is STRICT INTEGER: the database holds an integer, a null, or refuses the row */
   if (typeof value !== 'number') throw new HarnessError(`learning record field "${key}" is neither an integer nor null`, 'LEARNING_STORAGE')
   return value
+}
+
+/**
+ * Decode the JSON text a column holds.
+ * @param raw - the column's text.
+ * @param key - the column's name, for the report.
+ * @returns the decoded value.
+ */
+function parseJson(raw: string, key: string): unknown {
+  try {
+    return JSON.parse(raw)
+  } catch (error: unknown) {
+    throw new HarnessError(`learning record field "${key}" is not valid JSON`, 'LEARNING_STORAGE', { cause: error })
+  }
 }
 
 /**
@@ -82,12 +100,7 @@ function optionalInteger(row: Row, key: string): number | null {
  * @returns the decoded array.
  */
 function jsonList<T>(row: Row, key: string, kind: string, isItem: (item: unknown) => item is T): T[] {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text(row, key))
-  } catch (error: unknown) {
-    throw new HarnessError(`learning record field "${key}" is not valid JSON`, 'LEARNING_STORAGE', { cause: error })
-  }
+  const parsed = parseJson(text(row, key), key)
   if (!Array.isArray(parsed) || !parsed.every(isItem)) {
     throw new HarnessError(`learning record field "${key}" is not an array of ${kind}`, 'LEARNING_STORAGE')
   }
@@ -230,8 +243,8 @@ function gapFlagOf(row: Row): LearningGapFlag {
 function goalChangeOf(row: Row): LearningGoalChange {
   return {
     ...goalEventOf(row),
-    before: JSON.parse(text(row, 'before_json')) as LearningGoal | null,
-    after: JSON.parse(text(row, 'after_json')) as LearningGoal,
+    before: parseJson(text(row, 'before_json'), 'before_json') as LearningGoal | null,
+    after: parseJson(text(row, 'after_json'), 'after_json') as LearningGoal,
     proposal: proposalOf(row),
   }
 }
@@ -262,7 +275,7 @@ function profileOf(row: Row): LearningProfileText {
 function proposalOf(row: Row): LearningGoalProposal | null {
   const raw = optionalText(row, 'proposal_json')
   if (raw === null) return null
-  const parsed: unknown = JSON.parse(raw)
+  const parsed = parseJson(raw, 'proposal_json')
   if (typeof parsed !== 'object' || parsed === null) {
     throw new HarnessError('learning goal change proposal is not an object', 'LEARNING_STORAGE')
   }
@@ -396,17 +409,6 @@ export class LearningStore {
   }
 
   /**
-   * The change with the complete goal before and after it and its proposal, when it has one.
-   * @param id - the record's id
-   * @returns the change, or undefined when it is not stored.
-   */
-  goalEvent(id: string): LearningGoalChange {
-    const row = one(this.db, `SELECT ${GOAL_EVENT_COLUMNS}, before_json, after_json, proposal_json FROM goal_events WHERE id = ?`, id)
-    if (row === undefined) throw new HarnessError(`goal change "${id}" is not stored`, 'LEARNING_NOT_FOUND')
-    return goalChangeOf(row)
-  }
-
-  /**
    * Store one goal change with the complete goal before and after it.
    * @param event - the change to insert
    */
@@ -501,6 +503,7 @@ export class LearningStore {
    */
   nextSequence(goalId: GoalId): number {
     const row = one(this.db, 'SELECT COUNT(*) AS total FROM actions WHERE goal_id = ?', goalId)
+    /* v8 ignore next -- a count always answers with one row */
     return row === undefined ? 1 : integer(row, 'total') + 1
   }
 
@@ -514,16 +517,6 @@ export class LearningStore {
       `SELECT ${SESSION_COLUMNS} FROM learning_sessions WHERE dsh_session_id = ?`,
       dshSessionId)
     return row === undefined ? null : sessionOf(row)
-  }
-
-  /**
-   * The goal's learning sessions.
-   * @param goalId - the goal's id
-   * @returns the goal's open conversation sessions, newest first.
-   */
-  learningSessionsForGoal(goalId: GoalId): LearningSessionRecord[] {
-    return all(this.db,
-      `SELECT ${SESSION_COLUMNS} FROM learning_sessions WHERE goal_id = ? AND mode <> 'decide' ORDER BY started_at DESC, rowid DESC`, goalId).map(sessionOf)
   }
 
   /**
@@ -747,15 +740,6 @@ export class LearningStore {
    */
   updateBranch(branch: LearningBranch): void {
     this.db.prepare('UPDATE branches SET status = ?, closed_at = ? WHERE id = ?').run(branch.status, branch.closedAt, branch.id)
-  }
-
-  /**
-   * The gap reports made during an action.
-   * @param actionId - the action's id
-   * @returns the gap flags of one action, oldest first.
-   */
-  gapFlagsForAction(actionId: ActionId): LearningGapFlag[] {
-    return all(this.db, 'SELECT * FROM gap_flags WHERE action_id = ? ORDER BY rowid', actionId).map(gapFlagOf)
   }
 
   /**

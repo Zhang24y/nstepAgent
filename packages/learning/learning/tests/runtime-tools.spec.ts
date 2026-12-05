@@ -1,19 +1,24 @@
-import { describe, expect, it, vi } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { createNextStepTool } from '../src/runtime-tools.ts'
+import { EVIDENCE_CONTENT_CHARS } from '../src/constants.ts'
+import { createNextStepTool, createRunSnippetTool, createVerificationTool } from '../src/runtime-tools.ts'
+import type { RunSnippetOptions, VerificationPort } from '../src/runtime-tools.ts'
 import type { NextStepSubmission } from '../src/types.ts'
 
 const pause = { decision: 'pause', rationale: '先停一停', confidence: null, sessionSummary: '', knowledgeUpdates: [] }
 const start = { decision: 'start_learning', rationale: 'x', confidence: 0.8, sessionSummary: '', knowledgeUpdates: [], nextAction: { actionType: 'learn', title: '理解变量', description: '读一节' } }
 
 /** A run context for one direct call: the identity the executor would assign, and the two commands a tool may give. */
-const runContext = () => {
+const runContext = (name = 'submit_next_step') => {
   const concludeTurn = vi.fn<() => void>()
   const exec: ToolRunContext = {
     callId: 'call-1' as ToolRunContext['callId'],
     rootCallId: 'call-1' as ToolRunContext['callId'],
-    name: 'submit_next_step',
+    name,
     arguments: {},
     token: Symbol('tool-execution') as ToolExecutionToken,
     signal: new AbortController().signal,
@@ -83,5 +88,93 @@ describe('submit_next_step', () => {
     const attempt = createNextStepTool({ accept: () => { throw failure }, rejected })
     await expect(attempt.execute(start, exec)).rejects.toBe(failure)
     expect(rejected).not.toHaveBeenCalled()
+  })
+})
+
+describe('submit_verification', () => {
+  const VERDICT = { userAnswer: '它是一张表。', verdicts: [{ index: 0, concept: 'DataFrame', passed: true }] }
+
+  /** A verification that has counted the given number of answers and records what is submitted. */
+  const counting = (answers: number) => ({
+    userAnswers: vi.fn<() => number>(() => answers),
+    submit: vi.fn<VerificationPort['submit']>(async () => ({ completed: true, pendingCriteria: [] })),
+  })
+
+  it('takes a verdict only once the learner has answered', async () => {
+    const answers = counting(0)
+    const { exec } = runContext('submit_verification')
+    await expect(createVerificationTool(answers).execute(VERDICT, exec)).rejects.toThrow('the learner has not answered yet')
+    expect(answers.submit).not.toHaveBeenCalled()
+    answers.userAnswers.mockReturnValue(1)
+    expect(await createVerificationTool(answers).execute(VERDICT, exec)).toEqual({ completed: true, pendingCriteria: [] })
+    expect(answers.submit).toHaveBeenCalledWith([{ index: 0, concept: 'DataFrame', passed: true, feedback: '' }], '它是一张表。')
+  })
+
+  it('refuses a verdict with no criteria, and an answer it does not quote', async () => {
+    const { exec } = runContext('submit_verification')
+    const tool = createVerificationTool(counting(1))
+    await expect(tool.execute({ ...VERDICT, verdicts: [] }, exec)).rejects.toThrow('verdicts needs at least one entry')
+    await expect(tool.execute({ ...VERDICT, userAnswer: ' ' }, exec)).rejects.toThrow('userAnswer must quote what the learner wrote')
+    await expect(tool.execute({ ...VERDICT, userAnswer: '长'.repeat(EVIDENCE_CONTENT_CHARS + 1) }, exec)).rejects
+      .toThrow(`userAnswer is longer than ${EVIDENCE_CONTENT_CHARS} characters`)
+  })
+})
+
+describe('run_snippet', () => {
+  let directory: string
+  beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'nstep-snippet-')) })
+  afterEach(async () => { await rm(directory, { recursive: true, force: true }) })
+
+  const tool = (options: Partial<RunSnippetOptions> = {}) => createRunSnippetTool({
+    directory, defaultTimeoutSeconds: 10, maxTimeoutSeconds: 10, maxOutputChars: 1_000, ...options,
+  })
+  const run = (signal = new AbortController().signal): ToolRunContext => ({ ...runContext('run_snippet').exec, signal })
+
+  it('runs each language it accepts and keeps only the end of what was printed', async () => {
+    const trimmed = tool({ maxOutputChars: 200 })
+    expect(await trimmed.execute({ language: 'python', code: "print('六七四十二')" }, run())).toEqual({
+      language: 'python', exitCode: 0, timedOut: false, stdout: '六七四十二\n', stderr: '',
+    })
+    const bash = await trimmed.execute({ language: 'bash', code: "echo '开始'; printf 'x%.0s' {1..300}; echo; echo '结束' >&2" }, run())
+    expect(bash).toMatchObject({ language: 'bash', exitCode: 0, stderr: '结束\n', stdout: expect.stringMatching(/^x{199}\n$/) as string })
+  })
+
+  it('tells the model what happened as one line of JSON', () => {
+    const run = { language: 'python', exitCode: 0, timedOut: false, stdout: '42\n', stderr: '' } as const
+    expect(createRunSnippetTool({ directory: 'unused', defaultTimeoutSeconds: 1, maxTimeoutSeconds: 1, maxOutputChars: 1 }).output.render({}, run))
+      .toEqual([{ type: 'text', text: '{"language":"python","exitCode":0,"timedOut":false,"stdout":"42\\n","stderr":""}' }])
+  })
+
+  it('refuses a blank program and a run time of nothing', async () => {
+    await expect(tool().execute({ language: 'javascript', code: '   ' }, run())).rejects.toThrow('code must not be blank')
+    await expect(tool().execute({ language: 'javascript', code: 'console.log(1)', timeoutSeconds: 0 }, run())).rejects.toThrow('timeoutSeconds must be at least 1')
+  })
+
+  it('stops a program that runs past its time, and reports one that was killed', async () => {
+    const waiting = { language: 'javascript', code: 'setTimeout(() => {}, 5000)' } as const
+    expect(await tool({ defaultTimeoutSeconds: 1 }).execute(waiting, run())).toEqual({ language: 'javascript', timedOut: true, stdout: '', stderr: '' })
+    const killed = await tool().execute({ language: 'javascript', code: 'process.kill(process.pid, "SIGKILL")' }, run())
+    expect(killed).toEqual({ language: 'javascript', timedOut: false, stdout: '', stderr: '' })
+  }, 15_000)
+
+  it('says why a program could not run to its end', async () => {
+    const saved = process.env.PATH
+    process.env.PATH = ''
+    try {
+      await expect(tool().execute({ language: 'python', code: 'print(1)' }, run())).rejects.toThrow('the python runner could not start (ENOENT)')
+    } finally {
+      process.env.PATH = saved
+    }
+    await expect(tool().execute({ language: 'javascript', code: "console.log('x'.repeat(5 * 1024 * 1024))" }, run()))
+      .rejects.toThrow('the javascript runner printed more than could be kept')
+  })
+
+  it('ends with the reason it was cancelled, whether or not that is an Error', async () => {
+    const errored = new AbortController()
+    errored.abort(new Error('用户关了页面'))
+    await expect(tool().execute({ language: 'javascript', code: 'setTimeout(() => {}, 5000)' }, run(errored.signal))).rejects.toThrow('用户关了页面')
+    const stopped = new AbortController()
+    stopped.abort('停')
+    await expect(tool().execute({ language: 'javascript', code: 'setTimeout(() => {}, 5000)' }, run(stopped.signal))).rejects.toThrow('停')
   })
 })

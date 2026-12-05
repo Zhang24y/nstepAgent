@@ -1,0 +1,320 @@
+/** The learning service over real conversations: the path a learner takes from a blank installation through steps. */
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { describe, expect, it } from 'vitest'
+import type { Harness } from './harness.ts'
+import { callsTool, says, startLearning, wire } from './harness.ts'
+import { CRITERIA, GOAL, confirmGoal, proposeGoal, requestsOf, settleDecision, signal, step, toFirstStep, tutorCalls } from './scenarios.ts'
+
+/** The tools the model was offered in a conversation, as its first request shows them. */
+function toolsOffered(h: Harness, sessionId: SessionId): string[] {
+  const request = h.model.requests.find(item => item.sessionId === sessionId)
+  return (request?.tools ?? []).map(tool => tool.name)
+}
+
+/** The title logged on a learning conversation. */
+function titleOf(h: Harness, sessionId: SessionId): string | undefined {
+  return h.agent(sessionId)?.session.snapshotEvents().findLast(event => event.type === 'session/title')?.data.title
+}
+
+describe('the learning service', () => {
+  it('opens a blank installation on the Today page, ready to learn when the route lists its model', async () => {
+    const h = await startLearning()
+    try {
+      expect(h.service.read()).toMatchObject({
+        state: 'onboarding', modelConfigured: true, goal: null, goalDialogue: null, recommendedAction: null, currentAction: null,
+        decision: { phase: 'idle' }, path: [], knowledge: [], recentActions: [], evidence: [], gapFlags: [], goalEvents: [],
+        lastCompleted: null, goalProposal: null, pauseProposal: false, verification: null, branchStack: [],
+      })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('says the model is not configured while the route in use lists no model under the selection', async () => {
+    const unlisted = await startLearning({ catalog: ['another-model'] })
+    try {
+      expect(unlisted.service.read()).toMatchObject({ state: 'onboarding', modelConfigured: false })
+    } finally {
+      await unlisted.close()
+    }
+    for (const selection of [{ model: '' }, { provider: '  ' }]) {
+      const blank = await startLearning({ selection })
+      try {
+        expect(blank.service.read().modelConfigured).toBe(false)
+      } finally {
+        await blank.close()
+      }
+    }
+  })
+
+  it('carries a learner from a blank installation to a step in progress', async () => {
+    const h = await startLearning({ titles: true })
+    try {
+      h.model.replies.goal.push(
+        () => says('你现在的基础是什么？'),
+        () => callsTool('submit_goal_proposal', GOAL),
+        () => says('我提交了对目标的理解，请确认。'),
+      )
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('start_learning', '读懂一张表', { relatedKnowledge: ['DataFrame'] }))))
+      const dialogue = await h.service.sayToGoal('我想学会用 Python 自动处理每天的记录。', signal())
+      await h.idle()
+      expect(h.service.read()).toMatchObject({ state: 'exploring_goal', goalDialogue: { sessionId: dialogue, kind: 'create' } })
+      expect(h.service.read().goal).toBeNull()
+      // The learner answers the question in the same conversation.
+      const again = await h.service.sayToGoal('每周五个小时。', signal())
+      await h.until(() => h.service.read().goalProposal !== null)
+      await h.idle()
+      expect(again).toBe(dialogue)
+      expect(h.service.read()).toMatchObject({ state: 'exploring_goal', goal: { status: 'exploring', version: 0 }, goalProposal: { kind: 'create', title: GOAL.title } })
+      await h.service.confirmGoal(signal())
+      await settleDecision(h)
+      const waiting = h.service.read()
+      expect(waiting).toMatchObject({
+        state: 'waiting_for_action', goal: { status: 'active', version: 1 }, goalDialogue: null, goalProposal: null,
+        profile: { baseline: GOAL.baseline, expectations: GOAL.expectations, timeConstraint: GOAL.timeConstraint },
+        recommendedAction: { title: '读懂一张表', status: 'recommended', toolTier: 'none', sessionId: null },
+        path: [{ title: '读懂一张表', status: 'recommended', depth: 0 }],
+        knowledge: [{ concept: 'DataFrame', mastery: 'unknown' }],
+        goalEvents: [{ kind: 'create', status: 'confirmed' }],
+      })
+      expect(waiting.decision).toEqual({ phase: 'idle' })
+      const conversation = await h.service.startAction(signal())
+      await h.idle()
+      const started = h.service.read()
+      expect(started).toMatchObject({
+        state: 'action_in_progress',
+        currentAction: { title: '读懂一张表', status: 'in_progress', sessionId: conversation },
+        recommendedAction: null,
+      })
+      // Every conversation the product opens takes the title the service pins on it.
+      expect(titleOf(h, conversation)).toBe('读懂一张表')
+      expect(titleOf(h, dialogue)).toBe(GOAL.title)
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('completes a step at once when passing evidence covers every criterion, then decides the next one', async () => {
+    const h = await startLearning()
+    try {
+      const action = await toFirstStep(h)
+      const sessionId = action.sessionId!
+      for (const [index, criterion] of CRITERIA.entries()) {
+        await tutorCalls(h, sessionId, 'record_evidence', {
+          concept: 'DataFrame', evidenceType: 'recall', content: `我对${criterion}的回答`, outcome: 'pass', criteria: [index],
+        })
+      }
+      const covered = h.service.read()
+      expect(covered.evidence).toHaveLength(2)
+      expect(covered.knowledge).toMatchObject([{ concept: 'DataFrame', mastery: 'developing' }])
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('practice', '读进一个真实文件', { toolTier: 'code' }))))
+      await expect(h.service.requestComplete(signal())).resolves.toEqual({ kind: 'completed' })
+      await settleDecision(h)
+      const after = h.service.read()
+      expect(after).toMatchObject({
+        state: 'waiting_for_action',
+        currentAction: null,
+        recommendedAction: { title: '读进一个真实文件', status: 'recommended', toolTier: 'code' },
+        lastCompleted: { actionId: action.id, title: action.title },
+        decision: { phase: 'idle' },
+      })
+      // Completing the step granted what its passing evidence demonstrated.
+      expect(after.knowledge).toMatchObject([{ concept: 'DataFrame', mastery: 'demonstrated' }])
+      expect(after.path.map(item => [item.title, item.status])).toEqual([['读懂一张表', 'completed'], ['读进一个真实文件', 'recommended']])
+      expect(after.recentActions.map(item => item.title)).toEqual(['读懂一张表'])
+      expect(after.goalEvents.map(event => [event.kind, event.status])).toEqual([['create', 'confirmed']])
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('refuses what there is nothing to act on', async () => {
+    const h = await startLearning()
+    try {
+      const noGoal = { code: 'learning/no-goal' }
+      await expect(h.service.sayToGoal('   ', signal())).rejects.toMatchObject({ code: 'learning/blank-input' })
+      await expect(h.service.confirmGoal(signal())).rejects.toMatchObject(noGoal)
+      await expect(h.service.startAction(signal())).rejects.toMatchObject(noGoal)
+      await expect(h.service.adjustAction('太难了', signal())).rejects.toMatchObject(noGoal)
+      await expect(h.service.requestComplete(signal())).rejects.toMatchObject(noGoal)
+      await expect(h.service.returnToMainline(signal())).rejects.toMatchObject(noGoal)
+      await expect(h.service.pauseGoal(signal())).rejects.toMatchObject(noGoal)
+      await expect(h.service.resumeGoal(signal())).rejects.toMatchObject({ code: 'learning/not-paused' })
+      await expect(h.service.completeGoal(signal())).rejects.toMatchObject(noGoal)
+      await expect(h.service.retryDecision(signal())).rejects.toMatchObject(noGoal)
+      await expect(h.service.acceptGap('missing' as never, signal())).rejects.toMatchObject(noGoal)
+      await expect(h.service.dismissGap('missing' as never, signal())).rejects.toMatchObject({ code: 'learning/no-gap' })
+      // A goal whose understanding was declined has nothing proposed to confirm and no action to take.
+      await proposeGoal(h)
+      h.model.replies.goal.push(() => says('好。'))
+      await h.service.declineGoal('再具体一点', signal())
+      await h.idle()
+      await expect(h.service.confirmGoal(signal())).rejects.toMatchObject({ code: 'learning/no-proposal' })
+      await expect(h.service.declineGoal('再具体一点', signal())).rejects.toMatchObject({ code: 'learning/no-proposal' })
+      await expect(h.service.startAction(signal())).rejects.toMatchObject({ code: 'learning/no-action' })
+      await expect(h.service.adjustAction('太难了', signal())).rejects.toMatchObject({ code: 'learning/no-action' })
+      await expect(h.service.requestComplete(signal())).resolves.toEqual({ kind: 'unavailable', error: 'There is no action in progress.' })
+      await expect(h.service.returnToMainline(signal())).rejects.toMatchObject({ code: 'learning/no-branch' })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('keeps the goal dialogue going when the learner declines the understanding', async () => {
+    const h = await startLearning()
+    try {
+      const dialogue = await proposeGoal(h, { ...GOAL, title: '学会写脚本' })
+      const before = requestsOf(h, dialogue).length
+      // Without a note nothing is sent into the conversation; the proposal is simply declined.
+      await h.service.declineGoal('   ', signal())
+      await h.idle()
+      expect(requestsOf(h, dialogue)).toHaveLength(before)
+      expect(h.service.read()).toMatchObject({ goalProposal: null, goal: { status: 'exploring', version: 0 } })
+      expect(h.service.read().goalEvents?.map(event => event.status)).toEqual(['rejected'])
+      // With the learner's words the dialogue continues and the agent submits a corrected understanding.
+      h.model.replies.goal.push(() => callsTool('submit_goal_proposal', GOAL), () => says('我改好了，请再确认。'))
+      await h.service.sayToGoal('学会写处理记录的脚本。', signal())
+      await h.until(() => h.service.read().goalProposal !== null)
+      await h.idle()
+      h.model.replies.goal.push(() => says('好，只处理记录。'))
+      await h.service.declineGoal('只处理记录。', signal())
+      await h.idle()
+      expect(h.service.read().goalProposal).toBeNull()
+      expect(JSON.stringify(requestsOf(h, dialogue).at(-1)?.messages.at(-1))).toContain('只处理记录。')
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('makes the goal dialogue revise an existing goal, refusing a proposal that creates a new one', async () => {
+    const h = await startLearning({ titles: true })
+    try {
+      const action = await toFirstStep(h)
+      await tutorCalls(h, action.sessionId!, 'record_evidence', {
+        concept: 'DataFrame', evidenceType: 'recall', content: '我说对了要点', outcome: 'pass', criteria: [0],
+      })
+      h.model.replies.goal.push(
+        () => callsTool('submit_goal_proposal', GOAL),
+        () => callsTool('submit_goal_proposal', { ...GOAL, kind: 'revise', title: '学会写处理记录的脚本', changeReason: '范围缩小到记录处理' }),
+        () => says('我按你说的调整了目标，请确认。'),
+      )
+      const dialogue = await h.service.sayToGoal('只想处理记录。', signal())
+      await h.until(() => h.service.read().goalProposal?.kind === 'revise')
+      await h.idle()
+      expect(dialogue).not.toBe(action.sessionId)
+      expect(titleOf(h, dialogue)).toBe('调整目标')
+      expect(h.service.read()).toMatchObject({
+        state: 'revising_goal',
+        goalDialogue: { sessionId: dialogue, kind: 'revise' },
+        goalProposal: { kind: 'revise', title: '学会写处理记录的脚本', changeReason: '范围缩小到记录处理' },
+      })
+      // The revision note told the agent what exists; the first submission was refused as an error the model could correct.
+      const requests = requestsOf(h, dialogue)
+      expect(requests).toHaveLength(3)
+      const first = JSON.stringify(requests[0]?.messages)
+      expect(first).toContain('【修订目标】')
+      expect(first).toContain(`「${action.title}」（in_progress）`)
+      expect(first).toContain('DataFrame（developing）')
+      expect(JSON.stringify(requests[1]?.messages.at(-1))).toContain('a goal already exists')
+      await h.service.confirmGoal(signal())
+      // A step in progress keeps running under the revised goal; the decision it asks for waits for that step.
+      const revised = h.service.read()
+      expect(revised).toMatchObject({
+        state: 'action_in_progress', goal: { status: 'active', version: 2, title: '学会写处理记录的脚本' },
+        goalProposal: null, goalDialogue: null, decision: { phase: 'idle' },
+      })
+      expect(revised.path.map(item => [item.title, item.status])).toEqual([['读懂一张表', 'in_progress']])
+      // Finishing the step runs one decision that reads both matters.
+      await tutorCalls(h, action.sessionId!, 'record_evidence', {
+        concept: 'DataFrame', evidenceType: 'recall', content: '我做对了练习', outcome: 'pass', criteria: [1],
+      })
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('start_learning', '列出记录的列'))))
+      await h.service.requestComplete(signal())
+      await settleDecision(h)
+      expect(h.service.read()).toMatchObject({ state: 'waiting_for_action', recommendedAction: { title: '列出记录的列' } })
+      const decideRequests = h.model.requests.filter(item => (item.tools ?? []).some(tool => tool.name === 'submit_next_step'))
+      expect(decideRequests).toHaveLength(2)
+      expect(JSON.stringify(decideRequests.at(-1)?.messages)).toContain('另有早先留下的事项（goal_revised）')
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('lets the learner trade the recommended step for another one', async () => {
+    const h = await startLearning()
+    try {
+      await proposeGoal(h)
+      await confirmGoal(h)
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('read', '读一章入门书'))))
+      await h.service.adjustAction('太难了', signal())
+      await settleDecision(h)
+      expect(h.service.read()).toMatchObject({
+        recommendedAction: { title: '读一章入门书' }, decision: { phase: 'idle' },
+        path: [{ title: '读懂一张表', status: 'replaced' }, { title: '读一章入门书', status: 'recommended' }],
+      })
+      // The reason the learner typed is what the decision reads; a blank one is said to be blank.
+      const reasons = h.model.requests.filter(item => (item.tools ?? []).some(tool => tool.name === 'submit_next_step'))
+      expect(JSON.stringify(reasons.at(-1)?.messages)).toContain('用户拒绝了「读懂一张表」。原因：太难了')
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('read', '读两章入门书'))))
+      await h.service.adjustAction('   ', signal())
+      await settleDecision(h)
+      expect(h.service.read().recommendedAction?.title).toBe('读两章入门书')
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('declines a proposed goal change with a note that continues the tutoring conversation', async () => {
+    const h = await startLearning()
+    try {
+      const action = await toFirstStep(h)
+      const sessionId = action.sessionId!
+      await tutorCalls(h, sessionId, 'propose_goal_change', {
+        title: '学会写处理记录的脚本', description: '只处理记录。', reason: '用户说范围太大。', reuseAnalysis: '读表那一步还能用。',
+      })
+      expect(h.service.read()).toMatchObject({
+        state: 'revising_goal', goalProposal: { kind: 'revise', title: '学会写处理记录的脚本' },
+        goalEvents: [{ kind: 'revise', status: 'proposed', changeReason: '用户说范围太大。（已有成果：读表那一步还能用。）' }, { kind: 'create', status: 'confirmed' }],
+      })
+      h.model.replies.teach.push(() => says('好，不改目标了。'))
+      await h.service.declineGoal('先不改目标。', signal())
+      await h.idle()
+      expect(h.service.read()).toMatchObject({ state: 'action_in_progress', goalProposal: null, goal: { version: 1 } })
+      expect(JSON.stringify(requestsOf(h, sessionId).at(-1)?.messages.at(-1))).toContain('先不改目标。')
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('gives a step that runs code its snippet tool, and reopens a step in progress in its own conversation', async () => {
+    const h = await startLearning()
+    try {
+      const action = await toFirstStep(h, { toolTier: 'code' })
+      const sessionId = action.sessionId!
+      expect(toolsOffered(h, sessionId)).toEqual(['flag_gap', 'propose_goal_change', 'record_evidence', 'run_snippet'])
+      // A step in progress is reopened in the conversation that already carries it, without a new turn.
+      await expect(h.service.startAction(signal())).resolves.toBe(sessionId)
+      const before = h.model.requests.length
+      await h.service.startAction(signal())
+      await h.idle()
+      expect(h.model.requests).toHaveLength(before)
+    } finally {
+      await h.close()
+    }
+    const plain = await startLearning()
+    try {
+      const action = await toFirstStep(plain)
+      expect(toolsOffered(plain, action.sessionId!)).toEqual(['flag_gap', 'propose_goal_change', 'record_evidence'])
+    } finally {
+      await plain.close()
+    }
+    // A step with a full exercise gets the shell and file tools of its preset as well.
+    const full = await startLearning()
+    try {
+      const action = await toFirstStep(full, { toolTier: 'full' })
+      expect(toolsOffered(full, action.sessionId!)).toEqual(['echo', 'flag_gap', 'propose_goal_change', 'record_evidence'])
+    } finally {
+      await full.close()
+    }
+  })
+})

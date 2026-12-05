@@ -2676,27 +2676,30 @@ export interface Config {
 ## `@deepseek-ai/dsh-learning`
 
 - `inject`: `agents` · `sessions` · `agentDefaultModel` · `agentPresets` · `llm`
-- `source`: [`packages/learning/learning/src/index.ts:106`](../packages/learning/learning/src/index.ts)
+- `source`: [`packages/learning/learning/src/index.ts:107`](../packages/learning/learning/src/index.ts)
 
 ```ts config-catalog
-/** Deployment-varying choices of the learning agent. */
-export interface Config {
+/** Deployment-varying choices of the learning agent; each one is optional and has a default. */
+export type Config = Partial<ResolvedConfig>
+
+/** Plugin config with every optional choice filled in. */
+export interface ResolvedConfig {
   /** SQLite file holding the learning records; defaults to `data/learning/learning.sqlite` under the Harness home. */
-  databasePath?: string
+  readonly databasePath: string
   /** Working directory of every learning conversation; defaults to `data/learning/workspace` under the Harness home. */
-  workspaceDirectory?: string
+  readonly workspaceDirectory: string
   /** Days a demonstrated knowledge item goes unassessed before it is due for review. */
-  reviewIntervalDays?: number
+  readonly reviewIntervalDays: number
   /** Rejected submissions the next-step decision tolerates before it fails. */
-  maxDecisionRetries?: number
+  readonly maxDecisionRetries: number
   /** Longest wait for one next-step decision, in milliseconds. */
-  decisionTimeoutMs?: number
+  readonly decisionTimeoutMs: number
   /** Run time `run_snippet` allows when the model asks for none, in seconds. */
-  codeTimeoutSeconds?: number
+  readonly codeTimeoutSeconds: number
   /** Longest run time `run_snippet` allows the model to ask for, in seconds. */
-  codeMaxTimeoutSeconds?: number
+  readonly codeMaxTimeoutSeconds: number
   /** Most characters of stdout, and of stderr, that `run_snippet` returns. */
-  codeMaxOutputChars?: number
+  readonly codeMaxOutputChars: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-learning -->

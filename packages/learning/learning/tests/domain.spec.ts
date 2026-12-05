@@ -12,10 +12,12 @@ import {
 } from '../src/domain.ts'
 import { MAX_BRANCH_DEPTH } from '../src/constants.ts'
 import type {
+  BranchProposal,
   LearningAction,
   LearningBranch,
   LearningEvidence,
   LearningGoal,
+  NextActionProposal,
   NextStepSubmission,
 } from '../src/types.ts'
 
@@ -216,5 +218,69 @@ describe('validation of a submitted decision', () => {
 
   it('asks nothing of a pause', () => {
     expect(validateNextStep(submission({ decision: 'pause', nextAction: null }), facts)).toEqual([])
+  })
+})
+
+describe('evidence counted towards a branch', () => {
+  it('counts only the passing evidence of the branch’s own actions, and only criteria the branch names', () => {
+    const branch: Pick<LearningBranch, 'id' | 'minimumSuccessCriteria'> = { id: 'branch-1' as LearningBranch['id'], minimumSuccessCriteria: ['能定义函数', '能调用函数'] }
+    const inside = { id: 'inside' as LearningAction['id'], branchId: branch.id }
+    const outside = { id: 'outside' as LearningAction['id'], branchId: null }
+    const record = (actionId: LearningAction['id'], outcome: 'pass' | 'fail', criterionIndexes: number[]): LearningEvidence =>
+      ({ ...evidence(outcome), actionId, criterionIndexes })
+    const evidenceOf = (actionId: LearningAction['id']): LearningEvidence[] => actionId === outside.id
+      ? [record(outside.id, 'pass', [0])]
+      : [record(inside.id, 'pass', [1, 7, -1]), record(inside.id, 'fail', [0])]
+    expect(branchCoverage(branch, [outside, inside], evidenceOf)).toEqual([1])
+    // Criteria are listed in order, whatever order the evidence named them in.
+    const both = [record(inside.id, 'pass', [1]), record(inside.id, 'pass', [0])]
+    expect(branchCoverage(branch, [inside], () => both)).toEqual([0, 1])
+  })
+})
+
+describe('a decision with blanks in it', () => {
+  const template = submission({}).nextAction!
+  const next = (patch: Partial<NextActionProposal>): NextStepSubmission => submission({ nextAction: { ...template, ...patch } })
+  const proposal = (patch: Partial<BranchProposal>): NextStepSubmission => submission({
+    decision: 'start_branch',
+    branchProposal: {
+      knowledgeGap: '函数', whyRequired: '例子都用到', minimumScope: '会定义', successCriteria: ['能定义函数'], exitCondition: '独立写出一个', returnPoint: '回到第 1 步', ...patch,
+    },
+  })
+  const all = (violations: string[]) => expect.arrayContaining(violations) as unknown[]
+
+  it('refuses a next action whose title, description, or criteria are blank', () => {
+    expect(validateNextStep(next({ title: ' ', description: '', successCriteria: ['能做到', ' '] }), facts)).toEqual(all([
+      'nextAction.title must not be blank', 'nextAction.description must not be blank', 'nextAction.successCriteria entries must not be blank',
+    ]))
+  })
+
+  it('refuses a branch proposal with a blank part or no criterion', () => {
+    expect(validateNextStep(proposal({ knowledgeGap: '', whyRequired: ' ', minimumScope: '', returnPoint: '', successCriteria: [] }), facts)).toEqual(all([
+      'branchProposal.knowledgeGap must not be blank', 'branchProposal.whyRequired must not be blank', 'branchProposal.minimumScope must not be blank',
+      'branchProposal.returnPoint must not be blank', 'branchProposal.successCriteria needs at least one criterion',
+    ]))
+  })
+
+  it('refuses a knowledge update that names no concept', () => {
+    expect(validateNextStep(submission({ knowledgeUpdates: [{ concept: ' ', description: '', mastery: 'introduced' }] }), facts)).toEqual([
+      'knowledgeUpdates concept must not be blank',
+    ])
+  })
+})
+
+describe('a history with an action whose branch is not listed', () => {
+  it('reads the action as lying on the mainline', () => {
+    const orphan = {
+      ...action(['能做到']), id: 'orphan' as LearningAction['id'], branchId: 'branch-gone' as LearningBranch['id'],
+      sequence: 1, title: '理解变量', actionType: 'learn', status: 'completed',
+    } as LearningAction
+    const context = buildDecisionContext({
+      trigger: 'action_completed', triggerDetail: '',
+      goal: { id: 'goal-1' as LearningGoal['id'], title: '学会编程', description: '', aiUnderstanding: '', status: 'active', version: 1, createdAt: '', updatedAt: '' },
+      profile: { baseline: '', expectations: '', timeConstraint: '' },
+      knowledge: [], evidence: [], actions: [orphan], branches: [], gapFlags: [], dialogueTail: '',
+    })
+    expect(context.actionHistory).toEqual([{ sequence: 1, title: '理解变量', actionType: 'learn', status: 'completed', depth: 0 }])
   })
 })

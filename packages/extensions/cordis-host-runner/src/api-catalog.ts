@@ -2747,7 +2747,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async retryDecision(signal: AbortSignal): Promise<void>',
-        description: 'Run the next-step decision again after it failed.',
+        description: 'Run the next-step decision again after it failed. A decision that may cut into a step in progress keeps that right when it is run again.',
         parameters: [{ name: 'signal', description: 'request cancellation.' }],
       },
       {
@@ -9550,7 +9550,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LearningTrigger',
-    declaration: 'export type LearningTrigger = \'goal_confirmed\' | \'action_completed\' | \'verify_failed_twice\' | \'gap_flag\' | \'adjust\' | \'branch_abandoned\' | \'resume\' | \'goal_revised\' | \'retry\';',
+    declaration: 'export type LearningTrigger = \'goal_confirmed\' | \'action_completed\' | \'verify_failed_twice\' | \'gap_flag\' | \'adjust\' | \'branch_ended\' | \'branch_abandoned\' | \'resume\' | \'goal_revised\' | \'retry\';',
   },
   {
     name: 'LearningVerification',

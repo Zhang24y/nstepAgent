@@ -92,7 +92,8 @@ function StateCards({ snapshot, busy, t, ...actions }: { snapshot: LearningSnaps
   }
   const depthOf = (action: LearningAction): number | null =>
     action.branchId === null ? null : snapshot.branchStack.find(branch => branch.id === action.branchId)?.depth ?? null
-  const showDone = (snapshot.state === 'waiting_for_action' || snapshot.state === 'awaiting_decision') && snapshot.lastCompleted !== null
+  // A step finished last is worth naming only while the learner waits for what came after it.
+  const lastDone = snapshot.state === 'waiting_for_action' || snapshot.state === 'awaiting_decision' ? snapshot.lastCompleted : null
 
   let main: ReactNode
   if (!snapshot.modelConfigured) {
@@ -140,11 +141,15 @@ function StateCards({ snapshot, busy, t, ...actions }: { snapshot: LearningSnaps
         break
       }
       case 'awaiting_decision':
-        main = (
-          <SimpleCard heading={t('deciding.heading')}>
-            <Working text={t(snapshot.decision.phase === 'running' && snapshot.decision.trigger === 'adjust' ? 'deciding.afterAdjust' : 'deciding.body')} />
-          </SimpleCard>
-        )
+        // A reported gap or a suggested pause is on the page for the learner to answer; no decision is
+        // running beneath it, so the page does not say one is.
+        main = snapshot.decision.phase === 'running' || (openGap === null && pauseReason === null)
+          ? (
+            <SimpleCard heading={t('deciding.heading')}>
+              <Working text={t(snapshot.decision.phase === 'running' && snapshot.decision.trigger === 'adjust' ? 'deciding.afterAdjust' : 'deciding.body')} />
+            </SimpleCard>
+          )
+          : null
         break
       case 'blocked':
         main = (
@@ -251,7 +256,7 @@ function StateCards({ snapshot, busy, t, ...actions }: { snapshot: LearningSnaps
   }
   return (
     <>
-      {showDone && <p className={shared.muted}>{t('action.lastDone', { title: snapshot.lastCompleted?.title ?? '' })}</p>}
+      {lastDone !== null && <p className={shared.muted}>{t('action.lastDone', { title: lastDone.title })}</p>}
       {openGap !== null && (
         <GapCard
           flag={openGap}

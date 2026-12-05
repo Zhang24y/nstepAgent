@@ -44,6 +44,8 @@ Mount the service in a Web profile with `agents`, `sessions`, `agentDefaultModel
 | `codeMaxTimeoutSeconds` | `120` | Longest run time the model may ask for. |
 | `codeMaxOutputChars` | `8000` | Most characters of stdout, and of stderr, that one run returns. |
 
+The Loader fills these defaults from the plugin's schema before it constructs the service; a service constructed directly, as this package's own tests build it, fills the same defaults itself.
+
 The browser reaches the service through the `learning` Remote namespace, which `packages/api/remotes/src/client/index.ts` mounts for the Client. `selectModel` sets the model the product uses; it accepts only a model the chosen provider's catalog lists.
 
 ### The conversations
@@ -66,6 +68,8 @@ A fourth session is hidden from the learner: the **decision**, one model session
 
 `LearningService` is a Cordis service that owns one `LearningStore` over a SQLite database and a set of agents. Every write enters through a Remote method of the service, changes the store inside one transaction, and ends in `publish()`, which builds a complete `LearningSnapshot` and pushes it to every follower of the `learning/follow` stream. The pages render that snapshot and nothing else, so state changes in one place.
 
+A decision's submission is applied as the next-step tool accepted it, with none of the learner's writes in between: a decision still being made when the learner pauses, completes, restores, or clears the goal is discarded instead of applied to a goal it no longer describes. A retry keeps the reason a failed decision was asked for; only a gap report may cut into a step in progress. A write that leaves an active goal with no step in progress, no step waiting to start, and no goal change to settle asks for the next step again, as a restart does.
+
 An agent gets its persona on `agent/created`: the goal-dialogue prompt, the tutoring prompt with the step's learning context, or the decision prompt. The context numbers each completion standard with the index the evidence tool takes and names an action kind or a mastery state in words rather than in the stored enumeration. The conversation of a step that ended carries a note that asks for no more evidence.
 
 The decision is one agent whose tools are masked to `submit_next_step`. A submission the JSON schema refuses counts towards the attempts like one the rules refuse, and each refusal names the field to change, so a model corrects its arguments in one retry.
@@ -73,6 +77,7 @@ The decision is one agent whose tools are masked to `submit_next_step`. A submis
 | File | Holds |
 |---|---|
 | `src/index.ts` | The service: conversations, evidence, verification, the decision, export and restore. |
+| `src/config.ts` | The deployment-varying choices and the default of each. |
 | `src/domain.ts` | Pure rules: coverage of the standards, mastery, the derived state, validation of a decision. |
 | `src/store.ts`, `src/schema.ts` | The SQLite tables and every query. |
 | `src/prompts.ts`, `src/tools-goal.ts`, `src/tools-teach.ts` | What each model session reads and may call. |

@@ -44,6 +44,8 @@ kind: "package-reference"
 | `codeMaxTimeoutSeconds` | `120` | 模型最多能要求的运行时限。 |
 | `codeMaxOutputChars` | `8000` | 一次运行返回的 stdout 和 stderr 各自最多多少个字符。 |
 
+Loader 在构造服务之前按插件的 schema 填好这些默认值；直接构造的服务（比如这个包自己的测试）自己填同样的默认值。
+
 浏览器经 `learning` Remote 命名空间使用这个服务，客户端一侧由 `packages/api/remotes/src/client/index.ts` 挂载。`selectModel` 设置学习用的模型；它只接受所选提供商目录里列出的模型。
 
 ### 几种对话
@@ -66,6 +68,8 @@ kind: "package-reference"
 
 `LearningService` 是一个 Cordis 服务，持有一个建在 SQLite 数据库上的 `LearningStore` 和一组智能体。每次写入都经服务的一个 Remote 方法进入，在一个事务里改存储，最后调用 `publish()`：它构造一份完整的 `LearningSnapshot`，推给 `learning/follow` 流的每一个跟随者。页面只渲染这份快照，别的一概不渲染，所以状态只在一处变化。
 
+决定的提交按下一步工具接受它时的样子落地，中间不会夹进学习者的写入：学习者暂停、完成、恢复或清空目标时还在进行的那次决定会被丢弃，不会落到一个它已经描述不了的目标上。重试保留失败那次决定的缘由；只有补课支线的报告可以插进行动进行中的时候。一次写入之后，进行中的目标如果没有进行中的行动、没有待开始的行动、也没有待处理的目标变更，服务会重新决定下一步，重启之后也是这样。
+
 智能体在 `agent/created` 时拿到人设：目标对话的提示词、带这一步学习上下文的带学提示词，或定下一步的提示词。上下文给每条完成标准编号，编号就是证据工具用的下标；行动种类和掌握状态写成词，而不是存下来的枚举值。已经结束的一步，它的对话里带一条说明，要求不再记证据。
 
 定下一步是一个智能体，工具被限定为 `submit_next_step`。一份提交被 JSON schema 拒绝，和被规则拒绝一样计入次数；每次拒绝都点名字段，模型一次重试就能改对。
@@ -73,6 +77,7 @@ kind: "package-reference"
 | 文件 | 内容 |
 |---|---|
 | `src/index.ts` | 服务：对话、证据、验证、定下一步、导出与恢复。 |
+| `src/config.ts` | 随部署变化的各项选择，以及各自的默认值。 |
 | `src/domain.ts` | 纯规则：标准的证据覆盖、掌握程度、推导出的状态、对一份决定的校验。 |
 | `src/store.ts`、`src/schema.ts` | SQLite 表和全部查询。 |
 | `src/prompts.ts`、`src/tools-goal.ts`、`src/tools-teach.ts` | 每类模型会话读到的内容和可以调用的工具。 |

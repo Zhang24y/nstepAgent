@@ -66,7 +66,7 @@ The last row of the Models page chooses the model every next-step decision and e
 
 ### Failures
 
-A failed request publishes a notice in the learning view; the page that made the request shows it with the backend's message and a control that clears it. While the stream is offline the pages show the reason and a retry instead of stale state.
+A failed request publishes a notice in the learning view; the page that made the request shows it with the backend's message and a control that clears it. While the stream is offline the pages show the reason and a retry instead of stale state. A retry restarts the stream; after the stream failed for good, the model follows the learning state again. The model follows the state for as long as the plugin runs.
 
 -----
 

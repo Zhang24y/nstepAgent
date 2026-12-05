@@ -32,11 +32,15 @@ const keyOf = (provider: string, model: string): string => JSON.stringify([provi
  * @returns the name of one provider's one model.
  */
 function labelerOf(catalog: ModelCatalog): (group: ModelProviderGroup, model: ModelCatalogModel) => string {
-  const seen = new Map<string, number>()
+  const named = new Set<string>()
+  const shared = new Set<string>()
   for (const group of catalog.groups) {
-    for (const model of group.models) seen.set(model.name, (seen.get(model.name) ?? 0) + 1)
+    for (const model of group.models) {
+      if (named.has(model.name)) shared.add(model.name)
+      named.add(model.name)
+    }
   }
-  return (group, model) => (seen.get(model.name) ?? 0) > 1 ? `${model.name} — ${group.name}` : model.name
+  return (group, model) => shared.has(model.name) ? `${model.name} — ${group.name}` : model.name
 }
 
 /**

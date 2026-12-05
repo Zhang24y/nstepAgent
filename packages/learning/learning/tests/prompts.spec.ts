@@ -41,6 +41,14 @@ describe('what the prompts say to the model', () => {
     expect(text).not.toMatch(/needs_review|practice/)
   })
 
+  it('says how long a step takes only when the decision that made it could say', () => {
+    const text = teachContext({
+      goalTitle: '学会编程', goalDescription: '', baseline: '', action: action({ estimatedMinutes: null }), knowledge: [], branch: null,
+    })
+    expect(text).toContain('这一步：弄懂基本循环（学一学）')
+    expect(text).not.toContain('预计')
+  })
+
   it('numbers the completion standards from zero, as the evidence tool indexes them', () => {
     const text = teachContext({
       goalTitle: '学会编程', goalDescription: '', baseline: '', action: action(), knowledge: [], branch: null,
@@ -54,6 +62,12 @@ describe('what the prompts say to the model', () => {
     const own = renderDecisionInput(context({ trigger: 'adjust', triggerDetail: '这部分我已经会了' }))
     expect(own).toContain('触发原因：adjust')
     expect(own).toContain('本次附带的说明：这部分我已经会了')
+  })
+
+  it('tells the decision why it runs after a branch ended or was left', () => {
+    const ended = renderDecisionInput(context({ trigger: 'branch_ended' }))
+    expect(ended).toContain('触发原因：branch_ended —— 补课支线达到了最低要求，已经结束，主线没有留着待续的行动。')
+    expect(renderDecisionInput(context({ trigger: 'branch_abandoned' }))).toContain('用户主动放弃了当前的补课支线。')
   })
 
   it('ends with the dialogue it is deciding from', () => {

@@ -19,7 +19,6 @@ import type { Agent, AgentHandle, AgentOptions, ModelSelection } from '@deepseek
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { dshPath } from '@deepseek-ai/dsh-home-paths'
 import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { ContextFormed, UserMessage } from '@deepseek-ai/dsh-llm'
@@ -45,6 +44,8 @@ import { createNextStepTool, createRunSnippetTool, createVerificationTool } from
 import { openLearningDatabase } from './schema.ts'
 import { LearningStore } from './store.ts'
 import type { LearningSessionRecord } from './store.ts'
+import { resolveConfig } from './config.ts'
+import type { ResolvedConfig } from './config.ts'
 import type {
   ActionId,
   BranchId,
@@ -102,37 +103,8 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 
-/** Deployment-varying choices of the learning agent. */
-export interface Config {
-  /** SQLite file holding the learning records; defaults to `data/learning/learning.sqlite` under the Harness home. */
-  databasePath?: string
-  /** Working directory of every learning conversation; defaults to `data/learning/workspace` under the Harness home. */
-  workspaceDirectory?: string
-  /** Days a demonstrated knowledge item goes unassessed before it is due for review. */
-  reviewIntervalDays?: number
-  /** Rejected submissions the next-step decision tolerates before it fails. */
-  maxDecisionRetries?: number
-  /** Longest wait for one next-step decision, in milliseconds. */
-  decisionTimeoutMs?: number
-  /** Run time `run_snippet` allows when the model asks for none, in seconds. */
-  codeTimeoutSeconds?: number
-  /** Longest run time `run_snippet` allows the model to ask for, in seconds. */
-  codeMaxTimeoutSeconds?: number
-  /** Most characters of stdout, and of stderr, that `run_snippet` returns. */
-  codeMaxOutputChars?: number
-}
-
-/** Plugin config with every optional choice filled in. */
-interface ResolvedConfig {
-  readonly databasePath: string
-  readonly workspaceDirectory: string
-  readonly reviewIntervalDays: number
-  readonly maxDecisionRetries: number
-  readonly decisionTimeoutMs: number
-  readonly codeTimeoutSeconds: number
-  readonly codeMaxTimeoutSeconds: number
-  readonly codeMaxOutputChars: number
-}
+/** Deployment-varying choices of the learning agent; each one is optional and has a default. */
+export type Config = Partial<ResolvedConfig>
 
 /** The learner's turn that starts an action's conversation. */
 const START_REQUEST = '开始这一步。'
@@ -148,7 +120,7 @@ const ALL_BRANCH_STATUSES = ['in_progress', 'awaiting_verification', 'finished',
 /** One open verification of an action. */
 interface VerificationRun {
   readonly pending: number[]
-  userAnswers: number
+  /** Unregisters the verification tool and stops counting the learner's answers. */
   dispose(): void
 }
 
@@ -251,6 +223,8 @@ export class LearningService extends TypertRemoteService {
   private lastRequest: DecisionRequest | null = null
   private draining: Promise<void> | null = null
   private lastTail: DialogueTail | null = null
+  /** Counts the changes the learner made to the goal; a decision that was deciding while one happened is discarded. */
+  private learnerChanges = 0
   private readonly verifications = new Map<ActionId, VerificationRun>()
   private readonly followers = new Set<Follower>()
   private readonly handles = new Set<AgentHandle>()
@@ -262,16 +236,7 @@ export class LearningService extends TypertRemoteService {
   /** @param ctx - Host services supplying agents, sessions, the default model, and presets. */
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'learning', { namespace: 'learning' })
-    this.resolved = {
-      databasePath: config.databasePath ?? dshPath('data', 'learning', 'learning.sqlite'),
-      workspaceDirectory: config.workspaceDirectory ?? dshPath('data', 'learning', 'workspace'),
-      reviewIntervalDays: config.reviewIntervalDays ?? 7,
-      maxDecisionRetries: config.maxDecisionRetries ?? 2,
-      decisionTimeoutMs: config.decisionTimeoutMs ?? 180_000,
-      codeTimeoutSeconds: config.codeTimeoutSeconds ?? 30,
-      codeMaxTimeoutSeconds: config.codeMaxTimeoutSeconds ?? 120,
-      codeMaxOutputChars: config.codeMaxOutputChars ?? 8000,
-    }
+    this.resolved = resolveConfig(config)
   }
 
   protected async [Service.init](): Promise<void> {
@@ -496,6 +461,7 @@ export class LearningService extends TypertRemoteService {
     // The dialogue that settled the goal now carries the goal's own title.
     const dialogueSession = dialogue !== null ? this.ctx.sessions.get(dialogue.dshSessionId) : undefined
     if (dialogueSession !== undefined) this.title(dialogueSession, proposed.after.title)
+    this.learnerChanges += 1
     this.publish()
     this.requestDecision(proposed.kind === 'create' ? 'goal_confirmed' : 'goal_revised',
       proposed.kind === 'create' ? '用户刚确认了目标，这是第一步。' : '用户把目标修订成了现在的版本，已有成果要尽量复用。')
@@ -513,6 +479,11 @@ export class LearningService extends TypertRemoteService {
     const { goal, proposed } = this.waitingGoalChange(store)
     store.settleGoalEvent(proposed.id, 'rejected', this.now())
     this.publish()
+    // A pause the learner declines leaves the goal without a next step, as proposing it replaced the decision's.
+    if (proposed.kind === 'pause') {
+      const said = note.trim() === '' ? '没有说明原因' : `说的是「${note.trim()}」`
+      this.requestDecisionWhenIdle(store, goal, 'adjust', `上一个决定建议暂停目标（${proposed.changeReason}），用户不同意，${said}。请另给下一步。`)
+    }
     if (note.trim() === '') return
     // The note continues whichever conversation proposed the change: the goal dialogue, or the action's tutoring.
     const open = store.openDialogue()
@@ -620,6 +591,9 @@ export class LearningService extends TypertRemoteService {
     if (top === null) throw new RemoteError('learning/no-branch', 'There is no branch to leave.', {})
     const now = this.now()
     store.transaction(() => { this.abandonBranch(top, now) })
+    this.learnerChanges += 1
+    // A branch opened from a step that was only recommended leaves nothing to continue.
+    this.requestDecisionWhenIdle(store, goal, 'branch_abandoned', '主线没有留着待续的行动，需要重新决定下一步。')
     this.publish()
   }
 
@@ -699,6 +673,9 @@ export class LearningService extends TypertRemoteService {
         status: 'confirmed', createdAt: now, confirmedAt: now,
       })
     })
+    // Nothing is decided for a paused goal, so a decision that failed is not shown as waiting for a retry.
+    this.decision = { phase: 'idle' }
+    this.learnerChanges += 1
     this.publish()
   }
 
@@ -722,9 +699,7 @@ export class LearningService extends TypertRemoteService {
       })
     })
     this.publish()
-    if (this.currentAction(goal.id) === null && store.actionsWithStatus(goal.id, ['recommended']).length === 0) {
-      this.requestDecision('resume', '用户恢复了暂停的目标。')
-    }
+    this.requestDecisionWhenIdle(store, { ...goal, status: 'active' }, 'resume', '用户恢复了暂停的目标。')
   }
 
   /**
@@ -735,8 +710,9 @@ export class LearningService extends TypertRemoteService {
   async completeGoal(signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
     const store = this.requireStore()
+    // The current goal is never an archived one; a completed goal cannot be completed again.
     const goal = store.currentGoal()
-    if (goal === null || goal.status === 'completed' || goal.status === 'archived') {
+    if (goal === null || goal.status === 'completed') {
       throw new RemoteError('learning/no-goal', 'There is no goal to complete.', {})
     }
     const now = this.now()
@@ -754,11 +730,13 @@ export class LearningService extends TypertRemoteService {
     })
     this.decision = { phase: 'idle' }
     this.verifications.clear()
+    this.learnerChanges += 1
     this.publish()
   }
 
   /**
-   * Run the next-step decision again after it failed.
+   * Run the next-step decision again after it failed. A decision that may cut into a step in
+   * progress keeps that right when it is run again.
    * @param signal - request cancellation.
    */
   @Remote
@@ -766,7 +744,10 @@ export class LearningService extends TypertRemoteService {
     signal.throwIfAborted()
     this.requireActiveGoal()
     const previous = this.lastRequest
-    this.requestDecision('retry', previous === null ? '用户要求重试。' : `上一次没能定出下一步，用户要求重试。原来的事项：${previous.detail}`)
+    // Only a gap report may cut into a step in progress; retried as anything else, a failed gap decision
+    // would wait for the very step the learner cannot finish from a blocked page.
+    this.requestDecision(previous?.trigger === 'gap_flag' ? 'gap_flag' : 'retry',
+      previous === null ? '用户要求重试。' : `上一次没能定出下一步，用户要求重试。原来的事项：${previous.detail}`)
   }
 
   // ---- data --------------------------------------------------------------------
@@ -801,6 +782,10 @@ export class LearningService extends TypertRemoteService {
     this.decision = { phase: 'idle' }
     this.verifications.clear()
     this.lastTail = null
+    this.learnerChanges += 1
+    // The backup may have been taken after a step ended and before its next step was decided.
+    const goal = store.currentGoal()
+    if (goal !== null) this.requestDecisionWhenIdle(store, goal, 'retry', '恢复了备份，里面没有待着的下一步。')
     this.publish()
   }
 
@@ -817,6 +802,7 @@ export class LearningService extends TypertRemoteService {
     this.decision = { phase: 'idle' }
     this.verifications.clear()
     this.lastTail = null
+    this.learnerChanges += 1
     this.publish()
   }
   /* oxlint-enable typescript/require-await */
@@ -997,8 +983,7 @@ export class LearningService extends TypertRemoteService {
 
   /** Give a newly created or resumed learning agent its persona and its tier's extra tools. */
   private composeWorld(agent: Agent): void {
-    const store = this.store
-    if (store === null) return
+    const store = this.requireStore()
     const record = store.learningSession(agent.session.id)
     if (record === null) return
     const action = record.actionId === null ? null : store.action(record.actionId)
@@ -1129,6 +1114,7 @@ export class LearningService extends TypertRemoteService {
   }
 
   private async release(handle: AgentHandle): Promise<void> {
+    /* v8 ignore next -- the disposer has already disposed and dropped every handle it held */
     if (!this.handles.delete(handle)) return
     await handle.dispose()
   }
@@ -1189,23 +1175,29 @@ export class LearningService extends TypertRemoteService {
   private async beginVerification(action: LearningAction, pending: number[], signal: AbortSignal): Promise<SessionId> {
     const store = this.requireStore()
     const sessionId = action.sessionId
+    /* v8 ignore next -- requestComplete refuses an action without a conversation before it comes here */
     if (sessionId === null) throw new HarnessError('this action has no conversation to verify in', 'LEARNING_NOT_TEACHING')
     const agent = await this.ensureAgent(sessionId, this.presetFor(action), signal)
-    const run: VerificationRun = { pending: [...pending], userAnswers: 0, dispose: () => undefined }
+    let userAnswers = 0
     const stopCounting = agent.ctx.on('session/event', (session, event) => {
-      if (session === agent.session && event.type === 'user/message' && event.data.source.kind === 'user') run.userAnswers += 1
+      if (session === agent.session && event.type === 'user/message' && event.data.source.kind === 'user') userAnswers += 1
     })
     const unregister = agent.ctx.tools.register(createVerificationTool({
-      userAnswers: () => run.userAnswers,
+      userAnswers: () => userAnswers,
       submit: (verdicts, userAnswer) => Promise.resolve(this.settleVerification(action.id, verdicts, userAnswer)),
     }))
-    run.dispose = () => {
-      unregister()
-      stopCounting()
-    }
-    this.verifications.set(action.id, run)
+    this.verifications.set(action.id, {
+      pending: [...pending],
+      dispose: () => {
+        unregister()
+        stopCounting()
+      },
+    })
     store.updateAction({ ...action, status: 'awaiting_verification' })
-    agent.inject(this.learningNote(verificationInstruction(pending.map(index => ({ index, criterion: action.successCriteria[index] ?? '' })))))
+    // Every pending index numbers one of the action's own criteria, as its coverage numbered them.
+    /* v8 ignore next -- a pending index always names one of the action's own criteria */
+    const unproven = pending.map(index => ({ index, criterion: action.successCriteria[index] ?? '' }))
+    agent.inject(this.learningNote(verificationInstruction(unproven)))
     agent.followup(this.userTurn(COMPLETE_REQUEST))
     this.publish()
     return sessionId
@@ -1333,12 +1325,13 @@ export class LearningService extends TypertRemoteService {
   /** Run queued decisions one at a time; an action in progress holds later ones until it finishes. */
   private async drainDecisions(): Promise<void> {
     while (this.pending !== null) {
-      const store = this.store
-      const goal = store?.currentGoal() ?? null
-      if (store === null || goal === null || goal.status !== 'active') {
+      // Nothing is decided for a goal that is closed, or once the service has shut down.
+      const goal = this.store?.currentGoal()
+      if (goal?.status !== 'active') {
         this.pending = null
         return
       }
+      const store = this.requireStore()
       const request = this.pending
       // A gap report is the one trigger that may cut into an action in progress.
       if (request.trigger !== 'gap_flag' && this.currentAction(goal.id) !== null) return
@@ -1350,16 +1343,33 @@ export class LearningService extends TypertRemoteService {
   private async runDecision(store: LearningStore, goal: LearningGoal, request: DecisionRequest): Promise<void> {
     this.decision = { phase: 'running', trigger: request.trigger }
     this.publish()
+    const changes = this.learnerChanges
     try {
-      this.sweepReviews()
+      this.sweepReviews(store)
       const submission = await this.askNextStep(goal.id, this.decisionContext(store, goal, request))
+      // A decision the learner overtakes is discarded rather than applied to a goal it no longer describes.
+      if (this.overtaken(store, changes)) return
       store.transaction(() => { this.applyNextStep(store, goal, submission) })
       if (request.trigger === 'gap_flag' && submission.decision !== 'start_branch') { this.settleGapFlags(store, goal.id) }
+      // A branch the decision closed may leave no mainline step to continue.
+      if (submission.decision === 'resume_mainline') this.requestDecisionWhenIdle(store, goal, 'branch_ended', '')
       this.decision = { phase: 'idle' }
     } catch (error: unknown) {
-      this.decision = { phase: 'failed', trigger: request.trigger, error: error instanceof Error ? error.message : String(error) }
+      this.decision = { phase: 'failed', trigger: request.trigger, error: toError(error).message }
+      if (this.overtaken(store, changes)) return
     }
     this.publish()
+  }
+
+  /**
+   * Whether the learner changed the goal while a decision was deciding, so that its result describes
+   * a goal that no longer exists. Such a decision ends as if it had not run: there is nothing to retry.
+   */
+  private overtaken(store: LearningStore, changes: number): boolean {
+    if (changes === this.learnerChanges && store.currentGoal()?.status === 'active') return false
+    this.decision = { phase: 'idle' }
+    this.publish()
+    return true
   }
 
   private decisionContext(store: LearningStore, goal: LearningGoal, request: DecisionRequest): DecisionContext {
@@ -1423,7 +1433,7 @@ export class LearningService extends TypertRemoteService {
     opened.agent = owned.agent
     const agent = owned.agent
     const stopErrors = this.ctx.on('agent/error', ({ agent: subject, error }) => {
-      if (subject === agent && failures.length === 0) failures.push(error instanceof Error ? error : new Error(String(error)))
+      if (subject === agent && failures.length === 0) failures.push(toError(error))
     })
     const timer = setTimeout(() => {
       clock.timedOut = true
@@ -1466,13 +1476,12 @@ export class LearningService extends TypertRemoteService {
     }
   }
 
-  /** Store a validated decision: knowledge updates first, then the branch or action it names. */
+  /**
+   * Store the decision the next-step tool accepted: knowledge updates first, then the branch or
+   * action it names. It runs right after the acceptance, with no change the learner made in between.
+   */
   private applyNextStep(store: LearningStore, goal: LearningGoal, submission: NextStepSubmission): void {
     const now = this.now()
-    const violations = validateNextStep(submission, this.nextStepFacts(store, goal.id))
-    if (violations.length > 0) {
-      throw new HarnessError(`the next step no longer fits the learning state: ${violations.join('; ')}`, 'LEARNING_DECISION_REJECTED')
-    }
     if (submission.decision === 'pause') {
       store.rejectProposedGoalEvents(goal.id, null, now)
       store.insertGoalEvent({
@@ -1485,19 +1494,31 @@ export class LearningService extends TypertRemoteService {
     const top = this.activeBranches(goal.id).at(-1) ?? null
     for (const update of submission.knowledgeUpdates) this.applyKnowledgeUpdate(store, goal.id, update, now)
     if (submission.decision === 'resume_mainline') {
+      /* v8 ignore next -- validateNextStep, when the next-step tool accepted the decision, refuses leaving a branch that is not there */
       if (top === null) throw new HarnessError('there is no branch to leave', 'LEARNING_DECISION_REJECTED')
       store.updateBranch({ ...top, status: 'finished', closedAt: now })
-      this.restoreReturnAction(store, top)
+      // A step of the branch still in progress gives way with it; the recommended steps give way next, and
+      // restoring the set-aside step after that keeps it.
+      for (const action of store.actionsWithStatus(goal.id, ['in_progress', 'awaiting_verification'])) {
+        /* v8 ignore next -- only the innermost open step is ever in progress, and it lies in the branch being closed */
+        if (action.branchId !== top.id) continue
+        this.verifications.get(action.id)?.dispose()
+        this.verifications.delete(action.id)
+        store.updateAction({ ...action, status: 'replaced' })
+        this.rememberDialogueTail(action, now)
+      }
       this.replaceRecommended(store, goal.id)
+      this.restoreReturnAction(store, top)
       return
     }
     this.replaceRecommended(store, goal.id)
     if (submission.decision === 'start_branch') {
       const proposal = submission.branchProposal
       const next = submission.nextAction
+      /* v8 ignore next -- the next-step tool refuses a start_branch without a proposal and a first step */
       if (proposal === null || next === null) throw new HarnessError('start_branch needs a proposal and a first action', 'LEARNING_DECISION_REJECTED')
-      const source = this.currentAction(goal.id)
-        ?? store.actionsWithStatus(goal.id, ['paused', 'replaced']).at(-1) ?? null
+      const source = this.branchSource(store, goal.id)
+      /* v8 ignore next -- the same validation refuses a start_branch with no earlier action to branch from */
       if (source === null) throw new HarnessError('there is no earlier action to branch from', 'LEARNING_DECISION_REJECTED')
       const branch: LearningBranch = {
         id: brandString<BranchId>(randomUUID()), goalId: goal.id, parentBranchId: top?.id ?? null, depth: (top?.depth ?? 0) + 1,
@@ -1517,8 +1538,23 @@ export class LearningService extends TypertRemoteService {
     this.insertAction(store, goal.id, submission, top?.id ?? null, now)
   }
 
+  /**
+   * The action a new branch leads back to: the one in progress, or else the last one set aside.
+   * @param store - the open store.
+   * @param goalId - the goal.
+   * @returns the action, or null when there is none, which the rules refuse to branch from.
+   */
+  private branchSource(store: LearningStore, goalId: GoalId): LearningAction | null {
+    // A branch is accepted only when such an action exists, as the next-step tool checked.
+    /* v8 ignore next -- the last operand is reached only when there is none, which refuses the branch */
+    return this.currentAction(goalId) ?? store.actionsWithStatus(goalId, ['paused', 'replaced']).at(-1) ?? null
+  }
+
   private insertAction(store: LearningStore, goalId: GoalId, submission: NextStepSubmission, branchId: BranchId | null, now: string): void {
     const next = submission.nextAction
+    // pause and resume_mainline return before they reach this, and validateNextStep refuses every other
+    // decision that names no next action.
+    /* v8 ignore next -- every decision that reaches this names a next action */
     if (next === null) return
     for (const concept of next.relatedKnowledge) this.knowledgeItem(goalId, concept, now)
     store.insertAction({
@@ -1537,7 +1573,7 @@ export class LearningService extends TypertRemoteService {
     if (existing === null) {
       store.insertKnowledge({
         id: brandString<KnowledgeId>(randomUUID()), goalId, concept: update.concept, description: update.description,
-        mastery: update.mastery === 'demonstrated' ? 'developing' : update.mastery, lastAssessedAt: null, updatedAt: now,
+        mastery: update.mastery, lastAssessedAt: null, updatedAt: now,
       })
       return
     }
@@ -1596,9 +1632,7 @@ export class LearningService extends TypertRemoteService {
   }
 
   /** Mark demonstrated knowledge that went unassessed for too long as due for review. */
-  private sweepReviews(): void {
-    const store = this.store
-    if (store === null) return
+  private sweepReviews(store: LearningStore): void {
     const now = this.now()
     for (const goal of store.listGoals()) {
       for (const item of store.knowledgeForGoal(goal.id)) {
@@ -1607,6 +1641,16 @@ export class LearningService extends TypertRemoteService {
         }
       }
     }
+  }
+
+  /**
+   * Ask for the next step when an active goal has nothing waiting: no action in progress, no recommended
+   * action, and no goal change for the learner to settle. Every page needs one of them.
+   */
+  private requestDecisionWhenIdle(store: LearningStore, goal: LearningGoal, trigger: LearningTrigger, detail: string): void {
+    if (goal.status !== 'active' || this.currentAction(goal.id) !== null
+      || store.actionsWithStatus(goal.id, ['recommended']).length > 0 || store.proposedGoalEvent(goal.id) !== null) return
+    this.requestDecision(trigger, detail)
   }
 
   /** Repair state a restart interrupted, then finish a decision that never ran. */
@@ -1622,12 +1666,9 @@ export class LearningService extends TypertRemoteService {
       }
       store.closeStaleDecisionSessions(now)
     })
-    this.sweepReviews()
+    this.sweepReviews(store)
     const goal = store.currentGoal()
-    if (goal !== null && goal.status === 'active' && this.currentAction(goal.id) === null
-      && store.actionsWithStatus(goal.id, ['recommended']).length === 0 && store.proposedGoalEvent(goal.id) === null) {
-      this.requestDecision('retry', '上一次没能定出下一步（服务重启过）。')
-    }
+    if (goal !== null) this.requestDecisionWhenIdle(store, goal, 'retry', '上一次没能定出下一步（服务重启过）。')
     this.publish()
   }
 
@@ -1685,7 +1726,7 @@ export class LearningService extends TypertRemoteService {
 
   private requireActiveGoal(): LearningGoal {
     const goal = this.requireStore().currentGoal()
-    if (goal === null || goal.status === 'completed' || goal.status === 'archived') {
+    if (goal === null || goal.status === 'completed') {
       throw new RemoteError('learning/no-goal', 'There is no goal to work on.', {})
     }
     return goal
@@ -1708,6 +1749,12 @@ export class LearningService extends TypertRemoteService {
   protected now(): string {
     return new Date().toISOString()
   }
+}
+
+/** A failure as an Error, so that rethrowing and reporting it keep its message. */
+function toError(error: unknown): Error {
+  /* v8 ignore next -- the loop reports a model route's failure as an Error, as the store does its own */
+  return error instanceof Error ? error : new Error(String(error))
 }
 
 /** Coverage of one action's criteria. */

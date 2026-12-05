@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { validateArgs } from '@deepseek-ai/dsh-tools'
-import { NEXT_STEP_PARAMETERS, parseNextStep } from '../src/tool-schemas.ts'
+import {
+  NEXT_STEP_PARAMETERS, parseEvidence, parseGoalChange, parseGoalProposal, parseGapFlag, parseNextStep, parseVerification,
+} from '../src/tool-schemas.ts'
 
 const action = {
   actionType: 'learn', title: '理解变量', description: '读一节，然后复述',
@@ -30,5 +32,63 @@ describe('submit_next_step arguments', () => {
   it('requires the rationale and a numeric confidence when the model gives one', () => {
     expect(validateArgs(NEXT_STEP_PARAMETERS, { decision: 'pause', confidence: 0.5 })).toEqual(['missing required property "rationale"'])
     expect(validateArgs(NEXT_STEP_PARAMETERS, { decision: 'pause', rationale: 'x', confidence: 0.5 })).toEqual([])
+  })
+})
+
+describe('the tool parsers', () => {
+  const refused = (violations: string[]) => expect.objectContaining({ name: 'ToolArgsError', violations }) as { name: string; violations: string[] }
+  const evidence = { concept: '变量', evidenceType: 'recall', content: '用户原话', outcome: 'pass', criteria: [0] }
+  const next = (patch: Record<string, unknown>) => ({ decision: 'pause', rationale: '先停一停', nextAction: { actionType: 'learn', title: '理解变量', description: '读一节', ...patch } })
+  const proposal = { knowledgeGap: '函数', whyRequired: '例子都用到', minimumScope: '会定义', exitCondition: '独立写出一个', returnPoint: '回到第 1 步' }
+
+  it('read the goal proposal, naming a field the model got wrong', () => {
+    expect(parseGoalProposal({ kind: 'revise', title: '学会脚本', description: 'd', understanding: 'u', changeReason: null })).toEqual({
+      kind: 'revise', title: '学会脚本', description: 'd', understanding: 'u', baseline: '', expectations: '', timeConstraint: '', changeReason: '',
+    })
+    expect(() => parseGoalProposal({ kind: 'create', title: 7, description: 'd', understanding: 'u' })).toThrow(refused(['title must be a string']))
+    expect(() => parseGoalProposal({ kind: 'create', title: 't', description: 'd', understanding: 'u', baseline: 3 })).toThrow(refused(['baseline must be a string']))
+    expect(() => parseGoalProposal({ kind: 'adjust', title: 't', description: 'd', understanding: 'u' })).toThrow(refused(['kind must be one of create, revise']))
+    expect(() => parseGoalProposal(['create'])).toThrow(refused(['arguments must be an object']))
+    expect(() => parseGoalProposal('create')).toThrow(refused(['arguments must be an object']))
+    expect(() => parseGapFlag({ gap: 'g', whyItBlocks: 'w', minimumNeeded: 1 })).toThrow(refused(['minimumNeeded must be a string']))
+    expect(parseGoalChange({ title: 't', description: 'd', reason: 'r' })).toEqual({ title: 't', description: 'd', reason: 'r', reuseAnalysis: '' })
+  })
+
+  it('read lists of criteria and related knowledge, or say what is wrong with them', () => {
+    expect(parseEvidence({ ...evidence, criteria: undefined })).toMatchObject({ criteria: [] })
+    expect(() => parseEvidence({ ...evidence, criteria: 'all' })).toThrow(refused(['criteria must be an array of integers']))
+    expect(() => parseEvidence({ ...evidence, criteria: [0, '一'] })).toThrow(refused(['criteria[1] must be an integer']))
+    expect(() => parseEvidence({ ...evidence, evidenceType: 'guess' })).toThrow(refused(['evidenceType must be one of recall, explanation, exercise, code, summary']))
+    expect(() => parseEvidence({ ...evidence, outcome: 'maybe' })).toThrow(refused(['outcome must be one of pass, fail']))
+    expect(parseNextStep(next({ relatedKnowledge: null }))).toMatchObject({ nextAction: { successCriteria: [], relatedKnowledge: [] } })
+    expect(() => parseNextStep(next({ relatedKnowledge: '变量' }))).toThrow(refused(['nextAction.relatedKnowledge must be an array of strings']))
+    expect(() => parseNextStep(next({ relatedKnowledge: [1] }))).toThrow(refused(['nextAction.relatedKnowledge[0] must be a string']))
+    expect(() => parseNextStep(next({ estimatedMinutes: 1.5 }))).toThrow(refused(['nextAction.estimatedMinutes must be an integer']))
+    expect(() => parseNextStep({ decision: 'wait', rationale: 'x' })).toThrow(refused(['decision must be one of start_learning, practice, read, build, review, clarify_goal, start_branch, resume_mainline, pause']))
+  })
+
+  it('read knowledge updates and a branch proposal, or say what is wrong with them', () => {
+    expect(parseNextStep({ decision: 'pause', rationale: 'x', knowledgeUpdates: [{ concept: '变量', mastery: 'introduced' }] })).toMatchObject({
+      knowledgeUpdates: [{ concept: '变量', description: '', mastery: 'introduced' }],
+    })
+    expect(() => parseNextStep({ decision: 'pause', rationale: 'x', knowledgeUpdates: 'none' })).toThrow(refused(['knowledgeUpdates must be an array of objects']))
+    expect(() => parseNextStep({ decision: 'pause', rationale: 'x', knowledgeUpdates: ['x'] })).toThrow(refused(['knowledgeUpdates[0] must be an object']))
+    expect(() => parseNextStep({ decision: 'pause', rationale: 'x', knowledgeUpdates: [{ concept: 'c', mastery: 'perfect' }] })).toThrow(
+      refused(['knowledgeUpdates[0].mastery must be one of unknown, introduced, developing, demonstrated, needs_review']),
+    )
+    expect(parseNextStep({ decision: 'start_branch', rationale: 'x', branchProposal: proposal })).toMatchObject({ branchProposal: { successCriteria: [], ...proposal } })
+    expect(() => parseNextStep({ decision: 'start_branch', rationale: 'x', branchProposal: { ...proposal, successCriteria: 3 } })).toThrow(
+      refused(['branchProposal.successCriteria must be an array of strings']),
+    )
+    expect(() => parseNextStep({ decision: 'start_branch', rationale: 'x', branchProposal: { ...proposal, exitCondition: [] } })).toThrow(
+      refused(['branchProposal.exitCondition must be a string']),
+    )
+  })
+
+  it('read verdicts one by one', () => {
+    expect(() => parseVerification({ userAnswer: 'a', verdicts: 'none' })).toThrow(refused(['verdicts must be an array of objects']))
+    expect(() => parseVerification({ userAnswer: 'a', verdicts: [7] })).toThrow(refused(['verdicts[0] must be an object']))
+    expect(() => parseVerification({ userAnswer: 'a', verdicts: [{ index: 'zero', concept: 'c', passed: true }] })).toThrow(refused(['verdicts[0].index must be an integer']))
+    expect(() => parseVerification({ userAnswer: 'a', verdicts: [{ index: 0, concept: 'c', passed: 'yes' }] })).toThrow(refused(['verdicts[0].passed must be a boolean']))
   })
 })

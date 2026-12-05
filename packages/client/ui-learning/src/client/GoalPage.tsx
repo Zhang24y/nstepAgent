@@ -75,16 +75,24 @@ export function GoalPage(props: GoalPageProps): ReactNode {
           </section>
         )}
         {connection === 'live' && snapshot?.goal != null && (
-          <GoalDetail {...props} snapshot={snapshot} busy={busy} />
+          <GoalDetail {...props} goal={snapshot.goal} snapshot={snapshot} busy={busy} />
         )}
       </div>
     </div>
   )
 }
 
-/** Every card of one goal. */
-function GoalDetail({ snapshot, busy, t, ...actions }: { snapshot: LearningSnapshot; busy: boolean } & GoalPageProps): ReactNode {
-  const goal = snapshot.goal
+/**
+ * Every card of one goal.
+ * @param props.goal - the goal the page shows; the page mounts these cards only for a goal that exists.
+ * @param props.snapshot - the learning state around it.
+ * @param props.busy - whether a request is in flight.
+ * @param props - the page's copy and the injected callbacks.
+ * @returns the cards.
+ */
+function GoalDetail(
+  { goal, snapshot, busy, t, ...actions }: { goal: LearningGoal; snapshot: LearningSnapshot; busy: boolean } & GoalPageProps,
+): ReactNode {
   const titleId = useId()
   const profileId = useId()
   const pathId = useId()
@@ -92,8 +100,6 @@ function GoalDetail({ snapshot, busy, t, ...actions }: { snapshot: LearningSnaps
   const historyId = useId()
   const [completing, setCompleting] = useState(false)
   const dialogue = snapshot.goalDialogue
-  // Hooks run before the guard: the page's cards mount and unmount as one.
-  if (goal === null) return null
   const finished = goal.status === 'completed' || goal.status === 'archived'
   return (
     <>

@@ -1,0 +1,325 @@
+/**
+ * A learning backend a spec scripts: the stream the learning model follows, the answer to every write
+ * the pages make, the frame's navigation, and the props every learning page takes. The model, the
+ * stream carrier, and the renderer's selector hook are the production ones.
+ */
+import { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { bindSnapshotSelector, makeTranslate, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
+import type { RenderResult } from '@testing-library/react'
+import { render } from '@testing-library/react'
+import { createElement, type ComponentType, type FunctionComponent } from 'react'
+import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
+import type {
+  ActionId, BranchId, CompleteResult, EvidenceId, GapFlagId, GoalId, KnowledgeId,
+  LearningAction, LearningBranch, LearningEvidence, LearningExport, LearningFrame, LearningGapFlag,
+  LearningGoal, LearningGoalChange, LearningGoalProposal, LearningKnowledgeItem, LearningPathItem, LearningSnapshot,
+} from '@deepseek-ai/dsh-learning/types'
+import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { Mock } from 'vitest'
+import { vi } from 'vitest'
+import { learningFace } from '../src/client/face.ts'
+import type { LearningInjected } from '../src/client/face.ts'
+import { en } from '../src/client/locales.ts'
+import { LearningModel } from '../src/client/model.ts'
+import type { LearningNavigation } from '../src/client/model.ts'
+
+/** The namespace's copy, with the shared vocabulary behind it. */
+export const t = makeTranslate(en, commonEn)
+
+/** What one remote call resolves to: its answer, or its refusal. */
+export type Answer<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: { readonly code: string; readonly message: string; readonly details: object } }
+
+/** A remote call's success. */
+export function ok<T>(value: T): Answer<T> {
+  return { ok: true, value }
+}
+
+/** A remote call's refusal. */
+export function refused(code: string, message: string): Answer<never> {
+  return { ok: false, error: { code, message, details: {} } }
+}
+
+/**
+ * One generation of the learning stream: frames queued are delivered in order until the test ends it,
+ * as a lost carrier does, fails it, or the stream cancels the generation.
+ */
+export class Feed {
+  private readonly queue: LearningFrame[] = []
+  private waiter: ((result: Promise<IteratorResult<LearningFrame>>) => void) | null = null
+  private settled: Promise<IteratorResult<LearningFrame>> | null = null
+
+  /** Queue one frame for the stream's consumer. */
+  push(frame: LearningFrame): void {
+    const waiter = this.waiter
+    if (waiter === null) {
+      this.queue.push(frame)
+      return
+    }
+    this.waiter = null
+    waiter(Promise.resolve({ value: frame, done: false }))
+  }
+
+  /** End the generation cleanly, as a lost carrier does. */
+  end(): void {
+    this.settle(Promise.resolve({ value: undefined, done: true }))
+  }
+
+  /** Fail the generation, as a route that cannot be reached does. */
+  fail(error: Error): void {
+    this.settle(Promise.reject(error))
+  }
+
+  private settle(result: Promise<IteratorResult<LearningFrame>>): void {
+    if (this.settled !== null) return
+    this.settled = result
+    const waiter = this.waiter
+    this.waiter = null
+    waiter?.(result)
+  }
+
+  /**
+   * The feed as the backend's stream for one generation.
+   * @param signal - the generation's cancellation; a read waiting for a frame rejects when it aborts.
+   * @returns the stream the model's carrier reads.
+   */
+  over(signal: AbortSignal): AsyncIterable<LearningFrame> {
+    return {
+      [Symbol.asyncIterator]: (): AsyncIterator<LearningFrame> => ({
+        next: (): Promise<IteratorResult<LearningFrame>> => {
+          if (signal.aborted) return Promise.reject(signal.reason as Error)
+          const next = this.queue.shift()
+          if (next !== undefined) return Promise.resolve({ value: next, done: false })
+          if (this.settled !== null) return this.settled
+          return new Promise<IteratorResult<LearningFrame>>((resolve, reject) => {
+            const aborted = (): void => {
+              this.waiter = null
+              reject(signal.reason as Error)
+            }
+            this.waiter = (result) => {
+              signal.removeEventListener('abort', aborted)
+              resolve(result)
+            }
+            signal.addEventListener('abort', aborted, { once: true })
+          })
+        },
+      }),
+    }
+  }
+}
+
+/** When every fixture was recorded. */
+export const TIME = '2026-06-01T09:00:00.000Z'
+
+/** Every write the pages make, as the backend answers it; a spec scripts what it needs. */
+export type LearningRemote = ReturnType<typeof learningRemote>
+
+/** The `learning` Remote namespace with every method answering successfully by default. */
+export function learningRemote() {
+  return {
+    follow: vi.fn(),
+    sayToGoal: vi.fn(async () => ok(SessionId('session-goal'))),
+    confirmGoal: vi.fn(async () => ok(undefined)),
+    declineGoal: vi.fn(async () => ok(undefined)),
+    startAction: vi.fn(async () => ok(SessionId('session-step'))),
+    adjustAction: vi.fn(async () => ok(undefined)),
+    requestComplete: vi.fn(async () => ok<CompleteResult>({ kind: 'completed' })),
+    returnToMainline: vi.fn(async () => ok(undefined)),
+    acceptGap: vi.fn(async () => ok(undefined)),
+    dismissGap: vi.fn(async () => ok(undefined)),
+    selectModel: vi.fn(async () => ok(undefined)),
+    pauseGoal: vi.fn(async () => ok(undefined)),
+    resumeGoal: vi.fn(async () => ok(undefined)),
+    completeGoal: vi.fn(async () => ok(undefined)),
+    retryDecision: vi.fn(async () => ok(undefined)),
+    exportData: vi.fn(async () => ok<LearningExport>(EMPTY_EXPORT)),
+    restoreData: vi.fn(async () => ok(undefined)),
+    clearData: vi.fn(async () => ok(undefined)),
+  }
+}
+
+/** An export of an empty store, as a backup file holds it. */
+export const EMPTY_EXPORT: LearningExport = {
+  format: 'nstep-learning-backup', version: 1, exportedAt: TIME, profile: null,
+  goals: [], goalEvents: [], actions: [], knowledge: [], evidence: [], branches: [], gapFlags: [],
+}
+
+/** The goal the fixtures work on. */
+export const GOAL: LearningGoal = {
+  id: brandString<GoalId>('goal-1'), title: '学会写自动化脚本', description: '用 Python 处理每天的记录。', aiUnderstanding: '你想用 Python 自动整理每天的记录。',
+  status: 'active', version: 1, createdAt: TIME, updatedAt: TIME,
+}
+
+/** The first step of the goal. */
+export const ACTION: LearningAction = {
+  id: brandString<ActionId>('action-1'), goalId: GOAL.id, branchId: null, sequence: 1, actionType: 'learn', title: '读懂一张表',
+  description: '读表之前，先看懂一张表有几行几列。', rationale: '后面的练习都要读表。', successCriteria: ['能说出一张表有几行几列', '能指出某个值在哪一格'],
+  estimatedMinutes: 30, toolTier: 'none', status: 'recommended', verifyFailedCount: 0, sessionId: null,
+  createdAt: TIME, startedAt: null, completedAt: null,
+}
+
+/** A complete learning state, as the backend publishes it; a fixture changes what its test is about. */
+export function snapshot(patch: Partial<LearningSnapshot> = {}): LearningSnapshot {
+  return {
+    revision: 1, state: 'onboarding', modelConfigured: true, profile: null, goal: null, goalProposal: null, pauseProposal: false,
+    goalDialogue: null, recommendedAction: null, currentAction: null, verification: null, branchStack: [], path: [], knowledge: [],
+    recentActions: [], evidence: [], gapFlags: [], decision: { phase: 'idle' }, lastCompleted: null, goalEvents: [], ...patch,
+  }
+}
+
+/** A running bench: the scripted backend, the model over it, and the props the pages take. */
+export interface Bench {
+  readonly ctx: Context
+  readonly learning: LearningRemote
+  readonly modelCatalog: Mock<() => Promise<unknown>>
+  readonly navigation: { [K in keyof LearningNavigation]: Mock<LearningNavigation[K]> }
+  readonly model: LearningModel
+  /** The Remote service double, to forward the Host events the pages listen for. */
+  readonly remote: TestRemote
+  /** The callbacks the pages receive, over the model. */
+  readonly face: LearningInjected
+  /** The learning hook the pages read, bound to the model. */
+  readonly useLearning: InjectFace<LearningInjected>['useLearning']
+  /** Start following the learning state; each call to the backend's stream takes the next feed. */
+  follow<F extends readonly Feed[]>(...feeds: F): F
+}
+
+/** A feed whose generation opens with the given snapshot. */
+export function baseline(state: LearningSnapshot): Feed {
+  const feed = new Feed()
+  feed.push({ type: 'baseline', state })
+  return feed
+}
+
+/** Let the stream's consumer deliver what was queued and the pages render it. */
+export async function settle(): Promise<void> {
+  for (let turn = 0; turn < 6; turn += 1) await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
+}
+
+/**
+ * Mount a learning model over a scripted backend.
+ * @returns the bench.
+ */
+export function bench(): Bench {
+  const ctx = new Context()
+  const learning = learningRemote()
+  const modelCatalog = vi.fn(async () => ({ default: { provider: 'learn', model: 'learn-model' }, routableProviders: [], groups: [], failures: [] }))
+  const remote = new TestRemote(ctx, { learning, session: { modelCatalog } })
+  ctx.provide('remoteAccess', {
+    whenAccess: (_endpoint: string, start: () => () => void) => start(),
+  })
+  const navigation: Bench['navigation'] = {
+    openSession: vi.fn(), selectPanel: vi.fn(), showColumn: vi.fn(), hideColumn: vi.fn(),
+  }
+  const model = new LearningModel(ctx, navigation)
+  const face: LearningInjected = { ...learningFace(model), hooks: { learning: model } }
+  return {
+    ctx,
+    remote,
+    learning,
+    modelCatalog,
+    navigation,
+    model,
+    face,
+    useLearning: bindSnapshotSelector(model),
+    follow: (<F extends readonly Feed[]>(...feeds: F): F => {
+      for (const feed of feeds) learning.follow.mockImplementationOnce((signal: AbortSignal) => feed.over(signal))
+      model.follow()
+      return feeds
+    }),
+  }
+}
+
+/** The id of a gap report the fixtures use. */
+export const FLAG = brandString<GapFlagId>('flag-1')
+
+/** The conversation that carries the goal dialogue. */
+export const DIALOGUE = SessionId('session-dialogue')
+
+/** The step started: in progress, in its own conversation. */
+export const STARTED: LearningAction = {
+  ...ACTION, status: 'in_progress', sessionId: SessionId('session-step'), startedAt: TIME, completedAt: TIME,
+}
+
+/** A branch opened from the started step. */
+export const BRANCH: LearningBranch = {
+  id: brandString<BranchId>('branch-1'), goalId: GOAL.id, parentBranchId: null, depth: 1, sourceActionId: ACTION.id, sourceActionTitle: ACTION.title,
+  knowledgeGap: 'DataFrame', whyRequired: '读表要先懂它', minimumScope: '能说出它是什么', minimumSuccessCriteria: ['能说出 DataFrame 是什么'],
+  exitCondition: '能说出 DataFrame 是什么', returnPoint: '回到「读懂一张表」', returnActionId: ACTION.id, status: 'in_progress', createdAt: TIME, closedAt: null,
+}
+
+/** The first step of a branch, in progress. */
+export const IN_BRANCH: LearningAction = {
+  ...ACTION, id: brandString<ActionId>('action-2'), sequence: 2, branchId: BRANCH.id, title: '补课：DataFrame 是什么',
+  status: 'in_progress', sessionId: SessionId('session-branch'), startedAt: TIME, completedAt: TIME,
+}
+
+/** Passing evidence of the first success criterion. */
+export const PASSED: LearningEvidence = {
+  id: brandString<EvidenceId>('evidence-1'), actionId: STARTED.id, knowledgeId: brandString<KnowledgeId>('knowledge-1'), concept: 'DataFrame',
+  evidenceType: 'recall', content: '它是一张表', outcome: 'pass', criterionIndexes: [0], createdAt: TIME,
+}
+
+/** A knowledge item of the goal. */
+export const KNOWLEDGE: LearningKnowledgeItem = {
+  id: brandString<KnowledgeId>('knowledge-1'), goalId: GOAL.id, concept: 'DataFrame', description: '内存里的二维表格', mastery: 'developing',
+  lastAssessedAt: null, updatedAt: TIME,
+}
+
+/** A gap report waiting for the learner. */
+export const GAP: LearningGapFlag = {
+  id: FLAG, actionId: STARTED.id, gap: '不知道 DataFrame 是什么', whyItBlocks: '读表之前要先懂它', minimumNeeded: '能说出它是什么',
+  status: 'open', createdAt: TIME,
+}
+
+/** What the goal dialogue submitted for the goal. */
+export const PROPOSAL: LearningGoalProposal = {
+  id: 'change-1', kind: 'create', title: GOAL.title, description: GOAL.description, aiUnderstanding: GOAL.aiUnderstanding, baseline: '会一点 Python',
+  expectations: '能自己写出脚本', timeConstraint: '每周五小时', changeReason: '', createdAt: TIME,
+}
+
+/** The goal's first recorded change: its creation, as the goal dialogue proposed it. */
+export const CREATED: LearningGoalChange = {
+  id: 'change-1', goalId: GOAL.id, kind: 'create', fromVersion: 0, toVersion: 1, changeReason: '', before: null, after: GOAL,
+  proposal: PROPOSAL, status: 'confirmed', createdAt: TIME, confirmedAt: TIME,
+}
+
+/** One row of the path. */
+export function pathItem(sequence: number, title: string, status: LearningPathItem['status'], depth = 0): LearningPathItem {
+  return {
+    actionId: brandString<ActionId>(`path-${sequence}`), branchId: depth === 0 ? null : BRANCH.id, depth, title, actionType: 'learn', status, sequence,
+  }
+}
+
+/**
+ * Render a learning surface directly, with the props it reads; the runtime share it does not read is
+ * left out.
+ * @param component - the surface.
+ * @param props - the props it reads.
+ * @returns the rendered view.
+ */
+export function show<P extends object>(component: FunctionComponent<P>, props: Partial<P>): RenderResult {
+  return render(createElement(component as ComponentType<Partial<P>>, props))
+}
+
+/**
+ * Render other props into a view `show` made, as a frame passing other geometry does.
+ * @param view - the view to render into.
+ * @param component - the surface it shows.
+ * @param props - the props it reads.
+ */
+export function redraw<P extends object>(view: RenderResult, component: FunctionComponent<P>, props: Partial<P>): void {
+  view.rerender(createElement(component as ComponentType<Partial<P>>, props))
+}
+
+/**
+ * The props every learning surface reads: the learning hook, the copy, and the callbacks.
+ * @param b - the bench.
+ * @returns the common props.
+ */
+export function common(b: Bench) {
+  return { ...b.face, useLearning: b.useLearning, t }
+}

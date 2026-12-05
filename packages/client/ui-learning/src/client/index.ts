@@ -85,7 +85,7 @@ export function apply(ctx: ClientContext): void {
     showColumn: (track, fullscreen) => { ctx.layout.openRightbar(track, fullscreen) },
     hideColumn: () => { ctx.layout.closeRightbar() },
   })
-  model.follow()
+  ctx.effect(() => model.follow(), 'ui-learning: follow the learning state')
   const face = learningFace(model)
 
   ctx.slots.inject('main', function* () {

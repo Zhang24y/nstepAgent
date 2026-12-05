@@ -149,7 +149,8 @@ snapshot(): LearningSnapshot
 @Remote async completeGoal(signal: AbortSignal): Promise<void>
 
 /**
- * Run the next-step decision again after it failed.
+ * Run the next-step decision again after it failed. A decision that may cut into a step in
+ * progress keeps that right when it is run again.
  * @param signal - request cancellation.
  */
 @Remote async retryDecision(signal: AbortSignal): Promise<void>

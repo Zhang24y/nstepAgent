@@ -124,11 +124,11 @@ export interface RunSnippetOptions {
   maxOutputChars: number
 }
 
-/** Languages the code runner accepts and how each is launched. */
+/** Languages the code runner accepts and how each is launched: the program, then its arguments. */
 const RUNNERS = {
-  python: { file: 'main.py', command: (): string[] => ['python3', 'main.py'] },
-  javascript: { file: 'main.js', command: (): string[] => [process.execPath, 'main.js'] },
-  bash: { file: 'run.sh', command: (): string[] => ['bash', 'run.sh'] },
+  python: { file: 'main.py', command: (): readonly [string, ...string[]] => ['python3', 'main.py'] },
+  javascript: { file: 'main.js', command: (): readonly [string, ...string[]] => [process.execPath, 'main.js'] },
+  bash: { file: 'run.sh', command: (): readonly [string, ...string[]] => ['bash', 'run.sh'] },
 } as const
 
 type RunLanguage = keyof typeof RUNNERS
@@ -163,13 +163,14 @@ async function runSnippet(
   language: RunLanguage, code: string, timeoutSeconds: number, options: RunSnippetOptions, signal: AbortSignal,
 ): Promise<RunSnippetValue> {
   const runner = RUNNERS[language]
+  const [program, ...arguments_] = runner.command()
   await mkdir(options.directory, { recursive: true })
   await writeFile(join(options.directory, runner.file), code, 'utf8')
   return new Promise<RunSnippetValue>((resolve, reject) => {
     const cut = (output: string): string => output.length > options.maxOutputChars
       ? output.slice(output.length - options.maxOutputChars)
       : output
-    execFile(runner.command()[0] ?? '', runner.command().slice(1), {
+    execFile(program, arguments_, {
       cwd: options.directory,
       timeout: timeoutSeconds * 1000,
       maxBuffer: 4 * 1024 * 1024,
@@ -180,16 +181,21 @@ async function runSnippet(
         reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)))
         return
       }
-      const timedOut = error !== null && (error as NodeJS.ErrnoException).code === 'ETIMEDOUT'
-      if (error !== null && !timedOut && typeof stdout !== 'string') {
-        reject(new HarnessError(`the ${language} runner could not start: ${error.message}`, 'LEARNING_RUN_SNIPPET', { cause: error }))
+      // execFile reports a non-zero exit as `error.code` holding the exit status, and a process that died
+      // on a signal with no code. It kills the process itself when the run time runs out, and marks that by
+      // `killed`; a process that dies on its own signal is not marked. A runner that could not start, or
+      // whose output overgrew the buffer, names why with a text code.
+      const failure = error as (NodeJS.ErrnoException & { killed?: boolean }) | null
+      const exit = failure === null ? 0 : failure.code
+      const timedOut = failure?.killed === true
+      if (typeof exit === 'string' && !timedOut) {
+        const why = exit === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'printed more than could be kept' : `could not start (${exit})`
+        reject(new HarnessError(`the ${language} runner ${why}`, 'LEARNING_RUN_SNIPPET', { cause: failure }))
         return
       }
-      // execFile reports a non-zero exit as `error.code` holding the exit status; a zero exit has no error.
-      const exitCode = error === null ? 0 : (error as NodeJS.ErrnoException).code
       resolve({
         language,
-        ...(timedOut || typeof exitCode !== 'number' ? {} : { exitCode }),
+        ...(typeof exit === 'number' ? { exitCode: exit } : {}),
         timedOut,
         stdout: cut(stdout),
         stderr: cut(stderr),

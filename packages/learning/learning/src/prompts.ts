@@ -155,6 +155,7 @@ const TRIGGER_NOTES: Record<LearningTrigger, string> = {
   verify_failed_twice: '用户在同一个行动上连续两次没有通过验证。把下一步拆得更小，或者换一种形式。',
   gap_flag: '带学的智能体报告用户缺一个前置知识，用户同意为此补课。通常应当 start_branch。',
   adjust: '用户拒绝了上一步的行动，原因附在后面。先理解原因，再决定缩短这一步、换一种形式、暂停，或者换个方向。',
+  branch_ended: '补课支线达到了最低要求，已经结束，主线没有留着待续的行动。请决定接下来最关键的一步。',
   branch_abandoned: '用户主动放弃了当前的补课支线。',
   resume: '用户恢复了暂停的目标。',
   goal_revised: '用户修订了目标。已有成果要尽量复用，再决定下一步。',

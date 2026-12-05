@@ -79,6 +79,10 @@ export class LearningModel implements HostObservable<LearningView> {
   }
   private readonly listeners = new Set<() => void>()
   private control: RemoteSnapshotStream<LearningBaselineFrame, LearningChangedFrame> | null = null
+  /** Stops following; a stream that failed for good is replaced through it. */
+  private stop: (() => void) | null = null
+  /** Whether the stream failed for good. Such a stream cannot be restarted; a new one follows in its place. */
+  private spent = false
   private openSettings: ((sectionId?: string) => void) | null = null
 
   /**
@@ -108,38 +112,53 @@ export class LearningModel implements HostObservable<LearningView> {
    * @returns disposer that stops the stream and its access observation.
    */
   follow(): () => void {
-    return this.ctx.remoteAccess.whenAccess('learning/follow', () => {
-      const stream = this.ctx.remote.$stream<LearningFrame>({
-        name: 'Learning state',
-        open: signal => this.ctx.remote.learning.follow(signal),
-        carrierFailed: () => { this.publish({ connection: 'offline' }) },
-        ended: (): RemoteStreamCarrierFailure => Object.assign(
-          new Error('Learning state stream ended'), { code: CARRIER_LOST },
-        ),
-      })
-      const control = new RemoteSnapshotStream<LearningBaselineFrame, LearningChangedFrame>(stream, {
-        name: 'Learning state',
-        isSnapshot: (frame): frame is LearningBaselineFrame => frame.type === 'baseline',
-        replace: (frame) => { this.accept(frame.state) },
-        update: (frame) => { this.accept(frame.state) },
-        failed: (error) => {
-          this.publish({ connection: 'offline' })
-          console.error('[learning] Learning state could not be followed:', error)
-        },
-      })
-      this.control = control
-      control.start()
-      return () => {
-        this.control = null
-        void control.dispose()
-      }
-    })
+    this.stop = this.ctx.remoteAccess.whenAccess('learning/follow', () => this.openStream())
+    return () => {
+      this.stop?.()
+      this.stop = null
+    }
   }
 
-  /** Open a new generation of the stream after the carrier was lost; the next baseline replaces the view. */
+  /** Open the stream over the current Peer; its first baseline replaces the view. */
+  private openStream(): () => void {
+    const stream = this.ctx.remote.$stream<LearningFrame>({
+      name: 'Learning state',
+      open: signal => this.ctx.remote.learning.follow(signal),
+      carrierFailed: () => { this.publish({ connection: 'offline' }) },
+      ended: (): RemoteStreamCarrierFailure => Object.assign(
+        new Error('Learning state stream ended'), { code: CARRIER_LOST },
+      ),
+    })
+    this.spent = false
+    const control = new RemoteSnapshotStream<LearningBaselineFrame, LearningChangedFrame>(stream, {
+      name: 'Learning state',
+      isSnapshot: (frame): frame is LearningBaselineFrame => frame.type === 'baseline',
+      replace: (frame) => { this.accept(frame.state) },
+      update: (frame) => { this.accept(frame.state) },
+      failed: (error) => {
+        this.spent = true
+        this.publish({ connection: 'offline' })
+        console.error('[learning] Learning state could not be followed:', error)
+      },
+    })
+    this.control = control
+    control.start()
+    return () => { void control.dispose() }
+  }
+
+  /**
+   * Reach the learning state again after the pages lost it. A stream that lost its carrier restarts;
+   * the next baseline replaces the view. A stream that failed for good cannot be restarted, so the
+   * model follows again.
+   */
   reconnect(): void {
     if (this.view.connection !== 'offline') return
     this.publish({ connection: 'connecting' })
+    if (this.spent) {
+      this.stop?.()
+      this.follow()
+      return
+    }
     this.control?.restart()
   }
 

@@ -16,12 +16,19 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 // Type-only: the locale plugin's Context merge.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type { LearningAction } from '@deepseek-ai/dsh-learning/types'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { LearningInjected } from './face.ts'
 import { actionStatusLabel } from './parts.tsx'
 import css from './RecentLearning.module.css'
 
 /** How many conversations the collapsed rail keeps. */
 const RAIL_ROWS = 4
+
+/** Whether a step opened a conversation that can be returned to. */
+function hasConversation(action: LearningAction): action is LearningAction & { sessionId: SessionId } {
+  return action.sessionId !== null
+}
 
 /** Full props of the recent-learning region: the shell's scroller hook arrives with the runtime share. */
 export type RecentLearningProps = PropsRuntime<'sidebar.workspaces'> & PropsLocale<'learning'> & InjectFace<LearningInjected>
@@ -39,7 +46,7 @@ export function RecentLearning({
   const connection = useLearning(view => view.connection)
   const onScreen = useSessions(list =>
     Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)?.id ?? null)
-  const rows = snapshot?.recentActions.filter(action => action.sessionId !== null) ?? []
+  const rows = snapshot?.recentActions.filter(hasConversation) ?? []
   return (
     <section
       ref={scroller.bindScrollerRef}
@@ -60,7 +67,7 @@ export function RecentLearning({
                 type="button"
                 className={css.row}
                 aria-current={onScreen !== null && onScreen === action.sessionId ? 'true' : undefined}
-                onClick={() => { if (action.sessionId !== null) openSession(action.sessionId) }}
+                onClick={() => { openSession(action.sessionId) }}
               >
                 <span className={css.rowTitle}>{action.title}</span>
                 <span className={css.rowState}>{actionStatusLabel(t, action.status)}</span>
@@ -79,7 +86,7 @@ export function RecentLearning({
                   className={css.railIcon}
                   aria-label={t('recent.open', { title: action.title })}
                   aria-current={onScreen !== null && onScreen === action.sessionId ? 'true' : undefined}
-                  onClick={() => { if (action.sessionId !== null) openSession(action.sessionId) }}
+                  onClick={() => { openSession(action.sessionId) }}
                 >
                   <IconClockOutlineRegular />
                 </button>

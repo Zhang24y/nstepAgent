@@ -237,6 +237,7 @@ describe('export, restore, and clear', () => {
     }
     store.insertBranch(branch)
     store.insertAction(action('goal-1', 2, { branchId: branch.id, status: 'in_progress' }))
+    store.insertGapFlag({ id: flagId('flag-1'), actionId: paused.id, gap: '循环', whyItBlocks: '', minimumNeeded: '', status: 'open', createdAt: '2026-12-04T00:00:00.000Z' })
     store.insertGoalEvent({
       id: 'change-1', goalId: paused.goalId, kind: 'create', fromVersion: 0, toVersion: 1, changeReason: '', before: null, after: goal('goal-1'), proposal: null,
       status: 'confirmed', createdAt: '2026-12-04T00:00:00.000Z', confirmedAt: '2026-12-04T00:00:00.000Z',
@@ -245,6 +246,7 @@ describe('export, restore, and clear', () => {
     expect(exported).toMatchObject({ format: 'nstep-learning-backup', version: 1, profile: { baseline: '没学过' } })
     expect(exported.actions.map(item => [item.sequence, item.status, item.branchId])).toEqual([[1, 'paused', null], [2, 'in_progress', 'branch-1']])
     expect(exported.goalEvents[0]?.after?.title).toBe('学会编程')
+    expect(exported.gapFlags).toHaveLength(1)
 
     const other = await open()
     other.restoreAll(exported)
@@ -269,5 +271,50 @@ describe('export, restore, and clear', () => {
     stores.push(copy)
     expect(copy.currentGoal()?.id).toBe('goal-1')
     expect(store.currentGoal()?.id).toBe('goal-1')
+  })
+})
+
+describe('records that are missing or damaged', () => {
+  const damaged = expect.objectContaining({ code: 'LEARNING_STORAGE' }) as { code: string }
+
+  it('reads what is not stored as absent', async () => {
+    const store = await open()
+    store.insertGoal(goal('goal-1'))
+    expect(store.action(brandString<ActionId>('no-such-action'))).toBeNull()
+    expect(store.actionBySession(SessionId('no-such-session'))).toBeNull()
+    expect(store.knowledge(knowledgeId('no-such-item'))).toBeNull()
+    expect(store.branch(brandString<BranchId>('no-such-branch'))).toBeNull()
+    expect(store.goal(goalId('no-such-goal'))).toBeNull()
+    expect(store.nextSequence(goalId('goal-1'))).toBe(1)
+  })
+
+  it('refuses a record that holds a list, a proposal, or an identity in a form it cannot read', async () => {
+    const db = await openLearningDatabase(':memory:')
+    const store = new LearningStore(db)
+    stores.push(store)
+    store.insertGoal(goal('goal-1'))
+    store.insertAction(action('goal-1', 1))
+    const after = goal('goal-1')
+    store.insertGoalEvent({
+      id: 'change-1', goalId: after.id, kind: 'create', fromVersion: 0, toVersion: 1, changeReason: '', before: null, after,
+      proposal: { id: 'change-1', kind: 'create', title: after.title, description: '', aiUnderstanding: '', baseline: '', expectations: '', timeConstraint: '', changeReason: '', createdAt: '2026-12-04T00:00:00.000Z' },
+      status: 'proposed', createdAt: '2026-12-04T00:00:00.000Z', confirmedAt: null,
+    })
+    for (const held of ['{}', 'not json']) {
+      db.prepare("UPDATE actions SET success_criteria_json = ? WHERE id = 'action-1'").run(held)
+      expect(() => store.action(brandString<ActionId>('action-1'))).toThrow(damaged)
+    }
+    for (const held of ['5', 'null', 'not json']) {
+      db.prepare("UPDATE goal_events SET proposal_json = ? WHERE id = 'change-1'").run(held)
+      expect(() => store.proposedGoalEvent(goalId('goal-1'))).toThrow(damaged)
+    }
+    // The list of changes carries no proposal, so it still reads.
+    expect(store.goalEvents(goalId('goal-1'))).toHaveLength(1)
+    for (const column of ['before_json', 'after_json']) {
+      db.prepare(`UPDATE goal_events SET ${column} = 'not json' WHERE id = 'change-1'`).run()
+      expect(() => store.proposedGoalEvent(goalId('goal-1'))).toThrow(damaged)
+    }
+    // The database itself refuses a row without the identity every record has.
+    expect(() => db.prepare("UPDATE goals SET id = NULL WHERE title = '学会编程'").run()).toThrow('NOT NULL constraint failed')
   })
 })
