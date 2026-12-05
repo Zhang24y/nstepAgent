@@ -23,12 +23,40 @@
 
     # ── the model routes ──────────────────────────────────────────────────────
     #
-    # Each route key names an installed pi-ai provider, so it inherits that
-    # provider's endpoint, protocol, and model catalog and the learner only
-    # enters a key on the Models page. `zai-coding-cn` reaches GLM from inside
-    # mainland China without a proxy and is the default; `zai` is Z.ai's
-    # international endpoint. A gateway is added on the same page: an
-    # OpenAI-compatible address plus a key.
+    # The default route is this machine's own model gateway (Magpie, 喜鹊): one
+    # local address that serves every model the machine may call. It asks for
+    # no key, so the route names no credential and the product opens ready.
+    # The models it lists are the ones the gateway answers for; another one is
+    # added on the Models page. The context window is stated low on purpose:
+    # the gateway reports a larger one, but a conversation that grows past the
+    # real limit fails instead of compacting.
+    - id: llm-pi-ai-magpie
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: magpie
+        displayName: 喜鹊网关（本机）
+        api: openai-completions
+        baseURL: http://127.0.0.1:3425/v1
+        # The gateway on this machine checks no key, and the model library refuses to call a route that
+        # has neither a stored key nor an Authorization header, so every request carries this fixed value.
+        # It takes the place of a key: a gateway that checks keys needs this entry removed and a
+        # credential named on the route instead, as the two direct routes below do.
+        headers:
+          Authorization: Bearer nstep-agent-local
+        defaultContextWindow: 200000
+        models:
+          - id: group/group
+            name: 团队（网关默认）
+          - id: zai/glm-5.3
+            name: GLM-5.3
+          - id: auto/glm-5.3-flash
+            name: GLM-5.3 Flash
+
+    # The direct routes. Each route key names an installed pi-ai provider, so
+    # it inherits that provider's endpoint, protocol, and model catalog and the
+    # learner only enters a key on the Models page. `zai-coding-cn` reaches GLM
+    # from inside mainland China without a proxy; `zai` is Z.ai's international
+    # endpoint. They are the fallback when the gateway is not running.
     - id: llm-pi-ai-zai
       name: '@deepseek-ai/dsh-llm-pi-ai/provider'
       config:
@@ -47,8 +75,8 @@
 
 - id: agent-default-model
   config:
-    provider: zai-coding-cn
-    model: glm-5.3
+    provider: magpie
+    model: group/group
 
 # Every learning agent carries a complete persona of its own.
 - id: system-prompt

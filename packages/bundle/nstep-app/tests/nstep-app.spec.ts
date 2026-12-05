@@ -28,9 +28,9 @@ const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
   files?: readonly string[]
   dsh?: { bundle?: { patch?: string | readonly string[] } }
 }
-const patchFiles = manifest.dsh?.bundle?.patch
-const patches = (Array.isArray(patchFiles) ? patchFiles : [patchFiles]).flatMap(file =>
-  parseEntryYaml(readFileSync(resolve(root, file!), 'utf8')) as PatchEntry[])
+const declared = manifest.dsh?.bundle?.patch
+const patchFiles: readonly string[] = declared === undefined ? [] : typeof declared === 'string' ? [declared] : declared
+const patches = patchFiles.flatMap(file => parseEntryYaml(readFileSync(resolve(root, file), 'utf8')) as PatchEntry[])
 
 /** Name of the package a row mounts. */
 function packageName(specifier: string): string {
@@ -43,7 +43,7 @@ const targeted = new Map(patches.flatMap(entry => entry.id === undefined ? [] : 
 describe('dsh-nstep-app bundle', () => {
   it('ships both of its patch files and declares them in order', () => {
     expect(patchFiles).toEqual(['./cordis.patch.yml', './presets/nstep.patch.yml'])
-    for (const file of patchFiles as readonly string[]) {
+    for (const file of patchFiles) {
       const relative = file.replace(/^\.\//u, '')
       expect(existsSync(resolve(root, file))).toBe(true)
       expect(manifest.files).toContain(relative)
@@ -51,10 +51,11 @@ describe('dsh-nstep-app bundle', () => {
     }
   })
 
-  it('mounts the learning agent, its pages, and the two GLM routes, each from a package it depends on', () => {
+  it('mounts the learning agent, its pages, and the three model routes, each from a package it depends on', () => {
     expect(inserted.filter(row => row.name !== '@deepseek-ai/dsh-agent-preset').map(row => [row.id, row.name])).toEqual([
       ['learning', '@deepseek-ai/dsh-learning'],
       ['ui-learning', '@deepseek-ai/dsh-client-ui-learning'],
+      ['llm-pi-ai-magpie', '@deepseek-ai/dsh-llm-pi-ai/provider'],
       ['llm-pi-ai-zai', '@deepseek-ai/dsh-llm-pi-ai/provider'],
       ['llm-pi-ai-zai-cn', '@deepseek-ai/dsh-llm-pi-ai/provider'],
     ])
@@ -70,8 +71,20 @@ describe('dsh-nstep-app bundle', () => {
     expect(targeted.get('agent-preset-registry')?.config).toHaveProperty('default', 'nstep-plain')
   })
 
-  it('starts every installation on GLM through bigmodel.cn', () => {
-    expect(targeted.get('agent-default-model')?.config).toEqual({ provider: 'zai-coding-cn', model: 'glm-5.3' })
+  it('starts every installation on the local model gateway, which asks for no key', () => {
+    expect(targeted.get('agent-default-model')?.config).toEqual({ provider: 'magpie', model: 'group/group' })
+    const configOf = (id: string): Record<string, unknown> => inserted.find(row => row.id === id)?.config as Record<string, unknown>
+    const gateway = configOf('llm-pi-ai-magpie')
+    expect(gateway.baseURL).toBe('http://127.0.0.1:3425/v1')
+    // The credential field is whichever one the direct GLM routes name. The gateway asks for no key, so its
+    // route names none and the product opens ready.
+    const shared = new Set(['provider', 'displayName'])
+    for (const field of Object.keys(configOf('llm-pi-ai-zai')).filter(field => !shared.has(field))) {
+      expect(gateway, field).not.toHaveProperty(field)
+    }
+    // pi-ai's OpenAI-compatible implementation refuses a route that has neither a stored key nor an
+    // Authorization header, so the keyless route carries this one fixed value; the gateway ignores it.
+    expect(Object.keys(gateway.headers as Record<string, unknown>)).toEqual(['Authorization'])
   })
 
   it('restates the whole configuration of every row it changes', () => {

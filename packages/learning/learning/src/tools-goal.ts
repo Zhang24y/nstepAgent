@@ -23,6 +23,7 @@ export function apply(ctx: Context): void {
     description: '提交你对目标的理解。对话信息够了就调用一次；用户会在页面上确认，或者告诉你哪里不对。',
     parameters: GOAL_PROPOSAL_PARAMETERS,
     output: ACK_OUTPUT,
+    // oxlint-disable-next-line typescript/require-await -- a tool's execute is a Promise by contract; a refusal thrown here must reject it
     async execute(args, exec) {
       const session = exec.agent?.session
       if (session === undefined) throw new HarnessError('submit_goal_proposal runs only inside a goal dialogue', 'LEARNING_NOT_TEACHING')

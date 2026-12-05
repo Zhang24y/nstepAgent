@@ -8,6 +8,3 @@ export const GOAL_PANEL = 'goal' as MainPanelId
 
 /** The settings section that exports, restores, and clears the learning records. */
 export const DATA_SECTION = 'learning-data'
-
-/** The two panels the learner navigates between. */
-export type LearningPanelId = typeof TODAY_PANEL | typeof GOAL_PANEL

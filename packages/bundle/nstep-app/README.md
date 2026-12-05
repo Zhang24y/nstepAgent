@@ -1,5 +1,5 @@
 ---
-description: "The nstepAgent profile bundle: the learning agent, its pages, two GLM model routes, and the conversation presets, layered over the Web application, with the coding product's rows a learner never sees switched off; for maintainers of the learning product."
+description: "The nstepAgent profile bundle: the learning agent, its pages, this machine's model gateway as the default route with two direct GLM routes beside it, and the conversation presets, layered over the Web application, with the coding product's rows a learner never sees switched off; for maintainers of the learning product."
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Launch `dsh nstep` to run nstepAgent, the personal learning agent this repository builds. The bundle changes the browser application in three places: it mounts the learning service and its pages, adds two GLM model routes with GLM-5.3 through bigmodel.cn as the default, and switches off the rows of the coding-agent product that a learner never sees. The `web` profile keeps the coding product unchanged.
+Launch `dsh nstep` to run nstepAgent, the personal learning agent this repository builds. The bundle changes the browser application in three places: it mounts the learning service and its pages, adds the model routes with this machine's own gateway as the default, and switches off the rows of the coding-agent product that a learner never sees. The `web` profile keeps the coding product unchanged.
 
 ## Table of Contents
 
@@ -27,7 +27,9 @@ Launch `dsh nstep` to run nstepAgent, the personal learning agent this repositor
 
 Run `node scripts/nstep.mjs` (or `pnpm run nstep`) from the repository root. It boots this profile with `DSH_HOME` set to `~/.nstep-agent`, `DSH_AGENTS_HOME` to `~/.nstep-agent/agents`, and port 3090, so a dsh in daily use, with its own home and port 3080, is never read or written. `dsh nstep` boots the same profile against the default dsh home. The first start creates the profile from the shipped template: `dsh-base`, then `dsh-web-app`, then this bundle.
 
-The first visit shows that no model is configured. Enter a GLM key on the Models page of Settings: bigmodel.cn from inside mainland China, Z.ai elsewhere. Another provider, or an OpenAI-compatible gateway, is added on the same page, and its last row chooses the model that every next-step decision and every new conversation uses.
+The product is ready at the first visit. Its default model, 团队, comes from the local model gateway (Magpie, 喜鹊网关), which serves requests whenever the Magpie app is open and asks for no key, so the Models page of Settings needs no key typed. That page lists the gateway's other models and the two direct GLM routes, which need a GLM key: bigmodel.cn from inside mainland China, Z.ai elsewhere. Another provider, or another OpenAI-compatible gateway, is added on the same page, and its last row chooses the model that every next-step decision and every new conversation uses.
+
+Nothing contacts the gateway before a conversation calls it. While Magpie is closed, the first message of a conversation fails with `Connection error`: open Magpie and send the message again, or choose a direct GLM model.
 
 A patch replaces the whole `config` of the row it targets, so every entry of `cordis.patch.yml` restates each key its row owns.
 
@@ -39,7 +41,7 @@ A patch replaces the whole `config` of the row it targets, so every entry of `co
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-`cordis.patch.yml` holds three kinds of entries. An `insert` mounts the learning service, its client plugin, and the two provider rows. Configuration entries set what the learning product needs: the default model, a persona without the harness identity, the learning workspace, the preset registry's default, and the composer, sidebar, and workspace controls. Last come the rows switched off with `disabled: true`, each a control or a service of the coding-agent product.
+`cordis.patch.yml` holds three kinds of entries. An `insert` mounts the learning service, its client plugin, and the provider rows: the gateway route, which asks for no key, and the two direct GLM routes, each of which names a credential. Configuration entries set what the learning product needs: the default model, a persona without the harness identity, the learning workspace, the preset registry's default, and the composer, sidebar, and workspace controls. Last come the rows switched off with `disabled: true`, each a control or a service of the coding-agent product.
 
 `presets/nstep.patch.yml` inserts the four presets `nstep-plain`, `nstep-goal`, `nstep-learn`, and `nstep-full`. The learning service mounts one of them on every agent it creates; `nstep-plain` is the registry default for a session that is not a learning conversation. The package's source entry carries no runtime interface.
 
@@ -86,7 +88,8 @@ A persona stays fixed for the life of its conversation, so its prefix is reused;
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Only the two GLM routes ship** — the default model name comes from the provider's built-in catalog; no test in this repository calls the live API.
+- **The gateway route carries a fixed `Authorization` value** — pi-ai's OpenAI-compatible implementation refuses a route that has neither a stored key nor an `Authorization` header, and this machine's gateway checks no key. The value takes the place of a key: a gateway that checks keys needs the `headers` entry removed from the route and a credential named instead, with the key typed on the Models page.
+- **The default route is not probed** — the product reports the model as ready because the route lists it, so a gateway that is not running, or a key the provider refuses, fails the conversation that calls it. No test in this repository calls a live model; the route was verified by a scripted browser run against the gateway.
 - **The remote-connection settings page stays** — the Web application's page for reaching this installation from another device remains in Settings.
 
 <a id="dev-note"></a>

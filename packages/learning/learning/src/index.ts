@@ -13,12 +13,12 @@ import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
+// Type-only: declares the event a key typed on the Models page emits.
+import type {} from '@deepseek-ai/dsh-credentials'
 import type { Agent, AgentHandle, AgentOptions, ModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { credentialRef, credentialRefConfigured } from '@deepseek-ai/dsh-credentials'
-import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { dshPath } from '@deepseek-ai/dsh-home-paths'
 import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
@@ -202,13 +202,16 @@ class Follower {
 
   private arrival(signal: AbortSignal): Promise<void> {
     return new Promise<void>((resolve, reject) => {
+      // An aborted signal carries an Error in every runtime this product starts; any other reason is wrapped, so the
+      // waiter's rejection is an Error.
+      const aborted = (): Error => signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason))
       if (signal.aborted) {
-        reject(signal.reason)
+        reject(aborted())
         return
       }
       const onAbort = (): void => {
         this.waiting = null
-        reject(signal.reason)
+        reject(aborted())
       }
       this.waiting = () => {
         signal.removeEventListener('abort', onAbort)
@@ -251,10 +254,10 @@ export class LearningService extends TypertRemoteService {
   private readonly verifications = new Map<ActionId, VerificationRun>()
   private readonly followers = new Set<Follower>()
   private readonly handles = new Set<AgentHandle>()
-  /** Last answer to whether the default model route's key is stored, with the route it was asked for. */
-  private modelKey: { provider: string; ready: boolean } | null = null
-  /** When the route's key was last asked about; a publish asks again at most this often. */
-  private modelKeyCheckedAt = 0
+  /** Last answer to whether the model in use is offered by its route, with the route and model asked about. */
+  private modelRoute: { key: string; ready: boolean } | null = null
+  /** When the model route was last asked about; a publish asks again at most this often. */
+  private modelRouteCheckedAt = 0
 
   /** @param ctx - Host services supplying agents, sessions, the default model, and presets. */
   constructor(ctx: Context, config: Config = {}) {
@@ -284,9 +287,10 @@ export class LearningService extends TypertRemoteService {
       this.store = null
     }, 'learning: close store and agents')
     this.ctx.on('agent/created', ({ agent }) => { this.composeWorld(agent) })
-    // A key typed on the Models page changes whether the model can be called.
-    this.ctx.on('credentials/reference-updated', () => { this.askModelKey() })
-    this.askModelKey()
+    // A key typed on the Models page and a route edited there both change whether the model can be called.
+    this.ctx.on('credentials/reference-updated', () => { this.askModelRoute() })
+    this.ctx.on('llm/adapters-updated', () => { this.askModelRoute() })
+    this.askModelRoute()
     this.recoverAfterRestart()
   }
 
@@ -451,6 +455,7 @@ export class LearningService extends TypertRemoteService {
     return { goal, proposed }
   }
 
+  /* oxlint-disable typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect */
   /**
    * Apply the goal proposal that waits for the learner.
    * @param signal - request cancellation.
@@ -614,7 +619,7 @@ export class LearningService extends TypertRemoteService {
     const top = this.activeBranches(goal.id).at(-1) ?? null
     if (top === null) throw new RemoteError('learning/no-branch', 'There is no branch to leave.', {})
     const now = this.now()
-    store.transaction(() => this.abandonBranch(top, now))
+    store.transaction(() => { this.abandonBranch(top, now) })
     this.publish()
   }
 
@@ -669,8 +674,8 @@ export class LearningService extends TypertRemoteService {
       throw new RemoteError('learning/unknown-model', `"${model}" is not a model that "${provider}" offers.`, {})
     }
     await this.ctx.agentDefaultModel.saveSelection({ provider, model } satisfies ModelSelection)
-    this.modelKey = null
-    this.askModelKey()
+    this.modelRoute = null
+    this.askModelRoute()
     this.publish()
   }
 
@@ -784,12 +789,15 @@ export class LearningService extends TypertRemoteService {
   @Remote
   async restoreData(data: LearningExport, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    if (data.format !== 'nstep-learning-backup' || data.version !== 1 || !Array.isArray(data.goals)) {
+    // The file the learner picked reaches this call as loose values: the parameter type says what this build
+    // accepts, not what the file holds.
+    const backup = data as { format?: unknown; version?: unknown; goals?: unknown }
+    if (backup.format !== 'nstep-learning-backup' || backup.version !== 1 || !Array.isArray(backup.goals)) {
       throw new RemoteError('learning/bad-backup', 'This file is not a learning backup this build understands.', {})
     }
     const store = this.requireStore()
     store.backupTo(`${this.resolved.databasePath}.before-restore-${Date.now()}`)
-    store.transaction(() => store.restoreAll(data))
+    store.transaction(() => { store.restoreAll(data) })
     this.decision = { phase: 'idle' }
     this.verifications.clear()
     this.lastTail = null
@@ -805,12 +813,13 @@ export class LearningService extends TypertRemoteService {
     signal.throwIfAborted()
     const store = this.requireStore()
     store.backupTo(`${this.resolved.databasePath}.before-clear-${Date.now()}`)
-    store.transaction(() => store.deleteAll())
+    store.transaction(() => { store.deleteAll() })
     this.decision = { phase: 'idle' }
     this.verifications.clear()
     this.lastTail = null
     this.publish()
   }
+  /* oxlint-enable typescript/require-await */
 
   // ---- tool entry points (host, not Remote) ------------------------------------
 
@@ -1130,26 +1139,37 @@ export class LearningService extends TypertRemoteService {
 
   private modelConfigured(): boolean {
     const selection = this.ctx.agentDefaultModel.currentSelection()
-    const provider = selection.provider.trim()
-    if (provider === '' || selection.model.trim() === '') return false
-    // Until the route's key has been asked about, the route counts as callable: the answer arrives with
-    // the next snapshot.
-    return this.modelKey?.provider !== provider || this.modelKey.ready
+    if (selection.provider.trim() === '' || selection.model.trim() === '') return false
+    // Until the route has been asked about, the model counts as callable: the answer arrives with the next
+    // snapshot.
+    return this.modelRoute?.key !== modelRouteKey(selection) || this.modelRoute.ready
   }
 
-  /** Ask whether the default model route's key is stored, and publish when the answer changed. */
-  private askModelKey(): void {
+  /**
+   * Ask whether the route offers the model in use, and publish when the answer changed. A route that names
+   * a credential offers no model until its key is stored; a route that names none, such as a local gateway,
+   * offers its models as soon as it is declared.
+   */
+  private askModelRoute(): void {
     const selection = this.ctx.agentDefaultModel.currentSelection()
     const provider = selection.provider.trim()
     if (provider === '') return
-    this.modelKeyCheckedAt = Date.now()
-    void credentialRefConfigured(this.ctx, routeCredentialRef(provider)).then((ready) => {
-      if (this.modelKey?.provider === provider && this.modelKey.ready === ready) return
-      this.modelKey = { provider, ready }
-      if (this.store !== null) this.publish()
+    const key = modelRouteKey(selection)
+    const model = selection.model.trim()
+    this.modelRouteCheckedAt = Date.now()
+    void this.ctx.llm.isModelInCatalog(provider, model).then((ready) => {
+      this.setModelRoute(key, ready)
     }, (error: unknown) => {
-      this.ctx.logger.warn(`learning: could not read whether the model route's key is stored: ${String(error)}`)
+      this.ctx.logger.warn(`learning: could not read whether the model route offers its model: ${String(error)}`)
+      this.setModelRoute(key, false)
     })
+  }
+
+  /** Record the route's answer and publish the change; an unchanged answer publishes nothing. */
+  private setModelRoute(key: string, ready: boolean): void {
+    if (this.modelRoute?.key === key && this.modelRoute.ready === ready) return
+    this.modelRoute = { key, ready }
+    if (this.store !== null) this.publish()
   }
 
   private presetFor(action: LearningAction): string {
@@ -1205,8 +1225,8 @@ export class LearningService extends TypertRemoteService {
     }
     const now = this.now()
     let remaining: number[] = []
-    let completed = false
-    let failed = false
+    // Written inside the transaction; a holder keeps the declared type visible after it.
+    const outcome = { completed: false, failed: false }
     store.transaction(() => {
       for (const verdict of verdicts) {
         const item = this.knowledgeItem(action.goalId, verdict.concept, now)
@@ -1218,23 +1238,23 @@ export class LearningService extends TypertRemoteService {
       }
       remaining = pendingCriteria(action, store.evidenceForAction(action.id))
       if (remaining.length === 0) {
-        completed = true
+        outcome.completed = true
       } else if (action.verifyFailedCount + 1 >= MAX_VERIFY_FAILURES) {
-        failed = true
+        outcome.failed = true
       } else {
         store.updateAction({ ...action, status: 'in_progress', verifyFailedCount: action.verifyFailedCount + 1 })
       }
     })
     run.dispose()
     this.verifications.delete(action.id)
-    if (completed) {
+    if (outcome.completed) {
       this.complete(action, 'action_completed', `验证通过：行动「${action.title}」已完成。`)
-    } else if (failed) {
+    } else if (outcome.failed) {
       this.giveUp(action)
     } else {
       this.publish()
     }
-    return { completed, pendingCriteria: remaining }
+    return { completed: outcome.completed, pendingCriteria: remaining }
   }
 
   // ---- finishing an action -----------------------------------------------------
@@ -1333,8 +1353,8 @@ export class LearningService extends TypertRemoteService {
     try {
       this.sweepReviews()
       const submission = await this.askNextStep(goal.id, this.decisionContext(store, goal, request))
-      store.transaction(() => this.applyNextStep(store, goal, submission))
-      if (request.trigger === 'gap_flag' && submission.decision !== 'start_branch') this.settleGapFlags(store, goal.id)
+      store.transaction(() => { this.applyNextStep(store, goal, submission) })
+      if (request.trigger === 'gap_flag' && submission.decision !== 'start_branch') { this.settleGapFlags(store, goal.id) }
       this.decision = { phase: 'idle' }
     } catch (error: unknown) {
       this.decision = { phase: 'failed', trigger: request.trigger, error: error instanceof Error ? error.message : String(error) }
@@ -1365,12 +1385,13 @@ export class LearningService extends TypertRemoteService {
   /** Run one private, hidden decision session and return the submitted decision. */
   private async askNextStep(goalId: GoalId, context: DecisionContext): Promise<NextStepSubmission> {
     const store = this.requireStore()
-    // Assigned inside the tool body; a list keeps the declared type visible after the await.
+    // Assigned inside the tool body and the error listener; a list keeps the declared type visible after the await.
     const staged: NextStepSubmission[] = []
-    let rejection: unknown = undefined
+    const rejections: HarnessError[] = []
+    const failures: Error[] = []
     let attempts = 0
-    let timedOut = false
-    let failure: unknown = undefined
+    // Set by the timer below; a holder keeps the declared type visible after the await.
+    const clock = { timedOut: false }
     // The refusal that ends the decision cancels its agent, which exists only after the tool below is built.
     const opened: { agent: Agent | undefined } = { agent: undefined }
     const terminal = (message: string): HarnessError => new HarnessError(message, 'LEARNING_DECISION_REJECTED')
@@ -1387,7 +1408,7 @@ export class LearningService extends TypertRemoteService {
         attempts += 1
         if (attempts <= this.resolved.maxDecisionRetries) return null
         const exhausted = terminal(`the next step was rejected ${attempts} times: ${message}`)
-        rejection = exhausted
+        rejections.push(exhausted)
         opened.agent?.cancel({ kind: 'hook', reason: 'nstep-next-step-rejected' })
         return exhausted
       },
@@ -1402,10 +1423,10 @@ export class LearningService extends TypertRemoteService {
     opened.agent = owned.agent
     const agent = owned.agent
     const stopErrors = this.ctx.on('agent/error', ({ agent: subject, error }) => {
-      if (subject === agent && failure === undefined) failure = error
+      if (subject === agent && failures.length === 0) failures.push(error instanceof Error ? error : new Error(String(error)))
     })
     const timer = setTimeout(() => {
-      timedOut = true
+      clock.timedOut = true
       agent.cancel({ kind: 'hook', reason: 'nstep-decision-timeout' })
     }, this.resolved.decisionTimeoutMs)
     try {
@@ -1424,8 +1445,10 @@ export class LearningService extends TypertRemoteService {
     await this.ctx.sessions.flush(agent.session)
     await this.release(owned)
     if (submitted !== undefined) return submitted
-    if (timedOut) throw new HarnessError(`the next step did not arrive within ${this.resolved.decisionTimeoutMs} ms`, 'LEARNING_DECISION_TIMEOUT')
+    if (clock.timedOut) throw new HarnessError(`the next step did not arrive within ${this.resolved.decisionTimeoutMs} ms`, 'LEARNING_DECISION_TIMEOUT')
+    const [rejection] = rejections
     if (rejection !== undefined) throw rejection
+    const [failure] = failures
     if (failure !== undefined) throw failure
     throw new HarnessError('the model ended the decision without submitting a next step', 'LEARNING_DECISION_MISSING')
   }
@@ -1674,8 +1697,8 @@ export class LearningService extends TypertRemoteService {
   }
 
   private publish(): void {
-    // The default route can change under the product; its key is asked about again now and then.
-    if (Date.now() - this.modelKeyCheckedAt > 5_000) this.askModelKey()
+    // The default route can change under the product; it is asked about again now and then.
+    if (Date.now() - this.modelRouteCheckedAt > 5_000) this.askModelRoute()
     this.revision += 1
     const state = this.snapshot()
     for (const follower of this.followers) follower.push({ type: 'changed', state })
@@ -1706,13 +1729,12 @@ function reviseNote(goal: LearningGoal, actions: readonly LearningAction[], know
 }
 
 /**
- * The credential reference a model route's API key is stored under. The Models page names no other
- * reference for a route, so a typed key lands under the route's derived name.
- * @param provider - the route key, such as `zai-coding-cn`.
- * @returns the reference, such as `ZAI_CODING_CN_API_KEY`.
+ * Identify the model in use for one answer about whether it can be called.
+ * @param selection - the route and model the product starts every agent on.
+ * @returns the route and model, which together decide the answer.
  */
-function routeCredentialRef(provider: string): CredentialRef {
-  return credentialRef(`${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`)
+function modelRouteKey(selection: ModelSelection): string {
+  return `${selection.provider.trim()}\n${selection.model.trim()}`
 }
 
 export default LearningService

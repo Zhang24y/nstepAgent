@@ -105,7 +105,7 @@ The persona is stable for the life of a session, so its prefix stays reusable. A
 
 - **Consumer-visible gap** — `run_snippet` confines a snippet only by its working directory and time limit; it does not use the harness sandbox.
 - **Consumer-visible gap** — a branch counts an action's evidence against its minimum criteria by index, so actions inside a branch are told to reuse the branch's criteria list.
-- **Consumer-visible gap** — `modelConfigured` asks whether the key stored under the route's derived reference (`ZAI_CODING_CN_API_KEY` for `zai-coding-cn`) is set. A route whose profile names another reference is reported as configured whatever its key.
+- **Consumer-visible gap** — `modelConfigured` asks only whether the route in use lists the model in use (`ctx.llm.isModelInCatalog`). Nothing calls the route: a gateway that is not running, or a stored key the provider refuses, is reported as configured, and the conversation fails with that call's error.
 - **Consumer-visible gap** — an agent that is already open keeps the model it was created with; a model chosen later reaches the next decision and new conversations.
 
 <a id="dev-note"></a>

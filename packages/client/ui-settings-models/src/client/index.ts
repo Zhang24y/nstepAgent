@@ -153,7 +153,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   }, ModelsSection))
   // A product may ship without the preview notice: the Host then syncs false for it.
   // A browser that has not received the field yet keeps the notice, as a composition without the switch does.
-  if (!nativeShell && (config.welcomeNotice?.get() ?? true)) ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
+  if (!nativeShell && (config.welcomeNotice.get() ?? true)) ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
     name: 'settings.onboarding',
     id: 'welcome-notice',
     order: -100,

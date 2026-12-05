@@ -62,7 +62,7 @@ The plugin marks `<body>` with `data-nstep`, and `product.css` resolves the them
 
 ### The model in use
 
-The last row of the Models page chooses the model every next-step decision and every new learning conversation uses. `remote.session.modelCatalog()` lists the providers that offer at least one model, and a choice goes through `remote.learning.selectModel`. A provider offers no model until its key is stored, so the row reads the catalog again on every adapter, model, settings, and credential event, and it names the model in use together with its provider while no provider lists it. A conversation that is already open keeps the model it started with.
+The last row of the Models page chooses the model every next-step decision and every new learning conversation uses. `remote.session.modelCatalog()` lists the providers that offer at least one model, and a choice goes through `remote.learning.selectModel`. A provider that names a credential offers no model until its key is stored, and one that names none, such as the local gateway, offers its models at once, so the row reads the catalog again on every adapter, model, settings, and credential event, and it names the model in use together with its provider while no provider lists it. A conversation that is already open keeps the model it started with.
 
 ### Failures
 

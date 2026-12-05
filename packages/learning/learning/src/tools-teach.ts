@@ -33,6 +33,7 @@ export function apply(ctx: Context): void {
     description: '记下用户亲手产出的一条证据：不看资料答对、自己写出代码、清楚复述。「说懂了」不算证据。',
     parameters: EVIDENCE_PARAMETERS,
     output: EVIDENCE_OUTPUT,
+    // oxlint-disable-next-line typescript/require-await -- a tool's execute is a Promise by contract; a refusal thrown here must reject it
     async execute(args, exec) {
       const session = exec.agent?.session
       if (session === undefined) throw new HarnessError('record_evidence runs only inside a tutoring conversation', 'LEARNING_NOT_TEACHING')
@@ -44,6 +45,7 @@ export function apply(ctx: Context): void {
     description: '报告用户缺一个前置知识、不补就进行不下去。要不要为此绕出去补课由用户决定；报告之后继续带完当前这一步。',
     parameters: GAP_FLAG_PARAMETERS,
     output: ACK_OUTPUT,
+    // oxlint-disable-next-line typescript/require-await -- a tool's execute is a Promise by contract; a refusal thrown here must reject it
     async execute(args, exec) {
       const session = exec.agent?.session
       if (session === undefined) throw new HarnessError('flag_gap runs only inside a tutoring conversation', 'LEARNING_NOT_TEACHING')
@@ -56,6 +58,7 @@ export function apply(ctx: Context): void {
     description: '建议调整长期目标。用户确认之后才生效。',
     parameters: GOAL_CHANGE_PARAMETERS,
     output: ACK_OUTPUT,
+    // oxlint-disable-next-line typescript/require-await -- a tool's execute is a Promise by contract; a refusal thrown here must reject it
     async execute(args, exec) {
       const session = exec.agent?.session
       if (session === undefined) throw new HarnessError('propose_goal_change runs only inside a tutoring conversation', 'LEARNING_NOT_TEACHING')

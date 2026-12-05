@@ -91,6 +91,7 @@ export function createNextStepTool(port: NextStepPort): ToolDefinition {
     description: '提交你为用户选定的下一步。整个环节只调用一次。',
     parameters: NEXT_STEP_PARAMETERS,
     output: ACK_OUTPUT,
+    // oxlint-disable-next-line typescript/require-await -- a tool's execute is a Promise by contract; a refusal thrown here must reject it
     async execute(args, exec) {
       port.accept(parseNextStep(args))
       exec.concludeTurn()
@@ -176,12 +177,12 @@ async function runSnippet(
       env: process.env,
     }, (error, stdout, stderr) => {
       if (signal.aborted) {
-        reject(signal.reason)
+        reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)))
         return
       }
       const timedOut = error !== null && (error as NodeJS.ErrnoException).code === 'ETIMEDOUT'
       if (error !== null && !timedOut && typeof stdout !== 'string') {
-        reject(new HarnessError(`the ${language} runner could not start: ${String(error)}`, 'LEARNING_RUN_SNIPPET', { cause: error }))
+        reject(new HarnessError(`the ${language} runner could not start: ${error.message}`, 'LEARNING_RUN_SNIPPET', { cause: error }))
         return
       }
       // execFile reports a non-zero exit as `error.code` holding the exit status; a zero exit has no error.

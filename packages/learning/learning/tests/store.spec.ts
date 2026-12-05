@@ -251,7 +251,7 @@ describe('export, restore, and clear', () => {
     expect(other.exportAll('2026-12-04T05:00:00.000Z')).toEqual(exported)
     expect(other.learningSession(SessionId('session-1'))).toMatchObject({ mode: 'teach', status: 'closed' })
 
-    other.transaction(() => other.deleteAll())
+    other.transaction(() => { other.deleteAll() })
     expect(other.currentGoal()).toBeNull()
     expect(other.exportAll('2026-12-04T05:00:00.000Z')).toMatchObject({ goals: [], actions: [], profile: null })
   })

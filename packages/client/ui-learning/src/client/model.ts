@@ -4,6 +4,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the stream carrier and its reconnection handling.
 import { RemoteSnapshotStream, type RemoteStreamCarrierFailure } from '@deepseek-ai/dsh-api-gateway/client'
@@ -18,7 +19,7 @@ import type {
   CompleteResult, GapFlagId, LearningBaselineFrame, LearningChangedFrame, LearningExport, LearningFrame, LearningSnapshot,
 } from '@deepseek-ai/dsh-learning/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { GOAL_PANEL, TODAY_PANEL, type LearningPanelId } from './panels.ts'
+import { GOAL_PANEL, TODAY_PANEL } from './panels.ts'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 
 /** Whether the learning state on screen follows the backend. */
@@ -59,7 +60,7 @@ export interface LearningNavigation {
   /** Show one conversation in the main column. */
   openSession(sessionId: SessionId): void
   /** Show one of the learning panels, or the conversation with null. */
-  selectPanel(panel: LearningPanelId | null): void
+  selectPanel(panel: MainPanelId | null): void
   /** Report the status column as shown: on a track beside the conversation, or covering it. */
   showColumn(track: boolean, fullscreen: boolean): void
   /** Report the status column as hidden. */

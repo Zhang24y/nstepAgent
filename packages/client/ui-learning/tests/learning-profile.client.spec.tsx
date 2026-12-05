@@ -8,7 +8,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import { en } from '../src/client/locales.ts'
 
 describe('the learning profile in a browser', () => {
-  it('opens on the Today page of a fresh installation and asks for the model', async () => {
+  // Mounts the product's whole client roster, which takes longer than the default limit on a loaded machine.
+  it('opens on the Today page of a fresh installation and asks for the model', { timeout: 30_000 }, async () => {
     const mock = RemoteMock.create().load(remoteDefaultResponses)
     const client = await TestClient.start({ roster: nstepApp }, mock, { mount: true })
     onTestFinished(() => client.dispose())

@@ -220,7 +220,7 @@ function Body({ snapshot, busy, inConversation, onScreenSession, onToday, t, ...
       )}
       {/* In the conversation that just finished a step, the learner has not seen Today: say what became of it. */}
       {inConversation && current === null && snapshot.recommendedAction !== null && inFinishedStep && (
-        <p className={css.text}>{t('panel.completed', { title: finished?.title ?? '' })}</p>
+        <p className={css.text}>{t('panel.completed', { title: finished.title })}</p>
       )}
       {focus !== null && step(focus, current === null ? t('panel.nextAction') : t('panel.currentAction'))}
       {focus === null && <p className={css.text}>{t('panel.noAction')}</p>}

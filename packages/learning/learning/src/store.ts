@@ -104,6 +104,7 @@ function integerList(row: Row, key: string): number[] {
   return jsonList(row, key, 'integers', (item): item is number => Number.isSafeInteger(item))
 }
 
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the caller names the brand a column carries
 function optionalBrand<T extends Branded<string>>(row: Row, key: string): T | null {
   const value = optionalText(row, key)
   return value === null ? null : brandString<T>(value)

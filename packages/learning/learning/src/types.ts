@@ -316,7 +316,10 @@ export interface LearningSnapshot {
   /** Grows on every stored change; equal values mean an unchanged snapshot. */
   revision: number
   state: LearningAppState
-  /** False until a model route is selected and its key is stored; no learning conversation can run then. */
+  /**
+   * False until the selected route lists the selected model; a route that names a credential lists none
+   * until its key is stored. No learning conversation can run then.
+   */
   modelConfigured: boolean
   /** The learner's baseline, expectations, and time, as the goal dialogue recorded them. */
   profile: LearningProfileText | null
