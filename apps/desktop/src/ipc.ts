@@ -111,7 +111,8 @@ export interface DshDesktopProductApi {
    * forwarding consumes it for the document's whole life, so plugins use frame forwarding instead.
    */
   readonly textures: SharedTextureClientExport
-  readonly updates: {
+  /** Absent for a product that ships no update service; the page then offers no update controls. */
+  readonly updates?: {
     readonly channels: DesktopChannelBridge
     status(): Promise<DesktopUpdatePresentation>
     open(): Promise<void>

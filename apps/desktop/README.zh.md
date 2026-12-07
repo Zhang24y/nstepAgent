@@ -2,7 +2,7 @@
 description: "Desktop 在原生应用中运行 Harness 工作区。本参考文档说明应用行为、开发与集成；打包、Windows 签名和发布指南分别维护构建与发布操作。"
 ---
 
-# DeepSeek Harness 桌面端
+# nstepAgent 桌面端
 
 [English](README.md) | 中文
 
@@ -10,8 +10,26 @@ description: "Desktop 在原生应用中运行 Harness 工作区。本参考文�
 
 Desktop 在原生应用中运行 Harness 工作区。本参考文档说明应用行为、开发与集成；打包、Windows 签名和发布指南分别维护构建与发布操作。
 
+## 这个外壳里的 nstepAgent
+
+这个应用发布的是 nstepAgent。[`src/product.ts`](src/product.ts) 是产品的唯一定义，外壳的其余部分都读它。
+
+| 设置 | 取值 | 改变了什么 |
+|---|---|---|
+| 名称 | `nstepAgent` | 菜单、对话框、关于面板、打包后的应用和安装包文件名 |
+| 数据目录 | `~/.nstep-agent` | 调用方没有指定时，应用使用的 `DSH_HOME` 和 `DSH_AGENTS_HOME`；网页版的数据在同一个目录里 |
+| profile 组合 | base、Web 应用、`nstep-app` | 受管理的 `desktop` profile 运行学习产品 |
+| URL scheme | `nstep://open` | 把正在运行的应用带到前台 |
+| 登录 | 关 | 没有欢迎窗口：启动时读取已保存的语言和外观，然后打开工作区 |
+| 更新服务 | 关 | 没有更新菜单，页面也拿不到更新桥 |
+| 终端命令 | 关 | 没有命令管理菜单 |
+
+下文凡涉及登录、欢迎窗口、更新或终端命令的小节，描述的都是打开对应能力后的外壳。测试通过 `tests/main-startup.spec.ts` 里的 `productWith` 到达这些路径。学习产品不向任何人上报使用数据：它的 profile 关掉了桌面端的两个采集行（`desktop-product-telemetry`、`product-analytics`）。
+
+
 ## 目录
 
+- [这个外壳里的 nstepAgent](#nstepagent-in-this-shell)
 - [应用概览](#application-overview)
 - [终端命令](#terminal-command)
 - [关闭窗口与退出](#closing-the-window-and-quitting)

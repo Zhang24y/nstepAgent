@@ -5,7 +5,8 @@ import type { DesktopUpdateState, DshDesktopProductApi } from '../src/ipc.ts'
 import type { DesktopUpdateBridge } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 
 it('keeps the Electron preload assignable to the product consumer', () => {
-  const assign = (bridge: DshDesktopProductApi['updates']): DesktopUpdateBridge => bridge
+  // The bridge is optional on the product API; a product that ships one must satisfy the page's consumer type.
+  const assign = (bridge: NonNullable<DshDesktopProductApi['updates']>): DesktopUpdateBridge => bridge
   expect(assign).toBeTypeOf('function')
 })
 

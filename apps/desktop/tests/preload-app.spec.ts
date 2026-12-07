@@ -55,26 +55,18 @@ it('routes original-file requests through the trusted application bridge', async
   ])
 })
 
-it('limits product documents to update status and a native confirmation action', async () => {
+it('hands the product document no update bridge: the product ships no update service', async () => {
   vi.stubGlobal('location', new URL('dsh-app://app/index.html'))
   await import('../src/preload-app.ts')
   const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
-  await api.updates.status()
-  await api.updates.open()
-  expect(electron.ipcRenderer.invoke.mock.calls).toEqual([[DESKTOP_IPC.updatesStatus], [DESKTOP_IPC.updatesOpen]])
+  expect(api).not.toHaveProperty('updates')
   expect(api).not.toHaveProperty('plugins')
   expect(api).not.toHaveProperty('backend')
-  expect(api.updates).not.toHaveProperty('install')
-  const listener = vi.fn()
-  const dispose = api.updates.subscribe(listener)
-  const handler = electron.ipcRenderer.on.mock.calls.find(([channel]) => channel === DESKTOP_IPC.updatesPresentation)?.[1] as
-    (event: unknown, state: unknown) => void
-  handler({}, { visible: false })
-  expect(listener).toHaveBeenCalledWith({ visible: false })
-  dispose()
-  expect(electron.ipcRenderer.off).toHaveBeenCalledWith(DESKTOP_IPC.updatesPresentation, handler)
+  const updateChannels: unknown[] = [DESKTOP_IPC.updatesStatus, DESKTOP_IPC.updatesOpen, DESKTOP_IPC.updatesPresentation,
+    DESKTOP_IPC.updatesChannelGet, DESKTOP_IPC.updatesChannelSet, DESKTOP_IPC.updatesChannelChanged]
+  for (const [channel] of electron.ipcRenderer.on.mock.calls) expect(updateChannels).not.toContain(channel)
+  for (const [channel] of electron.ipcRenderer.invoke.mock.calls) expect(updateChannels).not.toContain(channel)
 })
-
 it.each(['dsh-app://shell/plugin-manager.html', 'dsh-app://other/index.html', 'https://shell/startup.html', 'http://example.com/'])('exposes only the carrier marker to %s', async (url) => {
   vi.stubGlobal('location', new URL(url))
   await import('../src/preload-app.ts')
@@ -311,23 +303,4 @@ it.each(['dsh-app://app/?next', 'dsh-app://app/#part', 'https://example.com/'])(
   const event = Object.assign(new Event('navigate', { cancelable: true }), { destination: { url } })
   navigation.dispatchEvent(event)
   expect(event.defaultPrevented).toBe(false)
-})
-
-
-it('exposes channel choices and scoped subscriptions without exposing updater objects', async () => {
-  vi.stubGlobal('location', new URL('dsh-app://app/index.html'))
-  await import('../src/preload-app.ts')
-  const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
-  await api.updates.channels.get()
-  await api.updates.channels.set('stable')
-  expect(electron.ipcRenderer.invoke.mock.calls).toEqual([[DESKTOP_IPC.updatesChannelGet], [DESKTOP_IPC.updatesChannelSet, 'stable']])
-  const listener = vi.fn()
-  const dispose = api.updates.channels.subscribe(listener)
-  const handler = electron.ipcRenderer.on.mock.calls.find(([channel]) => channel === DESKTOP_IPC.updatesChannelChanged)?.[1] as
-    (event: unknown, state: unknown) => void
-  const state = { channel: 'stable', unlocked: false, changing: false }
-  handler({}, state)
-  expect(listener).toHaveBeenCalledWith(state)
-  dispose()
-  expect(electron.ipcRenderer.off).toHaveBeenCalledWith(DESKTOP_IPC.updatesChannelChanged, handler)
 })

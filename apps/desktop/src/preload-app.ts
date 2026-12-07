@@ -13,6 +13,7 @@ import { installMandatoryUpdateOverlay } from './preload-mandatory-overlay.ts'
 import { createDesktopBrowserBridge } from './preload-browser.ts'
 import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 import { createSharedTextureClientExport } from './shared-texture/preload.ts'
+import { PRODUCT } from './product.ts'
 
 function createProductApi(): DshDesktopProductApi {
   return {
@@ -67,7 +68,8 @@ function createProductApi(): DshDesktopProductApi {
       },
     },
     textures: createSharedTextureClientExport(ipcRenderer),
-    updates: {
+    // A product without an update service hands the page no update bridge, so its settings show none.
+    ...(PRODUCT.updates ? { updates: {
       channels: {
         get: () => ipcRenderer.invoke(DESKTOP_IPC.updatesChannelGet) as Promise<DesktopChannelState>,
         set: channel => ipcRenderer.invoke(DESKTOP_IPC.updatesChannelSet, channel) as Promise<DesktopChannelChangeResult>,
@@ -84,7 +86,7 @@ function createProductApi(): DshDesktopProductApi {
         ipcRenderer.on(DESKTOP_IPC.updatesPresentation, handle)
         return () => { ipcRenderer.off(DESKTOP_IPC.updatesPresentation, handle) }
       },
-    },
+    } } : {}),
   }
 }
 

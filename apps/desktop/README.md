@@ -2,7 +2,7 @@
 description: "Desktop runs the Harness workspace in a native application. This reference covers application behavior, development and integration; the packaging, Windows signing and publication guides own build and release operations."
 ---
 
-# DeepSeek Harness Desktop
+# nstepAgent Desktop
 
 English | [中文](README.zh.md)
 
@@ -10,8 +10,26 @@ English | [中文](README.zh.md)
 
 Desktop runs the Harness workspace in a native application. This reference covers application behavior, development and integration; the packaging, Windows signing and publication guides own build and release operations.
 
+## nstepAgent in this shell
+
+This application ships nstepAgent. [`src/product.ts`](src/product.ts) is the one definition of the product, and the rest of the shell reads it.
+
+| Setting | Value | What it changes |
+|---|---|---|
+| Name | `nstepAgent` | Menus, dialogs, the About panel, the packaged application, and the artifact file names |
+| Data home | `~/.nstep-agent` | The `DSH_HOME` and `DSH_AGENTS_HOME` the application uses when the caller names none; the web product's data lives in the same home |
+| Profile bundles | base, Web application, `nstep-app` | The managed `desktop` profile runs the learning product |
+| URL scheme | `nstep://open` | Brings a running application to the front |
+| Sign-in | off | No welcome window: startup reads the saved language and appearance and opens the workspace |
+| Update service | off | No update menu, and the page receives no update bridge |
+| Terminal command | off | No command-management menu |
+
+The sections below describe the shell with a capability switched on wherever they cover sign-in, the welcome window, updates, or the terminal command. The tests reach those paths through `productWith` in `tests/main-startup.spec.ts`. The learning product reports usage to no one: its profile disables both desktop collection rows (`desktop-product-telemetry`, `product-analytics`).
+
+
 ## Table of Contents
 
+- [nstepAgent in this shell](#nstepagent-in-this-shell)
 - [Application overview](#application-overview)
 - [Terminal command](#terminal-command)
 - [Closing the window and quitting](#closing-the-window-and-quitting)

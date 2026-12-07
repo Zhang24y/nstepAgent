@@ -1,6 +1,6 @@
 {
-  "name": "DeepSeek Harness",
-  "short_name": "DSH",
+  "name": "nstepAgent",
+  "short_name": "nstepAgent",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

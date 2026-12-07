@@ -22,6 +22,8 @@ V1 做完了（2026-12-05）。模型默认走本机的喜鹊网关，不用密�
 | `packages/client/ui-learning` | 今天页、目标页、学习状态栏、最近学习、设置、对话里的卡片 | 同上 |
 | `packages/bundle/nstep-app` | 学习产品的组合：挂什么、关什么、三条模型路线、预设 | — |
 | `scripts/nstep.mjs` | 启动脚本：`nstep` profile，数据目录指到 `~/.nstep-agent`，端口 3090 | — |
+| `apps/desktop` | Mac / Windows 桌面外壳。`src/product.ts` 是产品的定义；说明在它自己的 `README.md` 第一节 | 改了要更新那边的 README（中英成对） |
+| `apps/web/public/` | 网页的标签页图标和安装图标，由桌面图标的源文件生成 | 改了 `apps/desktop/resources/icon.svg` 后重新生成 |
 | `docs/nstep/实施记录.md` | 实施细节、进度、已知缺口、怎么跑怎么测 | 改了东西就更新 |
 | `docs/nstep/立项章程.md` | 定位和范围，立项时定下的选择 | 留档，不回头改 |
 | `docs/nstep/落地计划.md` | 动手前的计划（里面的 `dsh/` 是当时的路径） | 留档，不回头改 |
@@ -46,6 +48,20 @@ pnpm run nstep                              # http://127.0.0.1:3090，数据在 
 先开着喜鹊（本机的模型网关）：默认模型来自它。要换模型或加提供商，在设置的「模型」页。改完怎么测、怎么走查，见 `docs/nstep/实施记录.md` 第 4 节。
 
 不要用 `pnpm dsh web` 启动：那是上游的编码产品，用的是 dsh 默认的数据目录。
+
+**桌面版（Mac）**怎么从源码起、怎么打安装包，见 `docs/nstep/实施记录.md` 第 4 节的「桌面版」。
+
+## 这台机器第一次准备桌面版时踩到的坑（2026-12-07）
+
+这台 Mac 上 GitHub 的大文件和 Python 官方源下得很慢或下不动（GitHub 发布件 60 秒 0 字节，`files.pythonhosted.org` 只有 47KB/s），小文件和目录列表是通的，所以用 `curl -I` 探测发现不了。三样东西要绕：
+
+- **Electron 的二进制**（`apps/desktop/node_modules/electron` 里没有，第一次要装）：用国内镜像。
+  `cd apps/desktop && ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ node node_modules/electron/install.js`
+  打安装包时它还会另下一份打包用的 Electron 压缩包（不在这份缓存里），所以要带上同一个镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`。不带的话它不报错，只是停在 `prepare:runtime` 一直等。
+- **外壳自带的运行环境**（`pnpm --dir apps/desktop run prepare:primary-runtime`）：它按锁文件里的校验和下载 Node、Python 和一批 Python 库。Node 从 nodejs.org 能下下来；Python 包在 GitHub，要自己从 `https://registry.npmmirror.com/-/binary/python-build-standalone/<发布号>/` 下同一个文件，Python 库从清华镜像（`https://pypi.tuna.tsinghua.edu.cn/<pythonhosted 的路径>`，有 1.8MB/s），**逐个核对校验和**后放进它的下载缓存 `apps/desktop/.desktop-build/downloads/<sha256>`，文件名就是锁文件里的 sha256。校验不对它不会用。锁文件在 `scripts/primary-runtime/lock.json`。
+- **打安装包时的生产依赖**：`registry.npmjs.org` 连不上，加 `DSH_DESKTOP_NPM_REGISTRY=https://registry.npmmirror.com`。
+- **网页图标的端到端测试**（`apps/web/tests/pwa-manifest.e2e.ts`）要 Playwright 指定版本的无头 Chromium（这台机器上没有，只有更新的一版）。不动机器上的缓存，另建一个目录放一个软链指向已装的那版，再用 `PLAYWRIGHT_BROWSERS_PATH` 指过去：
+  `mkdir -p /tmp/pw && ln -s ~/Library/Caches/ms-playwright/chromium_headless_shell-1248 /tmp/pw/chromium_headless_shell-1228`
 
 ## 记忆
 

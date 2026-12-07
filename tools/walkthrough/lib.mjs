@@ -89,3 +89,24 @@ export async function launch() {
   }
   throw new Error(`No headless Chromium could be launched. Install one with "npx playwright install chromium", or name a browser executable in PLAYWRIGHT_CHROMIUM.\n${problems.join('\n')}`)
 }
+
+/**
+ * Attach to the product window of a desktop shell that is already running, over its renderer debugging port.
+ * The shell is started with `dev:desktop`, which opens that port.
+ * @param cdpUrl - `http://127.0.0.1:<port>` of the shell's renderer debugging port.
+ * @returns the browser connection and the product page.
+ */
+export async function attachDesktop(cdpUrl) {
+  const problems = []
+  for (const [playwright, specifier] of await playwrightModules()) {
+    try {
+      const browser = await playwright.chromium.connectOverCDP(cdpUrl, { timeout: 20000 })
+      const page = browser.contexts().flatMap(context => context.pages()).find(candidate => candidate.url().startsWith('dsh-app://app'))
+      if (page === undefined) throw new Error('no product page is open in the desktop shell')
+      return { browser, page }
+    } catch (error) {
+      problems.push(`${specifier}: ${String(error?.message ?? error).split('\n')[0]}`)
+    }
+  }
+  throw new Error(`Could not attach to the desktop shell at ${cdpUrl}.\n${problems.join('\n')}`)
+}

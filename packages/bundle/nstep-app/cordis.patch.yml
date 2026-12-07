@@ -158,6 +158,13 @@
   disabled: true
 - id: session-log-deepseek
   disabled: true
+
+# The desktop shell starts this composition under the `desktop` profile name, and the browser application
+# switches its own collection rows on for that name. The learning product reports usage to no one.
+- id: desktop-product-telemetry
+  disabled: true
+- id: product-analytics
+  disabled: true
 - id: plugin-package-inventory-deepseek
   disabled: true
 - id: otel

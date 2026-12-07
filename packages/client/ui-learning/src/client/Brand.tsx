@@ -1,6 +1,6 @@
 /**
- * The product's mark and name in the sidebar's brand row. A plain letter on the brand color: the
- * learning product carries no artwork of its own.
+ * The product's mark and name in the sidebar's brand row. The mark is the product's own artwork
+ * (see `docs/nstep/DESIGN.md`): an ink tile with a paper `n` whose right leg is amber.
  */
 import type { CSSProperties, ReactNode } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -25,9 +25,12 @@ export function LearningBrandMark({ size, t }: LearningBrandMarkProps): ReactNod
       role="img"
       aria-label={t('brand.name')}
     >
-      {/* The mark is drawn, not typed: it is the product's glyph, not copy. */}
-      <svg className={css.markGlyph} viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-        <path d="M4 12.5V3.5l8 9V3.5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      {/* The mark is drawn, not typed: it is the product's artwork, not copy. Its three colors are the
+          brand's own and do not follow the theme. */}
+      <svg className={css.markGlyph} viewBox="0 0 1024 1024" aria-hidden="true" focusable="false">
+        <rect width="1024" height="1024" rx="233.472" fill="#1C2230" />
+        <path d="M292 682V407Q292 332 367 332H582V482H442V682Z" fill="#F5F3EC" />
+        <path d="M582 332H657Q732 332 732 407V682H582Z" fill="#F5B544" />
       </svg>
     </span>
   )

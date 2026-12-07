@@ -9,12 +9,15 @@
 // wants more than it has. A card the model did not end its turn with is reported, not failed: that is
 // for the prompt to settle. The page URL (with its access token) is read from the server's log and never
 // printed. Screenshots go to <outDir>; the last line is SMOKE_OK or SMOKE_FAILED.
+// With NSTEP_DESKTOP_CDP=http://127.0.0.1:<port> the test drives the product window of a desktop shell that
+// is already running (start it with `DSH_HOME=<a throwaway home> pnpm run dev:desktop`) instead of a browser.
 import { mkdirSync } from 'node:fs'
-import { launch, pageUrl, REAL_HOME } from './lib.mjs'
+import { attachDesktop, launch, pageUrl, REAL_HOME } from './lib.mjs'
 
 const [, , outDir = 'walk-shots'] = process.argv
 mkdirSync(outDir, { recursive: true })
-const url = pageUrl(REAL_HOME)
+const desktop = process.env.NSTEP_DESKTOP_CDP
+const url = desktop ? 'dsh-app://app/' : pageUrl(REAL_HOME)
 if (!url) {
   console.log('SMOKE_FAILED: no server log with a ready line; run nstep-up.sh --real first')
   process.exit(1)
@@ -41,9 +44,11 @@ const TURN_TIMEOUT = 300_000
 /** A step that takes at least this long is reported apart from the verdict: the route behind the model was slow. */
 const SLOW_AFTER = 60_000
 
-const browser = await launch()
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'zh-CN' })
-const page = await context.newPage()
+// A desktop shell hands over its own window; a browser gets a fresh page.
+const attached = desktop ? await attachDesktop(desktop) : undefined
+const browser = attached?.browser ?? await launch()
+const context = attached ? undefined : await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'zh-CN' })
+const page = attached?.page ?? await context.newPage()
 const logs = []
 page.on('console', (message) => {
   if (message.type() === 'error' || message.type() === 'warning') logs.push(`[console.${message.type()}] ${message.text().slice(0, 240)}`)
@@ -95,7 +100,8 @@ const step = async (name, run) => {
   return true
 }
 
-await page.goto(url, { waitUntil: 'load' })
+if (desktop) await page.reload({ waitUntil: 'load' })
+else await page.goto(url, { waitUntil: 'load' })
 await page.waitForSelector('[data-learning-today]', { timeout: 30000 })
 await page.waitForTimeout(1500)
 

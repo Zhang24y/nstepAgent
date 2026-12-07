@@ -49,6 +49,16 @@
 | 悬停 | `--dsw-alias-interactive-bg-hover` | — | 可点元素的悬停 |
 | 提醒 | `--dsw-alias-label-primary` 加左侧强调条 | — | 支线、验证中的提示，不用大面积警示色 |
 
+## 标志
+
+2026-12-07 张岩在三个方向里选定：字母 n 的图形，墨黑底。`apps/desktop/resources/icon.svg` 是源文件（1104 画布上一块 1024 的圆角方块，带投影），其余图标都由它生成。
+
+- **画面**：墨黑 `#1C2230` 的圆角方块（圆角半径是边长的 230/1024），纸白 `#F5F3EC` 的 n，右腿琥珀 `#F5B544`。纯色，无渐变。
+- **这三个颜色是品牌自己的**，不随主题变，也不走语义令牌。界面里只有标志用它，别处仍然只用上表的令牌。
+- **浅色、深色主题下是同一张画**。
+- **用在哪**：桌面应用图标（`icon-macos`、`icon-windows`，同目录）；网页的标签页图标和安装图标（`apps/web/public/`，改了源文件后跑 `pnpm --filter @deepseek-ai/dsh-web-frontend run render:app-icons` 重新生成）；侧栏左上角的标记（`packages/client/ui-learning` 的 `LearningBrandMark`，画的是同一张）。
+- **字样**「nstepAgent」暂用系统字体，没有做专门的字标。
+
 ## 字体
 
 沿用 dsh 的系统字体栈（中文回退苹方、微软雅黑），不引入新字体。字阶五档：
