@@ -1,0 +1,9 @@
+workspace = "local"
+project = "nstepAgent"
+
+[recall]
+default_global = true
+
+[profile]
+# 与上级目录 myProjects 的约定一致：画像采集暂停，等蒸馏机制定稿后再开。
+contribute = false

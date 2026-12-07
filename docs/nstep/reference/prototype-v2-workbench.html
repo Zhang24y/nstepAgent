@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Nextstep · 学习工作台</title>
+<style>
+:root{
+  --bg:#f4f5f7;--surface:#fff;--surface-2:#f8f9fb;--line:#e8eaf0;
+  --text:#20232b;--muted:#858b98;--soft:#aeb3bd;--accent:#6269d9;
+  --accent-2:#eef0ff;--green:#299b72;--shadow:0 8px 28px rgba(28,35,56,.055);
+  --radius:16px;
+}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px}
+button,input{font:inherit} button{cursor:pointer}
+.app{height:100vh;min-height:760px;display:grid;grid-template-rows:62px 1fr;overflow:hidden}
+.topbar{display:flex;align-items:center;padding:0 24px;background:rgba(255,255,255,.88);backdrop-filter:blur(18px);border-bottom:1px solid var(--line);gap:24px;z-index:2}
+.brand{display:flex;align-items:center;gap:10px;width:224px;flex-shrink:0;font-weight:650;letter-spacing:-.3px}
+.logo{width:27px;height:27px;border-radius:9px;background:linear-gradient(145deg,#858bf0,#575ecb);display:grid;place-items:center;color:white;font-size:14px;box-shadow:0 3px 8px #686fd444}
+.top-title{font-weight:600;font-size:14px}.crumb{color:var(--muted);font-size:13px;margin-left:8px}
+.top-spacer{flex:1}.status{font-size:12px;color:#737987;display:flex;align-items:center;gap:7px}.dot{width:7px;height:7px;background:#37b889;border-radius:50%}
+.top-actions{display:flex;align-items:center;gap:10px}.model{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 11px;color:#555b68;font-size:12px}.iconbtn{width:34px;height:34px;border:1px solid var(--line);border-radius:10px;background:white;color:#707684}
+.workspace{display:grid;grid-template-columns:224px minmax(500px,1fr) 292px;min-height:0}
+.sidebar{background:#fafbfc;border-right:1px solid var(--line);padding:22px 13px 16px;display:flex;flex-direction:column;min-height:0}
+.navlabel{font-size:10px;color:#a3a8b2;letter-spacing:1.2px;padding:0 12px;margin:8px 0 9px}
+.navitem{height:39px;display:flex;align-items:center;gap:11px;padding:0 12px;border-radius:9px;color:#626977;margin:2px 0;font-size:13px;cursor:pointer}
+.navitem.active{background:#eceeff;color:#5159c9;font-weight:600}.navitem:hover:not(.active){background:#f0f1f4}
+.ico{width:17px;text-align:center;font-size:15px;color:#89909d}
+.side-divider{height:1px;background:var(--line);margin:18px 8px}
+.history{padding:0 10px}.history-item{font-size:12px;color:#737987;padding:10px 9px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.history-item.selected{background:#f0f1f5;color:#383e4a}.history-item:hover{background:#f0f1f5}
+.side-bottom{margin-top:auto;border-top:1px solid var(--line);padding:14px 8px 0;display:flex;align-items:center;gap:9px;color:#7e8491;font-size:11px}
+.local-icon{width:27px;height:27px;border-radius:9px;background:#f0f1f5;display:grid;place-items:center}
+.main{min-width:0;display:flex;flex-direction:column;background:#f7f8fa;position:relative}
+.main-head{padding:24px 34px 16px;display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
+.eyebrow{font-size:11px;color:#8b91a0;margin-bottom:8px;letter-spacing:.3px}
+h1{font-size:23px;letter-spacing:-.7px;font-weight:650;margin:0;line-height:1.35}
+.goal-line{color:#8a909c;font-size:12px;margin-top:7px}.goal-line strong{color:#555c6a;font-weight:550}
+.head-tools{display:flex;gap:8px;align-items:center}.soft-btn{border:1px solid var(--line);background:#fff;color:#656c79;border-radius:9px;padding:8px 11px;font-size:11px}
+.chat-scroll{flex:1;min-height:0;overflow:auto;padding:5px 34px 18px}
+.date-sep{text-align:center;color:#a5aab4;font-size:10px;margin:8px 0 20px}
+.message{display:flex;gap:12px;margin:0 0 21px;max-width:100%}
+.avatar{width:30px;height:30px;border-radius:10px;flex-shrink:0;display:grid;place-items:center;font-size:12px;font-weight:650}
+.avatar.ai{background:#e9eaff;color:#5d64ce}.avatar.user{background:#e9edf2;color:#667080}
+.msg-content{min-width:0;max-width:900px;flex:1}
+.msg-name{font-size:11px;color:#9298a4;margin:1px 0 7px}
+.bubble{font-size:14px;line-height:1.85;color:#3d424d}
+.bubble.userbubble{display:inline-block;background:#eceeff;border:1px solid #e4e6ff;padding:10px 15px;border-radius:14px 14px 4px 14px;color:#454b72;max-width:75%;float:right}
+.user-message{justify-content:flex-end}.user-message .msg-content{display:flex;flex-direction:column;align-items:flex-end;flex:0 1 75%}.user-message .msg-name{align-self:flex-end}
+.teaching-card{margin-top:14px;border:1px solid #e7e9ef;background:#fff;border-radius:13px;overflow:hidden;box-shadow:0 3px 12px rgba(28,35,56,.025)}
+.teach-head{padding:11px 15px;border-bottom:1px solid #eef0f4;display:flex;align-items:center;justify-content:space-between;color:#777e8b;font-size:11px}
+.code{padding:15px 17px;background:#fbfcfe;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#5963b9;line-height:1.7}
+.flow{display:flex;align-items:center;gap:8px;padding:12px 15px;border-top:1px solid #eef0f4;color:#7d8491;font-size:11px}
+.flow span{background:#f3f4f8;border-radius:6px;padding:5px 9px}.flow b{font-weight:400;color:#b0b5bf}
+.inline-note{margin-top:11px;padding:10px 13px;border-left:2px solid #858be8;background:#f5f6ff;color:#69708a;font-size:12px;line-height:1.65;border-radius:0 8px 8px 0}
+.composer-wrap{padding:0 34px 22px;background:linear-gradient(180deg,rgba(247,248,250,0),#f7f8fa 16%)}
+.suggestions{display:flex;gap:7px;margin:0 0 10px 42px}.suggestion{border:1px solid #e5e7ed;background:#fff;color:#737987;border-radius:20px;padding:6px 11px;font-size:11px}
+.composer{display:flex;align-items:flex-end;gap:12px;background:#fff;border:1px solid #e0e3ea;border-radius:15px;padding:12px 13px 11px 16px;box-shadow:0 5px 18px rgba(28,35,56,.045);min-height:64px}
+.composer:focus-within{border-color:#b7bbf0;box-shadow:0 0 0 3px #747be511,0 5px 18px rgba(28,35,56,.045)}
+.composer input{border:0;outline:0;flex:1;min-width:0;padding:7px 0;color:#343946;background:transparent;font-size:13px}
+.composer input::placeholder{color:#a5aab4}
+.attach{border:0;background:transparent;color:#9aa0ac;font-size:20px;padding:3px 5px}
+.send{width:34px;height:34px;border:0;border-radius:11px;background:#6269d9;color:#fff;font-size:17px;box-shadow:0 3px 8px #6269d944}
+.composer-foot{font-size:10px;color:#a4a9b2;text-align:center;margin-top:8px}
+.inspector{background:#fff;border-left:1px solid var(--line);padding:23px 18px;overflow:auto}
+.inspect-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+.inspect-title{font-size:13px;font-weight:650}.more{color:#a0a5af;font-size:17px}
+.panel{border:1px solid #eceef2;border-radius:13px;padding:14px;margin-bottom:12px;background:#fff}
+.panel-label{font-size:10px;color:#9ba1ad;letter-spacing:.6px;margin-bottom:10px}
+.action-title{font-size:13px;font-weight:600;line-height:1.6;margin-bottom:10px}
+.progress-row{display:flex;align-items:center;justify-content:space-between;color:#8b91a0;font-size:10px}
+.progress{height:4px;background:#eff0f4;border-radius:5px;margin-top:8px;overflow:hidden}.progress i{display:block;width:56%;height:100%;background:#777de0;border-radius:5px}
+.criteria{list-style:none;padding:0;margin:0}.criteria li{display:flex;gap:8px;align-items:flex-start;font-size:11px;color:#6f7683;line-height:1.6;margin:9px 0}.check{width:14px;height:14px;border:1px solid #d7dae2;border-radius:50%;flex-shrink:0;margin-top:1px}.check.done{background:#e7f6ef;border-color:#c9ebdc;color:#2c9c72;display:grid;place-items:center;font-size:9px}
+.path{position:relative;margin:3px 0 0 4px;padding-left:19px}.path:before{content:"";position:absolute;left:4px;top:7px;bottom:8px;width:1px;background:#e6e8ef}
+.path-item{position:relative;padding:0 0 17px}.path-item:last-child{padding-bottom:0}.path-dot{position:absolute;left:-19px;top:3px;width:9px;height:9px;border-radius:50%;background:#dfe2e9;border:2px solid #fff;box-shadow:0 0 0 1px #dfe2e9}
+.path-item.done .path-dot{background:#53b88e;box-shadow:0 0 0 1px #53b88e}.path-item.current .path-dot{background:#6c73dd;box-shadow:0 0 0 3px #eceeff}
+.path-name{font-size:11px;color:#737987}.path-item.current .path-name{color:#535bc7;font-weight:600}.path-meta{font-size:10px;color:#a6abb5;margin-top:4px}
+.inspect-link{display:block;text-align:center;color:#6269d9;text-decoration:none;font-size:11px;padding:8px}
+.tip{font-size:11px;color:#858b98;line-height:1.7;padding:0 3px}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:#262a35;color:#fff;padding:10px 16px;border-radius:10px;font-size:12px;opacity:0;transition:.25s;pointer-events:none;z-index:5}.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+@media(max-width:1100px){.workspace{grid-template-columns:190px minmax(450px,1fr)}.inspector{display:none}.brand{width:190px}}
+@media(max-width:720px){.app{min-height:620px}.workspace{grid-template-columns:1fr}.sidebar{display:none}.topbar{padding:0 14px}.brand{width:auto}.top-title,.crumb,.status{display:none}.main-head{padding:20px 18px 14px}.chat-scroll{padding:5px 18px 18px}.composer-wrap{padding:0 18px 16px}.suggestions{margin-left:0}h1{font-size:20px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><div class="logo">N</div><span>Nextstep</span></div>
+    <div><span class="top-title">学习工作台</span><span class="crumb">/ 目标 / 成为一名 FDE 工程师</span></div>
+    <div class="top-spacer"></div>
+    <div class="status"><i class="dot"></i> 正在进行 · 第 3 次学习</div>
+    <div class="top-actions"><button class="model" id="modelBtn">GLM-4.5　⌄</button><button class="iconbtn" title="设置" onclick="toast('设置面板将在完整版本中开放')">⚙</button></div>
+  </header>
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="navlabel">WORKSPACE</div>
+      <div class="navitem"><span class="ico">◷</span>今天</div>
+      <div class="navitem"><span class="ico">◎</span>目标</div>
+      <div class="navitem active"><span class="ico">✳</span>AI 对话</div>
+      <div class="side-divider"></div>
+      <div class="navlabel">最近学习</div>
+      <div class="history">
+        <div class="history-item selected" onclick="toast('已切换到当前学习会话')">理解 Agent 的工作原理</div>
+        <div class="history-item" onclick="toast('该历史会话为演示内容')">HTTP API 基础</div>
+        <div class="history-item" onclick="toast('该历史会话为演示内容')">工具调用与函数</div>
+      </div>
+      <div class="side-bottom"><div class="local-icon">⌂</div><div><div style="color:#5e6572;font-weight:550">本机运行</div><div style="margin-top:3px">数据已保存在此设备</div></div><span style="margin-left:auto;color:#35a77d">●</span></div>
+    </aside>
+    <main class="main">
+      <div class="main-head">
+        <div><div class="eyebrow">当前学习 · AGENT FUNDAMENTALS</div><h1>继续向前，今天只做一件事。</h1><div class="goal-line">当前目标：<strong>成为一名 FDE 工程师</strong></div></div>
+        <div class="head-tools"><button class="soft-btn" onclick="toast('已为你记录当前学习进度')">保存进度</button><button class="soft-btn" onclick="toast('可以在「目标」中调整学习方向')">调整目标</button></div>
+      </div>
+      <section class="chat-scroll" id="chatScroll">
+        <div class="date-sep">今天 · 13:42</div>
+        <div class="message">
+          <div class="avatar ai">N</div>
+          <div class="msg-content"><div class="msg-name">Nextstep</div>
+            <div class="bubble">上次我们已经理解了 Agent 的基本循环。现在需要把它和真实 API 连接起来，才能进入后面的工具调用。<br>今天先把一个关键问题弄清楚：**模型是如何让外部工具真正执行的？**</div>
+          </div>
+        </div>
+        <div class="message user-message">
+          <div class="msg-content"><div class="msg-name">你</div><div class="bubble userbubble">我还是不太理解，为什么 Agent 不能直接调用函数？</div></div>
+          <div class="avatar user">我</div>
+        </div>
+        <div class="message">
+          <div class="avatar ai">N</div>
+          <div class="msg-content"><div class="msg-name">Nextstep</div>
+            <div class="bubble">关键在于：模型本身只负责判断和生成调用意图，真正执行函数的是外部运行环境。<br>可以把它理解成：模型是“做决定的人”，运行环境是“真正动手的人”。我们先用一个最小例子把这件事弄清楚。</div>
+            <div class="teaching-card"><div class="teach-head"><span>一个最小的 Agent 执行过程</span><span>示意</span></div>
+              <div class="code"><span style="color:#a0a6b3"># 模型决定需要调用工具</span><br>tool_call = model.generate(messages)<br><br><span style="color:#a0a6b3"># 外部运行环境执行函数</span><br>result = await tools[tool_call.name](tool_call.args)</div>
+              <div class="flow"><span>模型决策</span><b>→</b><span>工具执行</span><b>→</b><span>结果反馈</span></div>
+            </div>
+            <div class="inline-note">记住这个边界就够了：模型可以提出“调用什么、传什么参数”，但它不会凭空拥有你电脑上的执行权限。</div>
+          </div>
+        </div>
+      </section>
+      <div class="composer-wrap">
+        <div class="suggestions"><button class="suggestion" onclick="fillInput('继续讲解，并举一个生活中的例子')">继续讲解</button><button class="suggestion" onclick="fillInput('给我一个更具体的代码例子')">给我一个例子</button><button class="suggestion" onclick="fillInput('出一道题检查我是否理解')">来一道练习</button></div>
+        <div class="composer"><button class="attach" title="添加内容" onclick="toast('附件功能将在后续版本开放')">＋</button><input id="messageInput" placeholder="告诉 Nextstep 你哪里没理解，或直接继续..." onkeydown="if(event.key==='Enter')sendMessage()" /><button class="send" onclick="sendMessage()">↑</button></div>
+        <div class="composer-foot">Nextstep 会结合你的目标与学习进度，动态决定下一步</div>
+      </div>
+    </main>
+    <aside class="inspector">
+      <div class="inspect-top"><div class="inspect-title">当前学习状态</div><div class="more">···</div></div>
+      <div class="panel">
+        <div class="panel-label">CURRENT ACTION</div>
+        <div class="action-title">理解 Agent 如何调用外部工具</div>
+        <div class="progress-row"><span>进行中</span><span>学习进度</span></div><div class="progress"><i></i></div>
+      </div>
+      <div class="panel">
+        <div class="panel-label">完成标准</div>
+        <ul class="criteria"><li><span class="check"></span><span>能区分模型决策与工具执行</span></li><li><span class="check"></span><span>能解释一次完整的工具调用流程</span></li></ul>
+      </div>
+      <div class="panel">
+        <div class="panel-label">LEARNING PATH</div>
+        <div class="path">
+          <div class="path-item done"><i class="path-dot"></i><div class="path-name">Agent 基本循环</div><div class="path-meta">已完成 · 通过讲解与复述</div></div>
+          <div class="path-item current"><i class="path-dot"></i><div class="path-name">API 与工具调用</div><div class="path-meta">当前 · 正在建立理解</div></div>
+          <div class="path-item"><i class="path-dot"></i><div class="path-name">独立构建一个 Agent</div><div class="path-meta">下一步 · 项目实践</div></div>
+        </div>
+      </div>
+      <a class="inspect-link" href="#" onclick="event.preventDefault();toast('目标进展视图将在目标页面查看')">查看目标进展　↗</a>
+      <div class="tip">这里展示的是 AI 当前用于判断学习进度的上下文，不需要你手动维护。</div>
+    </aside>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+function toast(msg){const el=document.getElementById('toast');el.textContent=msg;el.classList.add('show');clearTimeout(window._toastTimer);window._toastTimer=setTimeout(()=>el.classList.remove('show'),2200)}
+function fillInput(v){const i=document.getElementById('messageInput');i.value=v;i.focus()}
+function sendMessage(){const i=document.getElementById('messageInput');const v=i.value.trim();if(!v)return;const area=document.getElementById('chatScroll');const row=document.createElement('div');row.className='message user-message';row.innerHTML='<div class="msg-content"><div class="msg-name">你</div><div class="bubble userbubble"></div></div><div class="avatar user">我</div>';row.querySelector('.bubble').textContent=v;area.appendChild(row);i.value='';area.scrollTop=area.scrollHeight;setTimeout(()=>{const r=document.createElement('div');r.className='message';r.innerHTML='<div class="avatar ai">N</div><div class="msg-content"><div class="msg-name">Nextstep · 原型演示</div><div class="bubble">我收到了。当前这份是界面交互原型，尚未连接真实模型。正式版本会结合你的目标、学习记录和当前知识状态来回应，并决定是否继续讲解、验证理解或调整学习路径。</div></div>';area.appendChild(r);area.scrollTop=area.scrollHeight},450)}
+document.getElementById('modelBtn').addEventListener('click',()=>toast('当前演示模型：GLM-4.5'));
+</script>
+</body>
+</html>

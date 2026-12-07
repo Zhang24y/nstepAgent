@@ -2,6 +2,12 @@
 
 DeepSeek Harness is an all-plugin Cordis agent harness. Read [docs/architecture.md](docs/architecture.md) before changing `packages/`; follow [docs/AGENTS.md](docs/AGENTS.md) for documentation.
 
+## nstepAgent 项目约定
+
+- 本仓库就是 nstepAgent：在 DeepSeek Harness 的源码上加出来的个人学习智能体，只做学习，按它的结构二开。定位见 `docs/nstep/立项章程.md`，文件归处见 `docs/nstep/README.md`。
+- 动手前先读 `docs/nstep/实施记录.md`，改完更新它。启动只用 `pnpm run nstep`，不要用 `pnpm dsh web`（那是上游的编码产品，用 dsh 默认的数据目录）。
+- 实质性任务开工前先查 ai-memory（`workspace` = `local`，`project` = `nstepAgent`）。需要张岩拍板的事，用问答逐个问，不丢长文档。
+
 ## Pre-stable APIs and released Session data
 
 Public APIs are pre-stable; update every consumer. Follow [version/status](docs/session-format-status.md) and [type acknowledgements](docs/cookbook/reviewing-persistence-type-changes.md). [Adjacent migration](.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.md) may add a version-named successor but never move, overwrite, or delete committed generations; predecessors imply neither fallback nor downgrade support. SQLite uses monotonic `SCHEMA_VERSION`.

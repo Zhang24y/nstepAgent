@@ -8,6 +8,16 @@
     "docs/cordis-api/inherited.md",
     "docs/i18n/style-samples.md",
     "docs/i18n/terminology.md",
-    "docs/i18n/translation-prompt.md"
+    "docs/i18n/translation-prompt.md",
+    "docs/nstep/DESIGN.md",
+    "docs/nstep/README.md",
+    "docs/nstep/reference/PRD.md",
+    "docs/nstep/reference/TECH_SPEC.md",
+    "docs/nstep/reference/UI_SPEC.md",
+    "docs/nstep/实施记录.md",
+    "docs/nstep/立项章程.md",
+    "docs/nstep/落地计划.md",
+    "docs/nstep/调研-学习方法论.md",
+    "tools/walkthrough/README.md"
   ]
 }

@@ -1,0 +1,26 @@
+# Trial-only overlay for the nstepAgent walkthrough: a scripted local model in place of GLM, so the
+# product can be walked through end to end without a provider key. Never part of the product.
+- insert:
+    - id: llm-pi-ai-nstep-mock
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: nstep-mock
+        displayName: nstep 走查脚本模型
+        apiKeyEnv: NSTEP_MOCK_API_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:8055/v1
+        models:
+          - id: nstep-mock-model
+            name: nstep mock
+            contextWindow: 128000
+            maxTokens: 4096
+            reasoningEfforts: false
+          - id: nstep-mock-model-lite
+            name: nstep mock lite
+            contextWindow: 128000
+            maxTokens: 4096
+            reasoningEfforts: false
+
+# The default model is not set here on purpose: the trial's home patch sets it, because the
+# configuration editor — which the Models page's learning-model row writes through — refuses an
+# entry that a command-line overlay overrides.

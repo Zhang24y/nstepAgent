@@ -35,6 +35,16 @@ export function isArchivedAgentNotePath(path: string): boolean {
 }
 
 /**
+ * Whether a repository path is an nstepAgent product document: the Chinese-only product writing
+ * under `docs/nstep/` and the walkthrough README. It follows its own documentation habits, not
+ * the bilingual dsh standard.
+ */
+export function isProductDocPath(path: string): boolean {
+  const normalized = path.replaceAll('\\', '/')
+  return normalized.startsWith('docs/nstep/') || normalized === 'tools/walkthrough/README.md'
+}
+
+/**
  * Whether a pattern segment matches a directory or file name. Supports `*` and
  * `?` inside a segment and mirrors node's glob `dot: false`: a segment whose
  * first character is a wildcard does not match dot names. `**` is handled as a

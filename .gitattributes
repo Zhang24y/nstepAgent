@@ -25,3 +25,6 @@ locales.ts dsh-review-layer=test
 snapshots/** dsh-review-layer=test
 *.i18n.yaml dsh-review-layer=test
 packages/*/*/src/types.ts dsh-review-layer=interface
+
+# The read-only product reference documents keep their authored Markdown hard line breaks.
+docs/nstep/reference/** whitespace=-blank-at-eol

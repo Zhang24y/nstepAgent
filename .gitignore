@@ -56,3 +56,7 @@ native/system/test/bin/
 # Node heap snapshots and fatal-error reports that the source launchers write to the repository root.
 /Heap.*.heapsnapshot
 /report.*.json
+
+# Screenshots of a walkthrough in progress.
+/tools/walkthrough/shots/
+/tools/walkthrough/walk-shots/
