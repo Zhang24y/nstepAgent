@@ -80,12 +80,15 @@ describe('what the prompts say to the model', () => {
     const tutor = teachPrompt(action(), '学习上下文')
     // The rule outranks the step's own description, which may send the learner to a terminal or an installer.
     expect(tutor).toContain('这一条优先于下面「学习上下文」里这一步的说明')
-    expect(tutor).toContain('让他把代码直接贴在对话里，由你来运行')
+    // Code is written and run on a code card; the agent hears of it when the learner hands it in.
+    expect(tutor).toContain('需要用户写代码时，出 code 卡片')
+    expect(tutor).toContain('不要让他把代码贴到对话框里，也不要替他运行')
     // A reply is a whole message of its own: nothing follows it.
     expect(tutor).toContain('后面不会再跟别的内容')
-    expect(tutor).toContain('不要给「写好了」「代码贴给你」这类回应')
+    expect(tutor).toContain('不要给「写好了」这类回应')
     expect(DECISION_PROMPT).toContain('用户在页面上只能点卡片和打字，不能在产品外面开终端、装软件、建文件')
-    expect(DECISION_PROMPT).toContain('练习需要的文件和依赖也由带学的智能体准备')
+    expect(DECISION_PROMPT).toContain('练习需要的文件和依赖由带学的智能体准备')
+    expect(DECISION_PROMPT).toContain('用户写代码的练习不需要档位，代码由用户在卡片里自己运行')
     // A tier that cannot prepare what a step needs hands the learner back to the page, not to a terminal.
     expect(tutor).toContain('不要让用户离开页面去做，也不要教他在终端里一步步操作')
     // A step ends when its standards have evidence; the next step is not started in the same conversation.

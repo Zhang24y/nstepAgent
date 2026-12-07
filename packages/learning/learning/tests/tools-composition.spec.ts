@@ -192,8 +192,17 @@ describe('the card tool', () => {
         const exec = inConversation('show_card')
         // Surrounding blanks are the model's, not the card's.
         expect(await (await toolOf(ctx, 'show_card')).execute({ ...CHOICE, title: '  小测  ' }, exec)).toEqual({ recorded: true })
-        expect(learning.showCard).toHaveBeenCalledWith('session-42', { ...CHOICE, title: '小测', body: '', accepted: [] }, 'call-7')
+        expect(learning.showCard).toHaveBeenCalledWith(
+          'session-42', { ...CHOICE, title: '小测', body: '', accepted: [], language: 'python', starter: '' }, 'call-7',
+        )
         expect(exec.concludeTurn).toHaveBeenCalledOnce()
+        // A code card carries the language it runs and the code it opens with, and ends the turn as every card does.
+        await (await toolOf(ctx, 'show_card')).execute({ kind: 'code', body: '打印 hello', starter: 'print("hello")' }, exec)
+        expect(learning.showCard).toHaveBeenLastCalledWith('session-42', {
+          kind: 'code', title: '', body: '打印 hello', question: '', options: [], accepted: [], explanation: '', chips: [],
+          language: 'python', starter: 'print("hello")',
+        }, 'call-7')
+        expect(exec.concludeTurn).toHaveBeenCalledTimes(2)
       } finally {
         await ctx.fiber.dispose()
       }

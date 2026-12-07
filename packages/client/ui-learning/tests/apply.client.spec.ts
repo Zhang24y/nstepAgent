@@ -288,6 +288,17 @@ describe('the learning surfaces plugin', () => {
     expect(m.learning.answerCard).toHaveBeenCalledWith('call-2', '竹子')
     expect(board.getSnapshot().answers.get('call-2')).toMatchObject({ answer: '竹子', correct: true })
     expect(board.getSnapshot().busy.size).toBe(0)
+    // What the learner writes on a code card stays with the conversation; the backend runs it and takes the hand-in.
+    face.keep('call-3', 'print(1)')
+    expect(face.written('call-3')).toBe('print(1)')
+    expect(face.written('call-4')).toBeUndefined()
+    // The face hands off and returns; the writes land a moment later.
+    face.run('call-3', 'print(1)')
+    await settle()
+    expect(m.learning.runCode).toHaveBeenCalledWith('call-3', 'print(1)')
+    face.handIn('call-3')
+    await settle()
+    expect(m.learning.submitCode).toHaveBeenCalledWith('call-3')
   })
 
   it('reports a card whose reply found no conversation to go into, and leaves the card to take input again', async () => {

@@ -40,7 +40,7 @@ Mount the service in a Web profile with `agents`, `sessions`, `agentDefaultModel
 | `reviewIntervalDays` | `7` | Days a demonstrated knowledge item goes unassessed before it is due for review. |
 | `maxDecisionRetries` | `2` | Submissions the decision model may have refused before the decision fails. |
 | `decisionTimeoutMs` | `180000` | Longest wait for one next-step decision. |
-| `codeTimeoutSeconds` | `30` | Run time of a snippet when the model asks for none. |
+| `codeTimeoutSeconds` | `30` | Run time of the code a learner runs on a card, and of a snippet when the model asks for none. |
 | `codeMaxTimeoutSeconds` | `120` | Longest run time the model may ask for. |
 | `codeMaxOutputChars` | `8000` | Most characters of stdout, and of stderr, that one run returns. |
 
@@ -56,7 +56,7 @@ Three kinds of session belong to the service, and it titles each with the goal d
 - A **step's conversation** teaches one action, and each of the agent's turns ends with a card: an explanation with replies to click, or a question the learner answers on the page. The model records evidence against the action's completion standards and may report a prerequisite gap.
 - A **verification** starts when the learner asks to complete a step with a standard that has no passing evidence; the learner answers on a card, then the step completes or the next step is made smaller.
 
-Every card comes from one tool, `show_card`, which the goal dialogue and a step's conversation both have and which ends the agent's turn. A card stays in its turn, outside the folded process, and only the newest card of a conversation takes input. `explain` shows a title and a body; `replies` asks with replies to click alone; `choice` and `fill` take an answer, judged on the page when the card lists what it accepts and by the agent when it lists nothing. The service keeps each card with the answer it took, gives that answer to the agent as the learner's own turn, and answers `cardAnswers` with the answers a conversation's cards took, so a conversation opened again shows its cards as answered. A reply is at most 40 characters, and the tool's description asks the model to keep one near 20. A card that breaks a rule is refused with the field named, so that the model can correct it in the same turn.
+Every card comes from one tool, `show_card`, which the goal dialogue and a step's conversation both have and which ends the agent's turn. A card stays in its turn, outside the folded process, and only the newest card of a conversation takes input. `explain` shows a title and a body; `replies` asks with replies to click alone; `choice` and `fill` take an answer, judged on the page when the card lists what it accepts and by the agent when it lists nothing. The service keeps each card with the answer it took, gives that answer to the agent as the learner's own turn, and answers `cardAnswers` with the answers a conversation's cards took, so a conversation opened again shows its cards as answered. A reply is at most 40 characters, and the tool's description asks the model to keep one near 20. A card that breaks a rule is refused with the field named, so that the model can correct it in the same turn. `code` is an exercise the learner writes and runs on the page: `learning/runCode` runs it where the `full` tier's tools work, on the machine the product serves from, and tells no model, so the learner may run as often as they like; `learning/submitCode` hands in the code of the last run with what it printed, as the learner's turn, and the card then keeps both.
 
 A fourth session is hidden from the learner: the **decision**, one model session whose only tool is `submit_next_step`. A step's tool tier decides what its conversation can run: `none` is conversation only, `code` adds `run_snippet`, and `full` mounts the `nstep-full` preset with the shell and filesystem tools.
 
@@ -112,7 +112,8 @@ The persona is stable for the life of a session, so its prefix stays reusable. A
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Consumer-visible gap** — `run_snippet` confines a snippet only by its working directory and time limit; it does not use the harness sandbox.
+- **Consumer-visible gap** — `run_snippet` and a code card's Run button confine code only by its working directory and time limit; neither uses the harness sandbox. Code the learner writes runs as the user the product runs as.
+- **Consumer-visible gap** — a code card keeps what the learner wrote only while the page stays open. Opened again, the card shows the code as it was handed in, or as it began; what was written and not handed in is gone.
 - **Consumer-visible gap** — a branch counts an action's evidence against its minimum criteria by index, so actions inside a branch are told to reuse the branch's criteria list.
 - **Consumer-visible gap** — `modelConfigured` asks only whether the route in use lists the model in use (`ctx.llm.isModelInCatalog`). Nothing calls the route: a gateway that is not running, or a stored key the provider refuses, is reported as configured, and the conversation fails with that call's error.
 - **Consumer-visible gap** — an agent that is already open keeps the model it was created with; a model chosen later reaches the next decision and new conversations.

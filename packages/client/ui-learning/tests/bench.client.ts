@@ -13,7 +13,8 @@ import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts
 import type { ToolResultNode } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {
   ActionId, BranchId, CardId, CompleteResult, EvidenceId, GapFlagId, GoalId, KnowledgeId,
-  LearningAction, LearningBranch, LearningCard, LearningCardAnswer, LearningEvidence, LearningExport, LearningFrame, LearningGapFlag,
+  LearningAction, LearningBranch, LearningCard, LearningCardAnswer, LearningCodeRun, LearningEvidence, LearningExport, LearningFrame,
+  LearningGapFlag,
   LearningGoal, LearningGoalChange, LearningGoalProposal, LearningKnowledgeItem, LearningPathItem, LearningSnapshot,
 } from '@deepseek-ai/dsh-learning/types'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -144,13 +145,33 @@ export function learningRemote() {
     // The backend judges every answer right, unless a spec scripts what it keeps.
     answerCard: vi.fn(async (callId: CardId, answer: string) => ok<LearningCardAnswer>({ callId, answer, correct: true })),
     cardAnswers: vi.fn(async () => ok<LearningCardAnswer[]>([])),
+    // The backend runs every code well and keeps what was handed in, unless a spec scripts what it does.
+    runCode: vi.fn(async (_callId: CardId, code: string) => ok<LearningCodeRun>({
+      language: 'python', code, exitCode: 0, timedOut: false, stdout: code === PRINT ? 'hello\n' : '', stderr: '', durationMs: 120,
+    })),
+    submitCode: vi.fn(async (callId: CardId) => ok<LearningCardAnswer>({ callId, answer: PRINT, correct: null })),
   }
 }
+
+/** The code a code card's fixtures open with, and what printing it writes. */
+export const PRINT = 'print("hello")'
 
 /** A single-choice question a tutoring turn ended with. */
 export const CHOICE: LearningCard = {
   kind: 'choice', title: '小测', body: '', question: '熊猫主食是什么？',
   options: [{ text: '竹子', correct: true }, { text: '肉', correct: false }], accepted: [], explanation: '熊猫几乎只吃竹子。', chips: ['继续'],
+  language: 'python', starter: '',
+}
+
+/** A code card: a task to write code for, and the code it opens with. */
+export const CODE: LearningCard = {
+  kind: 'code', title: '打印 hello', body: '写一行代码，打印出 hello。', question: '', options: [], accepted: [], explanation: '',
+  chips: ['不知道从哪开始'], language: 'python', starter: PRINT,
+}
+
+/** What running the code a code card opens with produces. */
+export const RUN: LearningCodeRun = {
+  language: 'python', code: PRINT, exitCode: 0, timedOut: false, stdout: 'hello\n', stderr: '', durationMs: 120,
 }
 
 /**

@@ -35,6 +35,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'learning/no-card': Record<string, never>
     /** The answer names no option of its card, or is blank. */
     'learning/bad-answer': Record<string, never>
+    /** The code is blank, or longer than a card runs. */
+    'learning/bad-code': Record<string, never>
+    /** The code was never run, or changed since its last run. */
+    'learning/no-run': Record<string, never>
   }
 }
 
@@ -575,8 +579,14 @@ export interface CompleteUnavailable {
 /** Result of asking to complete the current action. */
 export type CompleteResult = CompleteDone | CompleteVerify | CompleteUnavailable
 
-/** What a conversation card holds: an explanation, a question answered in the page, or replies to click. */
-export type LearningCardKind = 'explain' | 'choice' | 'fill' | 'replies'
+/**
+ * What a conversation card holds: an explanation, a question answered in the page, code the learner writes and
+ * runs there, or replies to click.
+ */
+export type LearningCardKind = 'explain' | 'choice' | 'fill' | 'replies' | 'code'
+
+/** A language a code card runs. Each names a program on the machine the product serves from. */
+export type CodeLanguage = 'python' | 'javascript' | 'bash'
 
 /** One answer of a choice card. */
 export interface LearningCardOption {
@@ -606,6 +616,25 @@ export interface LearningCard {
   /** A sentence or two shown once the learner has answered. */
   readonly explanation: string
   readonly chips: readonly string[]
+  /** The language a code card runs. It is python for every other kind, so that the field is always set. */
+  readonly language: CodeLanguage
+  /** The code a code card opens with; empty when the learner starts from a blank editor. */
+  readonly starter: string
+}
+
+/** What one run of a code card produced, on the machine the product serves from. */
+export interface LearningCodeRun {
+  readonly language: CodeLanguage
+  /** The code as it ran. */
+  readonly code: string
+  /** The process's exit status; null when it was stopped or could not start. */
+  readonly exitCode: number | null
+  /** Whether the run was stopped at the time limit. */
+  readonly timedOut: boolean
+  readonly stdout: string
+  readonly stderr: string
+  /** How long the run took. */
+  readonly durationMs: number
 }
 
 /** How the learner answered one card. */
@@ -615,6 +644,8 @@ export interface LearningCardAnswer {
   readonly answer: string
   /** Whether the answer was right; null when the agent judges it. */
   readonly correct: boolean | null
+  /** The run that went with the code the learner handed in; absent for every other answer. */
+  readonly run?: LearningCodeRun | undefined
 }
 
 /** A stored card and the answer it has taken, if any. */
@@ -634,5 +665,7 @@ export interface LearningCardRecord {
   /** Whether the answer was right; null until answered, and when the agent judges it. */
   readonly correct: boolean | null
   readonly answeredAt: string | null
+  /** The run that went with the code the learner handed in; null for every other card. */
+  readonly run: LearningCodeRun | null
   readonly createdAt: string
 }

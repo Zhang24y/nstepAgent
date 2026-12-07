@@ -6,7 +6,8 @@ import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { EVIDENCE_CONTENT_CHARS } from '../src/constants.ts'
 import { createNextStepTool, createRunSnippetTool, createVerificationTool } from '../src/runtime-tools.ts'
-import type { RunSnippetOptions, VerificationPort } from '../src/runtime-tools.ts'
+import type { RunSnippetOptions } from '../src/code-run.ts'
+import type { VerificationPort } from '../src/runtime-tools.ts'
 import type { NextStepSubmission } from '../src/types.ts'
 
 const pause = { decision: 'pause', rationale: '先停一停', confidence: null, sessionSummary: '', knowledgeUpdates: [] }

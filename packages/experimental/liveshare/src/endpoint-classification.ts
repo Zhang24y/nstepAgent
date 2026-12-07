@@ -264,6 +264,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'learning/selectModel': 'owner-only', // the owner's model choice for the whole product: a share viewer may neither read nor change it
   'learning/read': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/requestComplete': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/runCode': 'owner-only', // code run on the owner's machine, as the learner wrote it: a share viewer may not run it
+  'learning/submitCode': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/restoreData': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/resumeGoal': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/retryDecision': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them

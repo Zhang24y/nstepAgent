@@ -8,6 +8,7 @@ import type { ParameterSchemaSpec, ValueSchemaSpec } from '@deepseek-ai/dsh-tool
 import { cardViolations } from './domain.ts'
 import type {
   BranchProposal,
+  CodeLanguage,
   EvidenceSubmission,
   GapFlagSubmission,
   GoalChangeSubmission,
@@ -26,7 +27,8 @@ const TOOL_TIERS = ['none', 'code', 'full'] as const
 const MASTERY = ['unknown', 'introduced', 'developing', 'demonstrated', 'needs_review'] as const
 const EVIDENCE_TYPES = ['recall', 'explanation', 'exercise', 'code', 'summary'] as const
 const EVIDENCE_OUTCOMES = ['pass', 'fail'] as const
-const CARD_KINDS = ['explain', 'choice', 'fill', 'replies'] as const
+const CARD_KINDS = ['explain', 'choice', 'fill', 'replies', 'code'] as const
+const CODE_LANGUAGES: readonly CodeLanguage[] = ['python', 'javascript', 'bash']
 
 /**
  * Report one malformed model-supplied value as an argument error the model can correct.
@@ -239,7 +241,7 @@ export const SHOW_CARD_PARAMETERS = {
     type: 'string',
     enum: CARD_KINDS,
     required: true,
-    description: 'explain 是讲解；replies 是提问，让用户点一个回答，不判对错；choice 是要判对错的单选题，必须给 options（每个选项带 correct）；fill 是要判对错的填空题，可以给 accepted。',
+    description: 'explain 是讲解；replies 是提问，让用户点一个回答，不判对错；choice 是要判对错的单选题，必须给 options（每个选项带 correct）；fill 是要判对错的填空题，可以给 accepted；code 是让用户在卡片里写代码、自己点运行、再把结果交给你的练习。',
   },
   title: { type: 'string', description: '一句话的标题：explain 是讲解的题目，replies 是用户在回答什么。' },
   body: { type: 'string', description: '正文（markdown，可以用列表和代码块）。explain 是讲解；replies 的问题也可以写在这里。' },
@@ -267,6 +269,8 @@ export const SHOW_CARD_PARAMETERS = {
     items: { type: 'string' },
     description: '卡片下面的快捷回应：1 到 6 个，每个尽量在 20 个字以内，最多 40 个。用户点一下，等于说了这句话，后面不会再跟别的内容。',
   },
+  language: { type: 'string', enum: CODE_LANGUAGES, description: 'code 卡片的代码用什么语言运行；不填是 python。' },
+  starter: { type: 'string', description: 'code 卡片的格子里预先写好的开头代码，可以不填。' },
 } satisfies ParameterSchemaSpec
 
 /**
@@ -289,6 +293,9 @@ export function parseShowCard(args: unknown): LearningCard {
     accepted: optionalStringList(input.accepted, 'accepted').map(item => item.trim()),
     explanation: optionalString(input.explanation, 'explanation').trim(),
     chips: optionalStringList(input.chips, 'chips').map(item => item.trim()),
+    // A model that leaves the language out, or writes null for it, gets the language most learners write.
+    language: input.language === undefined || input.language === null ? 'python' : enumValue(input.language, CODE_LANGUAGES, 'language'),
+    starter: optionalString(input.starter, 'starter'),
   }
   const violations = cardViolations(card)
   if (violations.length > 0) throw new ToolArgsError(violations)

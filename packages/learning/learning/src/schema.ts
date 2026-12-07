@@ -11,7 +11,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { MAX_BRANCH_DEPTH } from './constants.ts'
 
 /** Current layout version, stored in `PRAGMA user_version`. Only grows. */
-export const LEARNING_SCHEMA_VERSION = 2
+export const LEARNING_SCHEMA_VERSION = 3
 
 /**
  * Ordered migrations; index `n` upgrades a database from version `n` to `n + 1`.
@@ -161,6 +161,32 @@ export const LEARNING_MIGRATIONS: readonly string[] = [
     answered_at     TEXT,
     created_at      TEXT NOT NULL
   ) STRICT;
+  CREATE INDEX learning_cards_session ON learning_cards(session_id);
+  CREATE INDEX learning_cards_dsh_session ON learning_cards(dsh_session_id);
+  `,
+  // A code card runs the learner's code; the run that went with what they handed in is kept beside its answer.
+  // SQLite cannot change a CHECK constraint in place, so the table is rebuilt under its new one.
+  `
+  CREATE TABLE learning_cards_next (
+    id              TEXT PRIMARY KEY,
+    action_id       TEXT REFERENCES actions(id),
+    session_id      TEXT NOT NULL REFERENCES learning_sessions(id),
+    dsh_session_id  TEXT NOT NULL,
+    preset          TEXT NOT NULL,
+    kind            TEXT NOT NULL CHECK (kind IN ('explain', 'choice', 'fill', 'replies', 'code')),
+    card_json       TEXT NOT NULL,
+    answer          TEXT,
+    correct         INTEGER,
+    answered_at     TEXT,
+    run             TEXT,
+    created_at      TEXT NOT NULL
+  ) STRICT;
+  INSERT INTO learning_cards_next
+    (id, action_id, session_id, dsh_session_id, preset, kind, card_json, answer, correct, answered_at, run, created_at)
+  SELECT id, action_id, session_id, dsh_session_id, preset, kind, card_json, answer, correct, answered_at, NULL, created_at
+    FROM learning_cards;
+  DROP TABLE learning_cards;
+  ALTER TABLE learning_cards_next RENAME TO learning_cards;
   CREATE INDEX learning_cards_session ON learning_cards(session_id);
   CREATE INDEX learning_cards_dsh_session ON learning_cards(dsh_session_id);
   `,

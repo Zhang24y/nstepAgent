@@ -32,6 +32,7 @@ import {
   branchCoverage,
   buildDecisionContext,
   choiceVerdict,
+  codeRunTurn,
   coveredCriteria,
   dueForReview,
   fillVerdict,
@@ -41,6 +42,7 @@ import {
   validateNextStep,
 } from './domain.ts'
 import type { NextStepFacts } from './domain.ts'
+import { runLearningCode } from './code-run.ts'
 import { DECISION_PROMPT, GOAL_PROMPT, renderDecisionInput, teachContext, teachPrompt, verificationInstruction } from './prompts.ts'
 import { createNextStepTool, createRunSnippetTool, createVerificationTool } from './runtime-tools.ts'
 import { openLearningDatabase } from './schema.ts'
@@ -68,6 +70,8 @@ import type {
   LearningBranch,
   LearningCard,
   LearningCardAnswer,
+  LearningCardRecord,
+  LearningCodeRun,
   LearningEvidence,
   LearningExport,
   LearningFrame,
@@ -85,6 +89,7 @@ import type {
 } from './types.ts'
 import {
   CARD_ANSWER_CHARS,
+  CARD_CODE_CHARS,
   DIALOGUE_TAIL_CHARS,
   EVIDENCE_CONTENT_CHARS,
   MAX_VERIFY_FAILURES,
@@ -232,6 +237,8 @@ export class LearningService extends TypertRemoteService {
   /** Counts the changes the learner made to the goal; a decision that was deciding while one happened is discarded. */
   private learnerChanges = 0
   private readonly verifications = new Map<ActionId, VerificationRun>()
+  /** The last run of each code card the learner ran in this server's life; what they hand in must be the code of that run. */
+  private readonly lastRuns = new Map<CardId, LearningCodeRun>()
   private readonly followers = new Set<Follower>()
   private readonly handles = new Set<AgentHandle>()
   /** Last answer to whether the model in use is offered by its route, with the route and model asked about. */
@@ -1029,6 +1036,68 @@ export class LearningService extends TypertRemoteService {
     const agent = await this.ensureAgent(card.dshSessionId, card.preset, signal)
     agent.followup(this.userTurn(answer))
     return { callId, answer, correct: verdict }
+  }
+
+  /**
+   * Run what the learner wrote on a code card. The run reaches no model: the learner may run a card as often as
+   * they like, and the agent hears of it only when they hand it in.
+   * @param callId - the code card.
+   * @param code - the code as the learner wrote it.
+   * @param signal - request cancellation.
+   * @returns what the run printed, how it ended, and how long it took.
+   */
+  @Remote
+  async runCode(callId: CardId, code: string, signal: AbortSignal): Promise<LearningCodeRun> {
+    signal.throwIfAborted()
+    const card = this.codeCard(callId)
+    // A card the learner handed in is closed: what the agent judged is the code of that moment.
+    if (card.answer !== null) throw new RemoteError('learning/no-card', 'This code card was handed in.', {})
+    if (code.trim() === '' || code.length > CARD_CODE_CHARS) {
+      throw new RemoteError('learning/bad-code', 'This is not code a card runs.', {})
+    }
+    // A code card runs where the `full` tier's tools do, so that the practice files the agent prepared are in reach.
+    const run = await runLearningCode(card.card.language, code, {
+      directory: this.resolved.workspaceDirectory,
+      defaultTimeoutSeconds: this.resolved.codeTimeoutSeconds,
+      maxTimeoutSeconds: this.resolved.codeMaxTimeoutSeconds,
+      maxOutputChars: this.resolved.codeMaxOutputChars,
+    }, this.resolved.codeTimeoutSeconds, signal)
+    this.lastRuns.set(callId, run)
+    return run
+  }
+
+  /**
+   * Hand the code the learner wrote on a code card, with what its last run printed, to the agent as the learner's own
+   * turn. The code is the code of that run, so the agent judges what ran.
+   * @param callId - the code card.
+   * @param signal - request cancellation.
+   * @returns the answer as it is kept; the agent judges it.
+   */
+  @Remote
+  async submitCode(callId: CardId, signal: AbortSignal): Promise<LearningCardAnswer> {
+    signal.throwIfAborted()
+    const card = this.codeCard(callId)
+    // The first hand-in is the one kept: a repeated one neither stores again nor wakes the agent again.
+    if (card.answer !== null) return { callId, answer: card.answer, correct: card.correct, ...(card.run === null ? {} : { run: card.run }) }
+    const run = this.lastRuns.get(callId)
+    if (run === undefined) throw new RemoteError('learning/no-run', 'The code was not run since it last changed.', {})
+    this.requireStore().storeCardAnswer(callId, run.code, null, this.now(), run)
+    const agent = await this.ensureAgent(card.dshSessionId, card.preset, signal)
+    agent.followup(this.userTurn(codeRunTurn(run)))
+    return { callId, answer: run.code, correct: null, run }
+  }
+
+  /**
+   * The code card of that id, handed in or not.
+   * @param callId - the card.
+   * @returns the card.
+   */
+  private codeCard(callId: CardId): LearningCardRecord {
+    const card = this.requireStore().card(callId)
+    if (card === null || card.card.kind !== 'code') {
+      throw new RemoteError('learning/no-card', 'There is no code card of that id.', {})
+    }
+    return card
   }
 
   /**

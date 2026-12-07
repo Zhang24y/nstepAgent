@@ -4,14 +4,12 @@
  * @module @deepseek-ai/dsh-learning/runtime-tools
  */
 
-import { execFile } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { runSnippet, type CodeRunResult, type RunSnippetOptions } from './code-run.ts'
 import { EVIDENCE_CONTENT_CHARS } from './constants.ts'
 import {
   ACK_OUTPUT,
@@ -45,7 +43,7 @@ export interface CardPort {
 export function createShowCardTool(port: CardPort): ToolDefinition {
   return defineTool({
     name: 'show_card',
-    description: '在对话里出一张卡片，放在这一轮的结尾：讲解用 explain；让用户在页面上作答用 choice（单选）或 fill（填空）；只给几个可点的回应用 replies。',
+    description: '在对话里出一张卡片，放在这一轮的结尾：讲解用 explain；让用户在页面上作答用 choice（单选）或 fill（填空）；让用户在卡片里写代码、自己运行用 code；只给几个可点的回应用 replies。',
     parameters: SHOW_CARD_PARAMETERS,
     output: ACK_OUTPUT,
     // oxlint-disable-next-line typescript/require-await -- a tool's execute is a Promise by contract; a refusal thrown here must reject it
@@ -150,37 +148,6 @@ export function createNextStepTool(port: NextStepPort): ToolDefinition {
   }
 }
 
-/** Where and how long the code runner lets snippets run. */
-export interface RunSnippetOptions {
-  /** Directory the snippets run in; one action owns one directory. */
-  directory: string
-  /** Run time allowed when the model asks for none, in seconds. */
-  defaultTimeoutSeconds: number
-  /** Longest run time the model may ask for, in seconds. */
-  maxTimeoutSeconds: number
-  /** Most characters of stdout and of stderr kept; each is cut at the end. */
-  maxOutputChars: number
-}
-
-/** Languages the code runner accepts and how each is launched: the program, then its arguments. */
-const RUNNERS = {
-  python: { file: 'main.py', command: (): readonly [string, ...string[]] => ['python3', 'main.py'] },
-  javascript: { file: 'main.js', command: (): readonly [string, ...string[]] => [process.execPath, 'main.js'] },
-  bash: { file: 'run.sh', command: (): readonly [string, ...string[]] => ['bash', 'run.sh'] },
-} as const
-
-type RunLanguage = keyof typeof RUNNERS
-
-/** Result of one snippet run. */
-interface RunSnippetValue {
-  language: RunLanguage
-  /** Absent when the process was killed or could not start. */
-  exitCode?: number
-  timedOut: boolean
-  stdout: string
-  stderr: string
-}
-
 const RUN_SNIPPET_OUTPUT = {
   schema: {
     type: 'object',
@@ -193,53 +160,7 @@ const RUN_SNIPPET_OUTPUT = {
       stderr: { type: 'string', required: true },
     },
   } as const,
-  render: (_args: unknown, value: RunSnippetValue) => [{ type: 'text' as const, text: JSON.stringify(value) }],
-}
-
-/** Run one written snippet and report its exit, timing, and output. */
-async function runSnippet(
-  language: RunLanguage, code: string, timeoutSeconds: number, options: RunSnippetOptions, signal: AbortSignal,
-): Promise<RunSnippetValue> {
-  const runner = RUNNERS[language]
-  const [program, ...arguments_] = runner.command()
-  await mkdir(options.directory, { recursive: true })
-  await writeFile(join(options.directory, runner.file), code, 'utf8')
-  return new Promise<RunSnippetValue>((resolve, reject) => {
-    const cut = (output: string): string => output.length > options.maxOutputChars
-      ? output.slice(output.length - options.maxOutputChars)
-      : output
-    execFile(program, arguments_, {
-      cwd: options.directory,
-      timeout: timeoutSeconds * 1000,
-      maxBuffer: 4 * 1024 * 1024,
-      signal,
-      env: process.env,
-    }, (error, stdout, stderr) => {
-      if (signal.aborted) {
-        reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)))
-        return
-      }
-      // execFile reports a non-zero exit as `error.code` holding the exit status, and a process that died
-      // on a signal with no code. It kills the process itself when the run time runs out, and marks that by
-      // `killed`; a process that dies on its own signal is not marked. A runner that could not start, or
-      // whose output overgrew the buffer, names why with a text code.
-      const failure = error as (NodeJS.ErrnoException & { killed?: boolean }) | null
-      const exit = failure === null ? 0 : failure.code
-      const timedOut = failure?.killed === true
-      if (typeof exit === 'string' && !timedOut) {
-        const why = exit === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'printed more than could be kept' : `could not start (${exit})`
-        reject(new HarnessError(`the ${language} runner ${why}`, 'LEARNING_RUN_SNIPPET', { cause: failure }))
-        return
-      }
-      resolve({
-        language,
-        ...(typeof exit === 'number' ? { exitCode: exit } : {}),
-        timedOut,
-        stdout: cut(stdout),
-        stderr: cut(stderr),
-      })
-    })
-  })
+  render: (_args: unknown, value: CodeRunResult) => [{ type: 'text' as const, text: JSON.stringify(value) }],
 }
 
 /**
@@ -251,7 +172,7 @@ async function runSnippet(
 export function createRunSnippetTool(options: RunSnippetOptions): ToolDefinition {
   return defineTool({
     name: 'run_snippet',
-    description: '运行一段代码并返回输出。用来运行用户写的代码片段，根据结果判断对错。',
+    description: '运行一段代码并返回输出。用来示范一段代码，或者运行用户让你运行的代码；用户在 code 卡片里自己写的代码由卡片运行，不要替他运行。',
     parameters: {
       language: { type: 'string', enum: ['python', 'javascript', 'bash'], required: true, description: '代码的语言。' },
       code: { type: 'string', required: true, description: '要运行的完整代码。' },

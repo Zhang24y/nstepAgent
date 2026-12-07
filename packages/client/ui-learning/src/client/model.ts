@@ -409,6 +409,50 @@ export class LearningModel implements HostObservable<LearningView> {
   }
 
   /**
+   * Run what the learner wrote on a code card. The backend runs it on the machine the product serves from, and no
+   * model hears of it.
+   * @param sessionId - the conversation.
+   * @param callId - the card.
+   * @param code - the code as the learner wrote it.
+   */
+  async runCardCode(sessionId: SessionId, callId: string, code: string): Promise<void> {
+    const board = this.cards(sessionId)
+    board.startRun(callId)
+    try {
+      const result = await this.ctx.remote.learning.runCode(brandString<CardId>(callId), code)
+      if (result.ok) {
+        board.endRun(callId, result.value)
+        return
+      }
+      console.error('[learning] The code was not run:', result.error.code, result.error.message)
+    } catch (error: unknown) {
+      console.error('[learning] The code could not be run:', error)
+    }
+    board.endRun(callId, null)
+  }
+
+  /**
+   * Hand a code card's code and its last run to the agent, as the learner's own turn.
+   * @param sessionId - the conversation.
+   * @param callId - the card.
+   */
+  async handInCode(sessionId: SessionId, callId: string): Promise<void> {
+    const board = this.cards(sessionId)
+    board.enter(callId)
+    try {
+      const result = await this.ctx.remote.learning.submitCode(brandString<CardId>(callId))
+      if (result.ok) {
+        board.settle(callId, { answer: result.value })
+        return
+      }
+      console.error('[learning] The code was not handed in:', result.error.code, result.error.message)
+    } catch (error: unknown) {
+      console.error('[learning] The code could not be handed in:', error)
+    }
+    board.fail(callId)
+  }
+
+  /**
    * The answers the backend keeps for a conversation's cards; none when they cannot be read.
    * @param sessionId - the conversation.
    * @returns every answer the conversation's cards took.

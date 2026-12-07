@@ -222,6 +222,25 @@ showCard(sessionId: SessionId, card: LearningCard, callId: CardId): void
 @Remote async answerCard(callId: CardId, answer: string, signal: AbortSignal): Promise<LearningCardAnswer>
 
 /**
+ * Run what the learner wrote on a code card. The run reaches no model: the learner may run a card as often as
+ * they like, and the agent hears of it only when they hand it in.
+ * @param callId - the code card.
+ * @param code - the code as the learner wrote it.
+ * @param signal - request cancellation.
+ * @returns what the run printed, how it ended, and how long it took.
+ */
+@Remote async runCode(callId: CardId, code: string, signal: AbortSignal): Promise<LearningCodeRun>
+
+/**
+ * Hand the code the learner wrote on a code card, with what its last run printed, to the agent as the learner's own
+ * turn. The code is the code of that run, so the agent judges what ran.
+ * @param callId - the code card.
+ * @param signal - request cancellation.
+ * @returns the answer as it is kept; the agent judges it.
+ */
+@Remote async submitCode(callId: CardId, signal: AbortSignal): Promise<LearningCardAnswer>
+
+/**
  * The answers a conversation's cards have taken, so a page opened again shows them as answered.
  * @param sessionId - the conversation.
  * @returns every answered card of that conversation, oldest first.

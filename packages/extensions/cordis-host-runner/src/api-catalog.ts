@@ -2799,6 +2799,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the answer as it is kept, with whether it was right; null when the agent judges it.',
       },
       {
+        signature: '@Remote async runCode(callId: CardId, code: string, signal: AbortSignal): Promise<LearningCodeRun>',
+        description: 'Run what the learner wrote on a code card. The run reaches no model: the learner may run a card as often as they like, and the agent hears of it only when they hand it in.',
+        parameters: [{ name: 'callId', description: 'the code card.' }, { name: 'code', description: 'the code as the learner wrote it.' }, { name: 'signal', description: 'request cancellation.' }],
+        returns: 'what the run printed, how it ended, and how long it took.',
+      },
+      {
+        signature: '@Remote async submitCode(callId: CardId, signal: AbortSignal): Promise<LearningCardAnswer>',
+        description: 'Hand the code the learner wrote on a code card, with what its last run printed, to the agent as the learner\'s own turn. The code is the code of that run, so the agent judges what ran.',
+        parameters: [{ name: 'callId', description: 'the code card.' }, { name: 'signal', description: 'request cancellation.' }],
+        returns: 'the answer as it is kept; the agent judges it.',
+      },
+      {
         signature: '@Remote cardAnswers(sessionId: SessionId): LearningCardAnswer[]',
         description: 'The answers a conversation\'s cards have taken, so a page opened again shows them as answered.',
         parameters: [{ name: 'sessionId', description: 'the conversation.' }],
@@ -7638,6 +7650,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CliRunOptions {\n    readonly awaitsUser?: boolean;\n    readonly onLine?: (stream: \'stdout\' | \'stderr\', line: string) => void;\n}',
   },
   {
+    name: 'CodeLanguage',
+    declaration: 'export type CodeLanguage = \'python\' | \'javascript\' | \'bash\';',
+  },
+  {
     name: 'CollectedOutput',
     declaration: 'export interface CollectedOutput {\n    text: string;\n    truncated: boolean;\n    spillPath?: string;\n}',
   },
@@ -9467,15 +9483,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LearningCard',
-    declaration: 'export interface LearningCard {\n    readonly kind: LearningCardKind;\n    readonly title: string;\n    readonly body: string;\n    readonly question: string;\n    readonly options: readonly LearningCardOption[];\n    readonly accepted: readonly string[];\n    readonly explanation: string;\n    readonly chips: readonly string[];\n}',
+    declaration: 'export interface LearningCard {\n    readonly kind: LearningCardKind;\n    readonly title: string;\n    readonly body: string;\n    readonly question: string;\n    readonly options: readonly LearningCardOption[];\n    readonly accepted: readonly string[];\n    readonly explanation: string;\n    readonly chips: readonly string[];\n    readonly language: CodeLanguage;\n    readonly starter: string;\n}',
   },
   {
     name: 'LearningCardAnswer',
-    declaration: 'export interface LearningCardAnswer {\n    readonly callId: CardId;\n    readonly answer: string;\n    readonly correct: boolean | null;\n}',
+    declaration: 'export interface LearningCardAnswer {\n    readonly callId: CardId;\n    readonly answer: string;\n    readonly correct: boolean | null;\n    readonly run?: LearningCodeRun | undefined;\n}',
   },
   {
     name: 'LearningCardKind',
-    declaration: 'export type LearningCardKind = \'explain\' | \'choice\' | \'fill\' | \'replies\';',
+    declaration: 'export type LearningCardKind = \'explain\' | \'choice\' | \'fill\' | \'replies\' | \'code\';',
   },
   {
     name: 'LearningCardOption',
@@ -9484,6 +9500,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LearningChangedFrame',
     declaration: 'export interface LearningChangedFrame {\n    type: \'changed\';\n    state: LearningSnapshot;\n}',
+  },
+  {
+    name: 'LearningCodeRun',
+    declaration: 'export interface LearningCodeRun {\n    readonly language: CodeLanguage;\n    readonly code: string;\n    readonly exitCode: number | null;\n    readonly timedOut: boolean;\n    readonly stdout: string;\n    readonly stderr: string;\n    readonly durationMs: number;\n}',
   },
   {
     name: 'LearningCompletion',

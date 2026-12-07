@@ -2,21 +2,24 @@ import { statSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { LEARNING_SCHEMA_VERSION, openLearningDatabase } from '../src/schema.ts'
+import { LEARNING_MIGRATIONS, LEARNING_SCHEMA_VERSION, openLearningDatabase } from '../src/schema.ts'
 import { LearningStore } from '../src/store.ts'
 import type { LearningStore as Store } from '../src/store.ts'
 import type {
   ActionId,
   BranchId,
+  CardId,
   EvidenceId,
   GapFlagId,
   GoalId,
   KnowledgeId,
   LearningAction,
   LearningBranch,
+  LearningCodeRun,
   LearningGoal,
   LearningKnowledgeItem,
 } from '../src/types.ts'
@@ -93,6 +96,60 @@ describe('opening the database', () => {
     db.exec(`PRAGMA user_version = ${LEARNING_SCHEMA_VERSION + 1}`)
     db.close()
     await expect(openLearningDatabase(path)).rejects.toMatchObject({ code: 'LEARNING_SCHEMA_VERSION' })
+  })
+
+  it('brings a database written before code cards to the current version, keeping every card', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nstep-learning-'))
+    roots.push(root)
+    const path = join(root, 'learning.sqlite')
+    // The database as the previous build left it: every migration but the last, stamped with that version.
+    const old = new DatabaseSync(path)
+    LEARNING_MIGRATIONS.slice(0, -1).forEach((sql) => { old.exec(sql) })
+    old.exec('PRAGMA user_version = 2')
+    // The card belongs to a conversation, as every stored card does.
+    new LearningStore(old).insertLearningSession({
+      id: 'ls-1', goalId: null, actionId: null, dshSessionId: SessionId('session-1'), mode: 'onboarding',
+      status: 'closed', summary: '', startedAt: '2026-12-07T09:00:00.000Z', endedAt: '2026-12-07T11:00:00.000Z',
+    })
+    old.prepare(
+      'INSERT INTO learning_cards (id, action_id, session_id, dsh_session_id, preset, kind, card_json, answer, correct, answered_at, created_at) '
+      + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      'call-1', null, 'ls-1', 'session-1', 'nstep-learn', 'choice',
+      JSON.stringify({
+        kind: 'choice', title: '', body: '', question: '熊猫主食是什么？', options: [{ text: '竹子', correct: true }, { text: '肉', correct: false }],
+        accepted: [], explanation: '', chips: [],
+      }),
+      '竹子', 1, '2026-12-07T10:00:00.000Z', '2026-12-07T10:00:00.000Z',
+    )
+    old.close()
+    const db = await openLearningDatabase(path)
+    const store = new LearningStore(db)
+    stores.push(store)
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: LEARNING_SCHEMA_VERSION })
+    // The answer is where it was; the card gains the fields a card has since code cards.
+    expect(store.card(brandString<CardId>('call-1'))).toMatchObject({
+      answer: '竹子', correct: true, run: null, card: { kind: 'choice', language: 'python', starter: '' },
+    })
+    expect(store.answeredCards(SessionId('session-1'))).toMatchObject([{ callId: 'call-1', answer: '竹子', correct: true }])
+    // A code card fits the table now.
+    store.insertCard({
+      callId: brandString<CardId>('call-2'), actionId: null, sessionId: 'ls-1', dshSessionId: SessionId('session-1'), preset: 'nstep-learn',
+      card: {
+        kind: 'code', title: '', body: '打印 hello', question: '', options: [], accepted: [], explanation: '', chips: [],
+        language: 'python', starter: '',
+      },
+      createdAt: '2026-12-07T10:01:00.000Z',
+    })
+    const run: LearningCodeRun = {
+      language: 'python', code: 'print("hello")', exitCode: 0, timedOut: false, stdout: 'hello\n', stderr: '', durationMs: 120,
+    }
+    store.storeCardAnswer(brandString<CardId>('call-2'), run.code, null, '2026-12-07T10:02:00.000Z', run)
+    // What a page opened again reads: the code, and the run that went with it.
+    expect(store.answeredCards(SessionId('session-1'))).toMatchObject([
+      { callId: 'call-1', answer: '竹子', correct: true },
+      { callId: 'call-2', answer: 'print("hello")', correct: null, run: { exitCode: 0, stdout: 'hello\n' } },
+    ])
   })
 })
 

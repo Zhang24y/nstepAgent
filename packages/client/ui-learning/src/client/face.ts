@@ -83,6 +83,10 @@ export function cardFace(model: LearningModel, sessionId: SessionId): CardFace {
     see: (seq, shown) => { board.see(seq, shown) },
     reply: (callId, text) => { void model.replyCard(sessionId, callId, text) },
     answer: (callId, text) => { void model.answerCard(sessionId, callId, text) },
+    keep: (callId, code) => { board.keep(callId, code) },
+    written: callId => board.draft(callId),
+    run: (callId, code) => { void model.runCardCode(sessionId, callId, code) },
+    handIn: (callId) => { void model.handInCode(sessionId, callId) },
   }
 }
 

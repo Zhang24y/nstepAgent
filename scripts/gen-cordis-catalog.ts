@@ -1213,6 +1213,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   GoalProposalSubmission: 'packages/learning/learning/README.md',
   LearningCard: 'packages/learning/learning/README.md',
   LearningCardAnswer: 'packages/learning/learning/README.md',
+  LearningCodeRun: 'packages/learning/learning/README.md',
   LearningExport: 'packages/learning/learning/README.md',
   LearningFrame: 'packages/learning/learning/README.md',
   LearningModelChoice: 'packages/learning/learning/README.md',

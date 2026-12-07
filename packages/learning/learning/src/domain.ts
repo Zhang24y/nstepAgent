@@ -15,6 +15,7 @@ import type {
   LearningDecisionStatus,
   LearningCard,
   LearningCardKind,
+  LearningCodeRun,
   LearningEvidence,
   LearningGoal,
   LearningKnowledgeItem,
@@ -25,7 +26,7 @@ import type {
 } from './types.ts'
 import {
   CARD_ANSWER_CHARS, CARD_BODY_CHARS, CARD_CHIP_CHARS, CARD_EXPLANATION_CHARS, CARD_OPTION_CHARS, CARD_QUESTION_CHARS,
-  CARD_TITLE_CHARS, MAX_BRANCH_DEPTH, MAX_CARD_CHIPS, MAX_CARD_OPTIONS,
+  CARD_STARTER_CHARS, CARD_TITLE_CHARS, MAX_BRANCH_DEPTH, MAX_CARD_CHIPS, MAX_CARD_OPTIONS,
 } from './constants.ts'
 
 /**
@@ -335,6 +336,28 @@ const CARD_RULES: Record<LearningCardKind, (card: LearningCard) => string[]> = {
     ...(nonBlank(card.title) || nonBlank(card.body) ? [] : ['replies needs a title or a body: what the learner is answering']),
     ...(card.chips.length > 0 ? [] : ['replies needs at least one chip']),
   ],
+  // The task stands in the title or in the body; the code the learner starts from is theirs to leave out.
+  code: card => [
+    ...(nonBlank(card.title) || nonBlank(card.body) ? [] : ['code needs a title or a body: what the learner writes']),
+    ...(card.starter.length <= CARD_STARTER_CHARS ? [] : [`starter is longer than ${CARD_STARTER_CHARS} characters`]),
+  ],
+}
+
+/**
+ * The learner's turn that carries what they wrote on a code card, and what its run printed, to the agent.
+ * @param run - the run the learner handed in.
+ * @returns the text the agent reads as the learner's own message.
+ */
+export function codeRunTurn(run: LearningCodeRun): string {
+  const outcome = run.timedOut
+    ? '运行超时，被终止了。'
+    : run.exitCode === null ? '代码没能运行。' : `退出码 ${run.exitCode}，用时 ${(run.durationMs / 1000).toFixed(1)} 秒。`
+  return [
+    '我在卡片里写了代码，运行结果如下。',
+    '', `\`\`\`${run.language}`, run.code, '\`\`\`', '', outcome, '',
+    '标准输出：', '\`\`\`', run.stdout === '' ? '（没有输出）' : run.stdout, '\`\`\`',
+    ...(run.stderr === '' ? [] : ['', '标准错误：', '\`\`\`', run.stderr, '\`\`\`']),
+  ].join('\n')
 }
 
 /**

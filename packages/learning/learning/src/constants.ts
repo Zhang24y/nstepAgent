@@ -34,6 +34,10 @@ export const MAX_CARD_CHIPS = 6
  * of it; the cap leaves room for the longer replies models write, which a card shows on two lines.
  */
 export const CARD_CHIP_CHARS = 40
+/** Length cap of the code a code card opens with. */
+export const CARD_STARTER_CHARS = 2000
+/** Length cap of the code the learner runs on a card. */
+export const CARD_CODE_CHARS = 4000
 /** Length cap of one accepted answer of a fill card, and of the learner's answer to a card. */
 export const CARD_ANSWER_CHARS = 500
 

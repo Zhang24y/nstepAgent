@@ -8,7 +8,7 @@ import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/cl
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, sessionSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
 import type { PreparingToolCall, StartedToolCall, ToolResultNode } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { CardId, LearningCard, LearningCardAnswer } from '@deepseek-ai/dsh-learning/types'
+import type { CardId, LearningCard, LearningCardAnswer, LearningCodeRun } from '@deepseek-ai/dsh-learning/types'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { act, cleanup, fireEvent, within } from '@testing-library/react'
 import type { RenderResult } from '@testing-library/react'
@@ -18,7 +18,7 @@ import { cardFace } from '../src/client/face.ts'
 import { LearningCardView } from '../src/client/LearningCard.tsx'
 import { en } from '../src/client/locales.ts'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { CHOICE, DIALOGUE, TIME, bench, ok, refused, settle, settled, show, t } from './bench.client.ts'
+import { CHOICE, CODE, DIALOGUE, PRINT, RUN, TIME, bench, ok, refused, settle, settled, show, t } from './bench.client.ts'
 import type { Bench } from './bench.client.ts'
 
 afterEach(cleanup)
@@ -30,13 +30,20 @@ const CALL = 'call-1'
 /** An explanation, with the replies a learner may send. */
 const EXPLAIN: LearningCard = {
   kind: 'explain', title: '变量', body: '名字里的**值**可以变。', question: '', options: [], accepted: [], explanation: '', chips: ['继续', '没听懂'],
+  language: 'python', starter: '',
 }
 
 /** The question the goal dialogue asks, with replies and nothing to read. */
-const REPLIES: LearningCard = { kind: 'replies', title: '你现在的基础是什么？', body: '', question: '', options: [], accepted: [], explanation: '', chips: ['没学过'] }
+const REPLIES: LearningCard = {
+  kind: 'replies', title: '你现在的基础是什么？', body: '', question: '', options: [], accepted: [], explanation: '', chips: ['没学过'],
+  language: 'python', starter: '',
+}
 
 /** A question the learner answers in their own words. */
-const FILL: LearningCard = { kind: 'fill', title: '', body: '', question: '用一句话说说变量是什么。', options: [], accepted: [], explanation: '', chips: [] }
+const FILL: LearningCard = {
+  kind: 'fill', title: '', body: '', question: '用一句话说说变量是什么。', options: [], accepted: [], explanation: '', chips: [],
+  language: 'python', starter: '',
+}
 
 /** A choice of three, so that one option is neither the one picked nor the right one. */
 const PICK: LearningCard = {
@@ -89,7 +96,7 @@ function shown(b: Bench, block: Block, running = false): Shown {
   const view = show(LearningCardView, {
     callId: block.callId, toolName: 'show_card', ...stageOf(block), sessionId: SESSION,
     useSession: bindSnapshotSelector(session), useCards: bindSnapshotSelector(board),
-    see: face.see, reply: face.reply, answer: face.answer, t,
+    see: face.see, reply: face.reply, answer: face.answer, keep: face.keep, written: face.written, run: face.run, handIn: face.handIn, t,
   })
   return { view, container: view.container, session, board }
 }
@@ -99,6 +106,30 @@ function option(card: Shown, text: string): HTMLButtonElement {
   const button = within(card.container).queryByRole('button', { name: text })
   if (button === null || !(button instanceof HTMLButtonElement)) throw new Error(`no option "${text}"`)
   return button
+}
+
+/** The editor of a code card. */
+function editorOf(card: Shown): HTMLTextAreaElement {
+  const editor = within(card.container).getByRole('textbox', { name: en['card.code'] })
+  if (!(editor instanceof HTMLTextAreaElement)) throw new Error('no code editor')
+  return editor
+}
+
+/** A control of a code card, by its copy: Run, or Hand in to the agent. */
+function control(card: Shown, key: 'card.run' | 'card.handIn'): HTMLButtonElement {
+  const button = within(card.container).getByRole('button', { name: en[key] })
+  if (!(button instanceof HTMLButtonElement)) throw new Error(`no ${key} control`)
+  return button
+}
+
+/** What a code card says of its run or of its hand-in; empty when it says nothing. */
+function statusOf(card: Shown): string {
+  return card.container.querySelector('[role="status"]')?.textContent ?? ''
+}
+
+/** What a code card shows of what its run printed. */
+function printedOf(card: Shown): string | null {
+  return card.container.querySelector('[role="region"]')?.textContent ?? null
 }
 
 /** The copy of a key with its parameter filled in. */
@@ -116,11 +147,16 @@ describe('reading a card', () => {
       kind: 'explain', title: 3, options: ['竹子', { text: '肉' }, { text: '鱼', correct: 'yes' }], accepted: [1, '熊猫'], chips: [null, '继续'],
     }))).toEqual({
       kind: 'explain', title: '', body: '', question: '', options: [{ text: '肉', correct: false }, { text: '鱼', correct: false }],
-      accepted: ['熊猫'], explanation: '', chips: ['继续'],
+      accepted: ['熊猫'], explanation: '', chips: ['继续'], language: 'python', starter: '',
     })
     // A list that is no list reads as empty.
     expect(cardFrom(JSON.stringify({ kind: 'fill', options: 5, accepted: {}, chips: '继续' })))
-      .toEqual({ kind: 'fill', title: '', body: '', question: '', options: [], accepted: [], explanation: '', chips: [] })
+      .toEqual({ kind: 'fill', title: '', body: '', question: '', options: [], accepted: [], explanation: '', chips: [], language: 'python', starter: '' })
+    // A code card runs python unless the model named a language it can run; its starter is read as it was sent.
+    expect(cardFrom(JSON.stringify({ kind: 'code', body: '打印 hello', starter: 'print(1)', language: 'javascript' })))
+      .toMatchObject({ kind: 'code', language: 'javascript', starter: 'print(1)' })
+    expect(cardFrom(JSON.stringify({ kind: 'code', body: '打印 hello', language: 'go' }))).toMatchObject({ kind: 'code', language: 'python' })
+    expect(cardFrom('{"kind":"code","body":"打印 hello"}')).toMatchObject({ kind: 'code', language: 'python', starter: '' })
   })
 })
 
@@ -132,7 +168,9 @@ describe('the cards of a conversation', () => {
     const stored = vi.fn(async () => [KEPT])
     const board = new CardBoard(stored)
     const empty = board.getSnapshot()
-    expect(empty).toEqual({ latest: 0, shown: 0, answers: new Map(), sent: new Map(), busy: new Set(), failed: new Set() })
+    expect(empty).toEqual({
+      latest: 0, shown: 0, answers: new Map(), sent: new Map(), runs: new Map(), busy: new Set(), running: new Set(), failed: new Set(),
+    })
     board.see(20, false)
     const refusedOnly = board.getSnapshot()
     board.see(20, false)
@@ -162,6 +200,34 @@ describe('the cards of a conversation', () => {
     await settle()
     expect(stored).toHaveBeenCalledOnce()
     expect(board.getSnapshot().answers.get('call-1')).toEqual(KEPT)
+  })
+
+  it('keep what the learner wrote on a code card off the view, and what its runs printed on it', () => {
+    const board = new CardBoard(async () => [])
+    const before = board.getSnapshot()
+    board.keep('call-1', 'print(1)')
+    expect(board.draft('call-1')).toBe('print(1)')
+    expect(board.draft('call-2')).toBeUndefined()
+    // A keystroke changes nothing on screen: the view is the same object.
+    expect(board.getSnapshot()).toBe(before)
+    board.startRun('call-1')
+    expect(board.getSnapshot()).toMatchObject({ busy: new Set(['call-1']), running: new Set(['call-1']) })
+    board.endRun('call-1', RUN)
+    expect(board.getSnapshot()).toMatchObject({ busy: new Set(), running: new Set(), runs: new Map([['call-1', RUN]]) })
+    // A run that did not go through prints nothing new, and the card says so.
+    board.startRun('call-1')
+    board.endRun('call-1', null)
+    expect(board.getSnapshot()).toMatchObject({ running: new Set(), failed: new Set(['call-1']), runs: new Map([['call-1', RUN]]) })
+  })
+
+  it('run a code card through the backend, and hand its code in', async () => {
+    const b = bench()
+    await b.model.runCardCode(SESSION, CALL, PRINT)
+    expect(b.learning.runCode).toHaveBeenCalledExactlyOnceWith(CALL, PRINT)
+    expect(b.model.cards(SESSION).getSnapshot().runs.get(CALL)).toMatchObject({ code: PRINT, stdout: 'hello\n' })
+    await b.model.handInCode(SESSION, CALL)
+    expect(b.learning.submitCode).toHaveBeenCalledExactlyOnceWith(CALL)
+    expect(b.model.cards(SESSION).getSnapshot().answers.get(CALL)).toMatchObject({ callId: CALL, answer: PRINT, correct: null })
   })
 
   it('show the answer given on the page over the one the backend kept, when it arrives first', async () => {
@@ -215,6 +281,161 @@ describe('the cards of a conversation', () => {
     error.mockRestore()
     expect(b.model.cards(SESSION).getSnapshot().failed.has(CALL)).toBe(true)
     expect(elsewhere.getSnapshot().answers.size).toBe(0)
+  })
+})
+
+describe('a code card', () => {
+  it('opens with the code the card starts with, and keeps what the learner wrote when it leaves the screen and comes back', () => {
+    const b = bench()
+    const first = shown(b, settled(CALL, CODE))
+    expect(within(first.container).getByText(CODE.title)).toBeTruthy()
+    expect(within(first.container).getByText(CODE.body)).toBeTruthy()
+    expect(editorOf(first).value).toBe(PRINT)
+    fireEvent.change(editorOf(first), { target: { value: 'print("hi")' } })
+    expect(editorOf(first).value).toBe('print("hi")')
+    cleanup()
+    // The code is the conversation's, not the card's: a card that leaves the screen and comes back shows it again.
+    const again = shown(b, settled(CALL, CODE))
+    expect(editorOf(again).value).toBe('print("hi")')
+    // A card that starts blank names the place the code goes.
+    const blank = shown(b, settled('call-blank', { ...CODE, starter: '' }))
+    expect(editorOf(blank).value).toBe('')
+    expect(editorOf(blank).placeholder).toBe(en['card.codePlaceholder'])
+  })
+
+  it('runs the code on the spot, shows what it printed, and hands it in only once it ran', async () => {
+    const b = bench()
+    let finishRun: (answer: ReturnType<typeof ok<LearningCodeRun>>) => void = () => {}
+    b.learning.runCode.mockImplementationOnce(() => new Promise((resolve) => { finishRun = resolve }))
+    const card = shown(b, settled(CALL, CODE))
+    // Nothing ran yet: there is nothing for the agent to judge.
+    expect(control(card, 'card.handIn').disabled).toBe(true)
+    expect(printedOf(card)).toBeNull()
+    fireEvent.click(control(card, 'card.run'))
+    expect(b.learning.runCode).toHaveBeenCalledExactlyOnceWith(CALL, PRINT)
+    // While the code runs, the card says so and takes no second run.
+    expect(statusOf(card)).toBe(en['card.running'])
+    expect(control(card, 'card.run').disabled).toBe(true)
+    await act(async () => { finishRun(ok(RUN)) })
+    expect(printedOf(card)).toBe(`${en['card.output']}hello\n`)
+    expect(statusOf(card)).toBe(en['card.runDone'].replace('{seconds}', '0.1'))
+    expect(control(card, 'card.handIn').disabled).toBe(false)
+    // Code changed since the last run is not what the agent would judge.
+    fireEvent.change(editorOf(card), { target: { value: 'print("bye")' } })
+    expect(control(card, 'card.handIn').disabled).toBe(true)
+    fireEvent.click(control(card, 'card.run'))
+    await settle()
+    let finishHandIn: (answer: ReturnType<typeof ok<LearningCardAnswer>>) => void = () => {}
+    b.learning.submitCode.mockImplementationOnce(() => new Promise((resolve) => { finishHandIn = resolve }))
+    fireEvent.click(control(card, 'card.handIn'))
+    expect(b.learning.submitCode).toHaveBeenCalledExactlyOnceWith(CALL)
+    expect(statusOf(card)).toBe(en['card.handingIn'])
+    expect(control(card, 'card.run').disabled).toBe(true)
+    await act(async () => { finishHandIn(ok({ callId: brandString<CardId>(CALL), answer: 'print("bye")', correct: null })) })
+    // Handed in: the card is closed, shows the code as handed in, and says so.
+    expect(editorOf(card).value).toBe('print("bye")')
+    expect(editorOf(card).readOnly).toBe(true)
+    expect(control(card, 'card.run').disabled).toBe(true)
+    expect(control(card, 'card.handIn').disabled).toBe(true)
+    expect(statusOf(card)).toBe(en['card.handedIn'])
+    expect(card.container.querySelector('[data-nstep-card="code"]')?.hasAttribute('data-open')).toBe(false)
+  })
+
+  it('says how a run ended, and what it wrote to standard error', async () => {
+    const b = bench()
+    const card = shown(b, settled(CALL, CODE))
+    const again = async (run: LearningCodeRun): Promise<void> => {
+      b.learning.runCode.mockImplementationOnce(async () => ok(run))
+      fireEvent.click(control(card, 'card.run'))
+      await settle()
+    }
+    await again({ ...RUN, exitCode: 1, stdout: '', stderr: 'boom' })
+    expect(statusOf(card)).toBe(en['card.runFailed'].replace('{code}', '1'))
+    expect(printedOf(card)).toBe(`${en['card.errors']}boom`)
+    await again({ ...RUN, exitCode: 0, stdout: 'both\n', stderr: 'and this' })
+    expect(printedOf(card)).toBe(`${en['card.output']}both\n${en['card.errors']}and this`)
+    await again({ ...RUN, exitCode: null, timedOut: true, stdout: '', stderr: '' })
+    expect(statusOf(card)).toBe(en['card.runTimedOut'])
+    expect(printedOf(card)).toBe(`${en['card.output']}${en['card.noOutput']}`)
+    await again({ ...RUN, exitCode: null, timedOut: false, stdout: '', stderr: '' })
+    expect(statusOf(card)).toBe(en['card.runCouldNot'])
+  })
+
+  it('says when a run or a hand-in did not go through, and lets the learner try again', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const b = bench()
+    const card = shown(b, settled(CALL, CODE))
+    b.learning.runCode.mockResolvedValueOnce(refused('learning/bad-code', 'not code'))
+    fireEvent.click(control(card, 'card.run'))
+    await settle()
+    b.learning.runCode.mockRejectedValueOnce(new Error('offline'))
+    fireEvent.click(control(card, 'card.run'))
+    await settle()
+    // A run that went through leaves a hand-in to refuse.
+    fireEvent.click(control(card, 'card.run'))
+    await settle()
+    b.learning.submitCode.mockResolvedValueOnce(refused('learning/no-run', 'run it first'))
+    fireEvent.click(control(card, 'card.handIn'))
+    await settle()
+    b.learning.submitCode.mockRejectedValueOnce(new Error('offline'))
+    fireEvent.click(control(card, 'card.handIn'))
+    await settle()
+    expect(error).toHaveBeenCalledTimes(4)
+    error.mockRestore()
+    expect(card.container.querySelector('[role="alert"]')?.textContent).toBe(en['card.failed'])
+    expect(statusOf(card)).toBe(en['card.runDone'].replace('{seconds}', '0.1'))
+  })
+
+  it('indents with Tab, and leaves the editor with Escape or Shift+Tab', () => {
+    const b = bench()
+    const card = shown(b, settled(CALL, CODE))
+    const editor = editorOf(card)
+    editor.focus()
+    editor.setSelectionRange(6, 6)
+    fireEvent.keyDown(editor, { key: 'Tab' })
+    expect(editor.value).toBe('print(    "hello")')
+    expect([editor.selectionStart, editor.selectionEnd]).toEqual([10, 10])
+    // A selected stretch gives way to the indentation.
+    editor.setSelectionRange(0, 6)
+    fireEvent.keyDown(editor, { key: 'Tab' })
+    expect(editor.value).toBe('        "hello")')
+    // Shift+Tab is left to the browser, as in any field: the field keeps its text.
+    const before = editor.value
+    fireEvent.keyDown(editor, { key: 'Tab', shiftKey: true })
+    expect(editor.value).toBe(before)
+    fireEvent.keyDown(editor, { key: 'Escape' })
+    expect(document.activeElement).not.toBe(editor)
+    // A card a newer card passed is read-only: Tab indents nothing there.
+    shown(b, settled('call-later', CODE, { seq: 41 }))
+    expect(editor.readOnly).toBe(true)
+    fireEvent.keyDown(editor, { key: 'Tab' })
+    expect(editor.value).toBe(before)
+  })
+
+  it('lets the learner keep writing and running while the agent answers, but hands nothing in until it is idle', async () => {
+    const b = bench()
+    const card = shown(b, settled(CALL, CODE), true)
+    expect(editorOf(card).readOnly).toBe(false)
+    fireEvent.click(control(card, 'card.run'))
+    await settle()
+    expect(printedOf(card)).toBe(`${en['card.output']}hello\n`)
+    expect(control(card, 'card.handIn').disabled).toBe(true)
+  })
+
+  it('shows a code card as it was handed in when the conversation is opened again', async () => {
+    const b = bench()
+    const kept: LearningCardAnswer = { callId: brandString<CardId>(CALL), answer: PRINT, correct: null, run: RUN }
+    b.learning.cardAnswers.mockResolvedValue(ok([kept, { callId: brandString<CardId>('call-old'), answer: 'print(1)', correct: null }]))
+    const card = shown(b, settled(CALL, CODE))
+    const old = shown(b, settled('call-old', CODE))
+    await settle()
+    expect(editorOf(card).value).toBe(PRINT)
+    expect(editorOf(card).readOnly).toBe(true)
+    expect(statusOf(card)).toBe(en['card.handedIn'])
+    expect(printedOf(card)).toBe(`${en['card.output']}hello\n`)
+    // A hand-in from before runs were kept with them shows the code, and nothing printed.
+    expect(editorOf(old).value).toBe('print(1)')
+    expect(printedOf(old)).toBeNull()
   })
 })
 

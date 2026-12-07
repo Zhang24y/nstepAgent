@@ -7,11 +7,12 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { describe, expect, it } from 'vitest'
 import {
-  CARD_ANSWER_CHARS, CARD_BODY_CHARS, CARD_CHIP_CHARS, CARD_EXPLANATION_CHARS, CARD_OPTION_CHARS, CARD_QUESTION_CHARS, CARD_TITLE_CHARS,
+  CARD_ANSWER_CHARS, CARD_BODY_CHARS, CARD_CHIP_CHARS, CARD_CODE_CHARS, CARD_EXPLANATION_CHARS, CARD_OPTION_CHARS, CARD_QUESTION_CHARS,
+  CARD_STARTER_CHARS, CARD_TITLE_CHARS,
 } from '../src/constants.ts'
-import { cardViolations, choiceVerdict, fillVerdict, normalizeCardAnswer } from '../src/domain.ts'
+import { cardViolations, choiceVerdict, codeRunTurn, fillVerdict, normalizeCardAnswer } from '../src/domain.ts'
 import { parseShowCard } from '../src/tool-schemas.ts'
-import type { CardId, LearningCard } from '../src/types.ts'
+import type { CardId, LearningCard, LearningCodeRun } from '../src/types.ts'
 import { callsTool, learnerSays, rawRecords, says, startLearning } from './harness.ts'
 import type { Harness } from './harness.ts'
 import { acrossRestart, decideRequests, requestsOf, signal, toFirstStep } from './scenarios.ts'
@@ -28,7 +29,13 @@ const REPLIES = { kind: 'replies', title: '你现在的基础是什么？', chip
 /** The choice question as it is stored. */
 const PARSED: LearningCard = {
   kind: 'choice', title: '小测', body: '', question: '熊猫主食是什么？', options: [{ text: '竹子', correct: true }, { text: '肉', correct: false }],
-  accepted: [], explanation: '熊猫几乎只吃竹子。', chips: ['继续'],
+  accepted: [], explanation: '熊猫几乎只吃竹子。', chips: ['继续'], language: 'python', starter: '',
+}
+
+/** A code card: a task to write code for, with the code it opens with. */
+const CODE: LearningCard = {
+  kind: 'code', title: '打印 hello', body: '写一行代码，打印出 hello。', question: '', options: [], accepted: [], explanation: '', chips: [],
+  language: 'python', starter: '',
 }
 
 /** The error a tool reports to the model for arguments it cannot accept. */
@@ -98,13 +105,16 @@ describe('card rules', () => {
   it('read the arguments of a card, leaving out what the model did not send', () => {
     expect(parseShowCard({ kind: 'explain', title: '  变量  ', body: ' 名字里的值可以变。 ' })).toEqual({
       kind: 'explain', title: '变量', body: '名字里的值可以变。', question: '', options: [], accepted: [], explanation: '', chips: [],
+      language: 'python', starter: '',
     })
     expect(parseShowCard(CHOICE)).toEqual(PARSED)
     expect(parseShowCard({ ...CHOICE, accepted: [' 熊猫 ', 'panda'], chips: [' 继续 '] })).toMatchObject({ accepted: ['熊猫', 'panda'], chips: ['继续'] })
   })
 
   it('name a field the model got wrong, so it can correct the card in one retry', () => {
-    expect(() => { parseShowCard({ ...CHOICE, kind: 'quiz' }) }).toThrow(refused(['kind must be one of explain, choice, fill, replies']))
+    expect(() => { parseShowCard({ ...CHOICE, kind: 'quiz' }) }).toThrow(refused(['kind must be one of explain, choice, fill, replies, code']))
+    expect(() => { parseShowCard({ ...CODE, language: 'go' }) }).toThrow(refused(['language must be one of python, javascript, bash']))
+    expect(() => { parseShowCard({ ...CODE, starter: 3 }) }).toThrow(refused(['starter must be a string']))
     expect(() => { parseShowCard({ ...CHOICE, title: 3 }) }).toThrow(refused(['title must be a string']))
     expect(() => { parseShowCard({ ...CHOICE, options: '竹子' }) }).toThrow(refused(['options must be an array of objects']))
     expect(() => { parseShowCard({ ...CHOICE, options: [{ text: '竹子' }] }) }).toThrow(refused(['options[0].correct must be a boolean']))
@@ -163,6 +173,17 @@ describe('card rules', () => {
     expect(violationsOf({ chips: ['好', '好'] })).toEqual(['chips must not repeat a reply'])
   })
 
+  it('take for a code card a task in its title or in its body, and starter code within a length', () => {
+    const bare = { kind: 'code', title: '', question: '', options: [], accepted: [], explanation: '', chips: [] } satisfies Partial<LearningCard>
+    expect(violationsOf({ ...bare, body: '写一行代码，打印出 hello。' })).toEqual([])
+    expect(violationsOf({ ...bare, title: ' ', body: '' })).toEqual(['code needs a title or a body: what the learner writes'])
+    expect(violationsOf({ ...bare, title: '打印 hello', starter: '长'.repeat(CARD_STARTER_CHARS + 1) }))
+      .toEqual([`starter is longer than ${CARD_STARTER_CHARS} characters`])
+    // A language left out, or sent as null, is python; one named is kept.
+    expect(parseShowCard({ kind: 'code', body: '打印 hello', language: null })).toMatchObject({ kind: 'code', language: 'python', starter: '' })
+    expect(parseShowCard({ kind: 'code', body: '打印 hello', language: 'javascript' }).language).toBe('javascript')
+  })
+
   it('compare answers without case, extra spaces, or ending punctuation', () => {
     expect(normalizeCardAnswer('  Panda   Bear。 ')).toBe('panda bear')
     const fill: LearningCard = { ...PARSED, kind: 'fill', options: [], accepted: ['熊猫', 'panda'] }
@@ -171,6 +192,21 @@ describe('card rules', () => {
     expect(fillVerdict(fill, '竹子')).toBe(false)
     // A card that lists no answer leaves the judging to the agent.
     expect(fillVerdict({ ...fill, accepted: [] }, '竹子')).toBeNull()
+  })
+
+  it('carry a run to the agent as the learner wrote it: how it ended, and what it printed', () => {
+    const run: LearningCodeRun = { language: 'python', code: 'print(1)', exitCode: 0, timedOut: false, stdout: '1\n', stderr: '', durationMs: 1234 }
+    const said = codeRunTurn(run)
+    expect(said).toContain('```python\nprint(1)\n```')
+    expect(said).toContain('退出码 0，用时 1.2 秒。')
+    expect(said).toContain('标准输出：\n```\n1\n\n```')
+    // Nothing went to standard error: that stream is left out.
+    expect(said).not.toContain('标准错误')
+    expect(codeRunTurn({ ...run, stdout: '', stderr: 'boom' })).toContain('标准错误：\n```\nboom\n```')
+    // A run that printed nothing says so; one that was stopped, or could not start, says that in place of a status.
+    expect(codeRunTurn({ ...run, stdout: '', stderr: '' })).toContain('标准输出：\n```\n（没有输出）\n```')
+    expect(codeRunTurn({ ...run, exitCode: null, timedOut: true })).toContain('运行超时，被终止了。')
+    expect(codeRunTurn({ ...run, exitCode: null })).toContain('代码没能运行。')
   })
 
   it('judge a choice by the option the learner picked', () => {
@@ -308,6 +344,87 @@ describe('cards in a conversation', () => {
       expect(await storedCards(h)).toEqual([])
       expect(h.service.cardAnswers(session)).toEqual([])
       await expect(h.service.answerCard(card, '竹子', signal())).rejects.toMatchObject({ code: 'learning/no-card' })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('run the code the learner writes on a code card, and tell the tutor only when they hand it in', async () => {
+    const h = await startLearning()
+    try {
+      const session = (await toFirstStep(h)).sessionId
+      if (session === null) throw new Error('the step has no conversation')
+      const card = await showsCard(h, session, CODE)
+      const heard = requestsOf(h, session).length
+      // A run reaches no model: the learner may run as often as they like, and each run says how it ended.
+      const hello = await h.service.runCode(card, 'print("hello")', signal())
+      expect(hello).toMatchObject({ language: 'python', code: 'print("hello")', exitCode: 0, timedOut: false, stdout: 'hello\n', stderr: '' })
+      const failing = 'import sys\nsys.stderr.write("boom")\nsys.exit(3)'
+      const failed = await h.service.runCode(card, failing, signal())
+      expect(failed).toMatchObject({ code: failing, exitCode: 3, timedOut: false, stdout: '', stderr: 'boom' })
+      expect(requestsOf(h, session)).toHaveLength(heard)
+      // Handing in: the last code and what its run printed reach the tutor as the learner's turn, and stay with the card.
+      const handed = await h.service.submitCode(card, signal())
+      await h.idle()
+      expect(handed).toMatchObject({ callId: card, answer: failing, correct: null, run: { code: failing, exitCode: 3 } })
+      const said = lastUserText(h, session)
+      expect(said).toContain('sys.exit(3)')
+      expect(said).toContain('boom')
+      expect(said).toContain('退出码 3')
+      expect(h.service.cardAnswers(session)).toMatchObject([{ callId: card, answer: failing, correct: null, run: { exitCode: 3, stderr: 'boom' } }])
+      // Handed in once, the card is closed: it takes no more runs, and a repeated hand-in is the first one again.
+      await expect(h.service.runCode(card, 'print("again")', signal())).rejects.toMatchObject({ code: 'learning/no-card' })
+      expect(await h.service.submitCode(card, signal())).toEqual(handed)
+      // A hand-in kept without its run, as a damaged row may be, still answers as the code that was handed in.
+      const db = await rawRecords(h)
+      db.prepare('UPDATE learning_cards SET run = NULL WHERE id = ?').run(card)
+      db.close()
+      expect(await h.service.submitCode(card, signal())).toEqual({ callId: card, answer: failing, correct: null })
+      expect(requestsOf(h, session)).toHaveLength(heard + 1)
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('stop a run at the time limit, and say so', async () => {
+    const h = await startLearning({ config: { codeTimeoutSeconds: 1 } })
+    try {
+      const session = (await toFirstStep(h)).sessionId
+      if (session === null) throw new Error('the step has no conversation')
+      const card = await showsCard(h, session, CODE)
+      const run = await h.service.runCode(card, 'import time\ntime.sleep(6)', signal())
+      expect(run).toMatchObject({ exitCode: null, timedOut: true, stdout: '', stderr: '' })
+      expect(run.durationMs).toBeGreaterThanOrEqual(900)
+      expect(run.durationMs).toBeLessThan(5000)
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('refuse code that is not the card\'s to run, and a hand-in of code that never ran', async () => {
+    const h = await startLearning()
+    try {
+      const session = (await toFirstStep(h)).sessionId
+      if (session === null) throw new Error('the step has no conversation')
+      const card = await showsCard(h, session, CODE)
+      const other = await showsCard(h, session, CHOICE)
+      for (const code of ['   ', 'x'.repeat(CARD_CODE_CHARS + 1)]) {
+        await expect(h.service.runCode(card, code, signal())).rejects.toMatchObject({ code: 'learning/bad-code' })
+      }
+      // A question card is no code card: it neither runs nor hands in code.
+      await expect(h.service.runCode(other, 'print(1)', signal())).rejects.toMatchObject({ code: 'learning/no-card' })
+      await expect(h.service.submitCode(other, signal())).rejects.toMatchObject({ code: 'learning/no-card' })
+      // No card of that id takes code.
+      const nobody = brandString<CardId>('call-nobody')
+      await expect(h.service.runCode(nobody, 'print(1)', signal())).rejects.toMatchObject({ code: 'learning/no-card' })
+      await expect(h.service.submitCode(nobody, signal())).rejects.toMatchObject({ code: 'learning/no-card' })
+      // Nothing of this card ran in this server's life.
+      await expect(h.service.submitCode(card, signal())).rejects.toMatchObject({ code: 'learning/no-run' })
+      const cancelled = new AbortController()
+      cancelled.abort()
+      await expect(h.service.runCode(card, 'print(1)', cancelled.signal)).rejects.toMatchObject({ name: 'AbortError' })
+      await expect(h.service.submitCode(card, cancelled.signal)).rejects.toMatchObject({ name: 'AbortError' })
+      expect(h.service.cardAnswers(session)).toEqual([])
     } finally {
       await h.close()
     }

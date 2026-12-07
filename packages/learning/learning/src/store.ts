@@ -22,6 +22,7 @@ import type {
   LearningCard,
   LearningCardAnswer,
   LearningCardRecord,
+  LearningCodeRun,
   LearningEvidence,
   LearningExport,
   LearningGapFlag,
@@ -244,6 +245,17 @@ function gapFlagOf(row: Row): LearningGapFlag {
   }
 }
 
+/**
+ * Read a stored card. A card stored before code cards existed carries neither a language nor starter code.
+ * @param row - the card's row.
+ * @returns the card with every field set.
+ */
+function storedCard(row: Row): LearningCard {
+  const card = parseJson(text(row, 'card_json'), 'card_json') as Omit<LearningCard, 'language' | 'starter'>
+    & Partial<Pick<LearningCard, 'language' | 'starter'>>
+  return { ...card, language: card.language ?? 'python', starter: card.starter ?? '' }
+}
+
 function cardOf(row: Row): LearningCardRecord {
   const verdict = optionalInteger(row, 'correct')
   return {
@@ -252,10 +264,11 @@ function cardOf(row: Row): LearningCardRecord {
     sessionId: text(row, 'session_id'),
     dshSessionId: SessionId(text(row, 'dsh_session_id')),
     preset: text(row, 'preset'),
-    card: parseJson(text(row, 'card_json'), 'card_json') as LearningCard,
+    card: storedCard(row),
     answer: optionalText(row, 'answer'),
     correct: verdict === null ? null : verdict === 1,
     answeredAt: optionalText(row, 'answered_at'),
+    run: optionalText(row, 'run') === null ? null : parseJson(text(row, 'run'), 'run') as LearningCodeRun,
     createdAt: text(row, 'created_at'),
   }
 }
@@ -804,13 +817,13 @@ export class LearningStore {
    * Store a card one of the agent's turns showed. It takes no answer until the learner gives one.
    * @param card - the card to insert
    */
-  insertCard(card: Omit<LearningCardRecord, 'answer' | 'correct' | 'answeredAt'>): void {
+  insertCard(card: Omit<LearningCardRecord, 'answer' | 'correct' | 'answeredAt' | 'run'>): void {
     this.db.prepare(
-      'INSERT INTO learning_cards (id, action_id, session_id, dsh_session_id, preset, kind, card_json, answer, correct, answered_at, created_at) '
-      + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO learning_cards (id, action_id, session_id, dsh_session_id, preset, kind, card_json, answer, correct, answered_at, run, created_at) '
+      + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ).run(
       card.callId, card.actionId, card.sessionId, card.dshSessionId, card.preset, card.card.kind, JSON.stringify(card.card),
-      null, null, null, card.createdAt,
+      null, null, null, null, card.createdAt,
     )
   }
 
@@ -830,10 +843,13 @@ export class LearningStore {
    * @param answer - the answer as the agent reads it
    * @param correct - whether it was right; null when the agent judges it
    * @param answeredAt - the time of the answer, in ISO form
+   * @param run - the run that went with code the learner handed in; null for every other answer
    */
-  storeCardAnswer(id: CardId, answer: string, correct: boolean | null, answeredAt: string): void {
-    this.db.prepare('UPDATE learning_cards SET answer = ?, correct = ?, answered_at = ? WHERE id = ?')
-      .run(answer, correct === null ? null : Number(correct), answeredAt, id)
+  storeCardAnswer(
+    id: CardId, answer: string, correct: boolean | null, answeredAt: string, run: LearningCodeRun | null = null,
+  ): void {
+    this.db.prepare('UPDATE learning_cards SET answer = ?, correct = ?, answered_at = ?, run = ? WHERE id = ?')
+      .run(answer, correct === null ? null : Number(correct), answeredAt, run === null ? null : JSON.stringify(run), id)
   }
 
   /**
@@ -842,10 +858,14 @@ export class LearningStore {
    * @returns every answered card of that conversation.
    */
   answeredCards(sessionId: SessionId): LearningCardAnswer[] {
-    return all(this.db, 'SELECT id, answer, correct FROM learning_cards WHERE dsh_session_id = ? AND answer IS NOT NULL ORDER BY rowid', sessionId)
+    return all(this.db, 'SELECT id, answer, correct, run FROM learning_cards WHERE dsh_session_id = ? AND answer IS NOT NULL ORDER BY rowid', sessionId)
       .map((row) => {
         const verdict = optionalInteger(row, 'correct')
-        return { callId: brandString<CardId>(text(row, 'id')), answer: text(row, 'answer'), correct: verdict === null ? null : verdict === 1 }
+        const run = optionalText(row, 'run')
+        return {
+          callId: brandString<CardId>(text(row, 'id')), answer: text(row, 'answer'), correct: verdict === null ? null : verdict === 1,
+          ...(run === null ? {} : { run: parseJson(run, 'run') as LearningCodeRun }),
+        }
       })
   }
 

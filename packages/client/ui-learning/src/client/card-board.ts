@@ -1,11 +1,11 @@
 /**
- * The cards of one learning conversation: which card on screen takes input, the answers its question
- * cards took, and the replies its cards sent. React-free; the card view reaches a board through the
- * selector hook the renderer binds to it.
+ * The cards of one conversation: which card on screen takes input, the answers its question cards
+ * took, the replies its cards sent, and what its code cards ran. React-free; the card view reaches a
+ * board through the selector hook the renderer binds to it.
  */
 import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { LearningCard, LearningCardAnswer } from '@deepseek-ai/dsh-learning/types'
+import type { LearningCard, LearningCardAnswer, LearningCodeRun } from '@deepseek-ai/dsh-learning/types'
 
 /** What the cards of one conversation show at once. A new object is published only when something in it changed. */
 export interface CardBoardView {
@@ -17,8 +17,12 @@ export interface CardBoardView {
   readonly answers: ReadonlyMap<string, LearningCardAnswer>
   /** What each card's replies sent, by card. */
   readonly sent: ReadonlyMap<string, string>
+  /** What the last run of each code card produced, by card. */
+  readonly runs: ReadonlyMap<string, LearningCodeRun>
   /** The cards whose request is on its way. */
   readonly busy: ReadonlySet<string>
+  /** The code cards whose code is running. */
+  readonly running: ReadonlySet<string>
   /** The cards whose last request did not go through. */
   readonly failed: ReadonlySet<string>
 }
@@ -53,9 +57,34 @@ export interface CardFace {
    * @param text - the option the learner picked, or what they wrote.
    */
   answer: (callId: string, text: string) => void
+  /**
+   * Keep what the learner wrote on a code card, so that the card shows it again when it comes back on screen.
+   * @param callId - the card.
+   * @param code - the code as the learner wrote it.
+   */
+  keep: (callId: string, code: string) => void
+  /**
+   * What the learner last wrote on a code card, from before the card left the screen.
+   * @param callId - the card.
+   * @returns the code; undefined when the learner wrote nothing on that card yet.
+   */
+  written: (callId: string) => string | undefined
+  /**
+   * Run what the learner wrote on a code card.
+   * @param callId - the card.
+   * @param code - the code as the learner wrote it.
+   */
+  run: (callId: string, code: string) => void
+  /**
+   * Hand a code card's code and its last run to the agent.
+   * @param callId - the card.
+   */
+  handIn: (callId: string) => void
 }
 
-const NOTHING: CardBoardView = { latest: 0, shown: 0, answers: new Map(), sent: new Map(), busy: new Set(), failed: new Set() }
+const NOTHING: CardBoardView = {
+  latest: 0, shown: 0, answers: new Map(), sent: new Map(), runs: new Map(), busy: new Set(), running: new Set(), failed: new Set(),
+}
 
 /**
  * The cards of one conversation. The learning model owns one board per conversation.
@@ -63,6 +92,8 @@ const NOTHING: CardBoardView = { latest: 0, shown: 0, answers: new Map(), sent: 
 export class CardBoard implements HostObservable<CardBoardView> {
   private view = NOTHING
   private readonly listeners = new Set<() => void>()
+  /** What the learner wrote on each code card. It is kept off the view: a keystroke re-renders no other card. */
+  private readonly drafts = new Map<string, string>()
 
   /**
    * @param stored - the answers the backend keeps for the conversation; read once, when the board opens.
@@ -122,6 +153,50 @@ export class CardBoard implements HostObservable<CardBoardView> {
   }
 
   /**
+   * Keep what the learner wrote on a code card.
+   * @param callId - the card.
+   * @param code - the code as the learner wrote it.
+   */
+  keep(callId: string, code: string): void {
+    this.drafts.set(callId, code)
+  }
+
+  /**
+   * What the learner last wrote on a code card.
+   * @param callId - the card.
+   * @returns the code; undefined when the learner wrote nothing on that card yet.
+   */
+  draft(callId: string): string | undefined {
+    return this.drafts.get(callId)
+  }
+
+  /**
+   * The learner set a code card's code running.
+   * @param callId - the card.
+   */
+  startRun(callId: string): void {
+    this.publish({
+      busy: added(this.view.busy, callId), running: added(this.view.running, callId), failed: without(this.view.failed, callId),
+    })
+  }
+
+  /**
+   * A code card's run ended.
+   * @param callId - the card.
+   * @param run - what the run printed; null when the request did not go through, which the card then says.
+   */
+  endRun(callId: string, run: LearningCodeRun | null): void {
+    const runs = new Map(this.view.runs)
+    if (run !== null) runs.set(callId, run)
+    this.publish({
+      runs,
+      busy: without(this.view.busy, callId),
+      running: without(this.view.running, callId),
+      failed: run === null ? new Set([...this.view.failed, callId]) : this.view.failed,
+    })
+  }
+
+  /**
    * A card's request did not go through; the card takes input again.
    * @param callId - the card.
    */
@@ -156,7 +231,14 @@ function without<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
   return next
 }
 
-const KINDS: readonly string[] = ['explain', 'choice', 'fill', 'replies']
+function added<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
+  const next = new Set(set)
+  next.add(value)
+  return next
+}
+
+const KINDS: readonly string[] = ['explain', 'choice', 'fill', 'replies', 'code']
+const LANGUAGES: readonly string[] = ['python', 'javascript', 'bash']
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -174,6 +256,7 @@ function listOf(value: unknown): unknown[] {
  * Read the card of one Tool call from the arguments the model sent.
  * @param argsRaw - the call's arguments as JSON text.
  * @returns the card, or null when the text is not a card: truncated while streaming, or not what the tool takes.
+ * A code card runs python unless the model named a language the card can run.
  */
 export function cardFrom(argsRaw: string | undefined): LearningCard | null {
   if (argsRaw === undefined) return null
@@ -196,5 +279,9 @@ export function cardFrom(argsRaw: string | undefined): LearningCard | null {
     accepted: listOf(parsed.accepted).filter((item: unknown): item is string => typeof item === 'string'),
     explanation: textOf(parsed.explanation),
     chips: listOf(parsed.chips).filter((item: unknown): item is string => typeof item === 'string'),
+    language: typeof parsed.language === 'string' && LANGUAGES.includes(parsed.language)
+      ? parsed.language as LearningCard['language']
+      : 'python',
+    starter: textOf(parsed.starter),
   }
 }
