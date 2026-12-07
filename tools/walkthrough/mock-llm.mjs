@@ -1,6 +1,8 @@
 // Scripted local model for the nstepAgent walkthrough: an OpenAI-compatible chat-completions
 // endpoint that answers by what the conversation asks for, so the learning product can be walked
-// through end to end without a provider key. Not part of the product.
+// through end to end without a provider key. Like the product's prompts ask a model to, the goal
+// dialogue asks with a card of replies, and the tutoring ends each of its turns with a card: an
+// explanation to read, or a question the learner answers on the page. Not part of the product.
 //
 //   node mock-llm.mjs [port]        # default 8055; serves POST /v1/chat/completions
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -24,6 +26,56 @@ function callsMade(messages) {
   }
   return names
 }
+
+// ── the cards the tutoring shows ──────────────────────────────────────────────
+// Every explanation comes with replies to click; every question has its right answer first.
+
+/** The first point of a step, as an explanation. */
+const INTRO = {
+  kind: 'explain', title: '一个助手的三步循环',
+  body: '想象一个懂你习惯的助手。它每一轮只做三件事：\n\n- **感知**：先看到发生了什么，比如你上午一直在写文档。\n- **记忆**：把这件事记下来，和你过去几周的做法放在一起看。\n- **行动**：据此替你做一件小事，比如把下午的会议提醒提前十分钟。\n\n三步转一圈，助手就多懂你一点。',
+  chips: ['继续', '给个例子', '来一道练习'],
+}
+
+/** The same point through one example. */
+const EXAMPLE = {
+  kind: 'explain', title: '一个例子',
+  body: '你每天上午十点都会回邮件。助手**感知**到你打开了邮箱，**记忆**里记着你连续三周都这样，于是**行动**上是把当天的邮件先按联系人分好组。',
+  chips: ['继续', '来一道练习'],
+}
+
+/** What a wrong answer gets: the point said another way, and the way back to the question. */
+const AGAIN = {
+  kind: 'explain', title: '换个说法',
+  body: '这样想：**感知**是「我看到了」，**记忆**是「我想起来了」，**行动**是「我来做」。\n\n题目里助手只是「看到你在写文档」，还没有翻过去的记录，也没有动手。',
+  chips: ['再试一次'],
+}
+
+/** The second point: the loop in the learner's own work. */
+const SECOND = {
+  kind: 'explain', title: '第二个要点：放到你自己的工作里',
+  body: '挑一件你每周都要做的事，试着指出它的三步。比如「让助手看我每天的日程，记下我开会最多的时段，周五提醒我留出安静时间」。',
+  chips: ['继续', '来一道练习'],
+}
+
+/** One question per success standard, in order. */
+const QUESTIONS = [
+  {
+    question: '助手看到你上午在写文档，于是把下午的会议提醒提前了。它「看到你在写文档」属于哪一步？',
+    options: ['感知', '记忆', '行动'], explanation: '「看到发生了什么」就是感知。',
+  },
+  {
+    question: '下面哪一个更像你工作里可以用上这个循环的例子？',
+    options: ['让助手看我每天的日程，记下我开会最多的时段，周五提醒我留出安静时间', '让助手每天早上给我读一遍新闻', '让助手把我的桌面壁纸换成蓝色'],
+    explanation: '三步都在：看日程是感知，记下时段是记忆，周五提醒是行动。',
+  },
+]
+
+/** A choice card for one question; its first option is the right one. */
+const choiceFor = (question) => ({
+  kind: 'choice', title: '练一练', question: question.question, explanation: question.explanation,
+  options: question.options.map((text, index) => ({ text, correct: index === 0 })), chips: ['没听懂，再讲一遍'],
+})
 
 const GOAL_PROPOSAL = {
   kind: 'create',
@@ -119,6 +171,7 @@ function respond(body) {
   const userMessages = messages.filter(message => message.role === 'user' && !textOf(message).startsWith('<system-reminder>'))
   const lastUser = textOf(userMessages.at(-1) ?? {})
   const everything = messages.map(textOf).join('\n')
+  const lastTool = messages.findLast(message => message.role === 'assistant' && message.tool_calls?.length)?.tool_calls?.[0]?.function?.name
 
   // The private next-step decision.
   if (tools.has('submit_next_step')) {
@@ -132,10 +185,12 @@ function respond(body) {
     return { tool: { name: 'submit_next_step', arguments: { ...rest, ...(nextAction === null ? {} : { nextAction }), ...(branchProposal === null ? {} : { branchProposal }) } } }
   }
 
-  // The goal dialogue: one question, then the proposal.
+  // The goal dialogue: one question as a card of replies, then the proposal.
   if (tools.has('submit_goal_proposal')) {
     if (made.includes('submit_goal_proposal')) return { text: '我把对这个目标的理解整理在右边了，请确认；哪里不对就告诉我。' }
-    if (userMessages.length < 2) return { text: '好，这个目标很有意思。先问一个事：你现在写代码的基础大概什么样？平时主要用什么语言？' }
+    if (userMessages.length < 2) {
+      return { tool: { name: 'show_card', arguments: { kind: 'replies', title: '好，这个目标很有意思。你现在写代码的基础大概什么样？', chips: ['刚入门', '会一点 Python', '写过不少脚本'] } } }
+    }
     return { tool: { name: 'submit_goal_proposal', arguments: everything.includes('修订目标') ? GOAL_REVISION : GOAL_PROPOSAL } }
   }
 
@@ -143,7 +198,12 @@ function respond(body) {
   if (tools.has('submit_verification') && everything.includes('【验证】')) {
     if (made.includes('submit_verification')) return { text: '验证通过，这一步完成了。下一步会在今天页等你。' }
     const pending = [...everything.slice(everything.indexOf('【验证】')).matchAll(/第 (\d+) 条：([^\n]*)/g)].map(match => ({ index: Number(match[1]), criterion: match[2] }))
-    if (lastUser === '我想把这一步标记为完成。') return { text: `好，先验证一下。不看资料，用自己的话说说：${pending.map(item => item.criterion).join('；')}？` }
+    // The question comes as a card the learner fills in; the answer reaches the next request as their own turn.
+    const instructed = messages.findIndex(message => textOf(message).includes('【验证】'))
+    const asked = messages.slice(instructed + 1).some(message => message.tool_calls?.some(call => call.function?.name === 'show_card'))
+    if (!asked) {
+      return { tool: { name: 'show_card', arguments: { kind: 'fill', question: `先验证一下。不看资料，用自己的话说说：${pending.map(item => item.criterion).join('；')}？` } } }
+    }
     return {
       tool: {
         name: 'submit_verification',
@@ -161,24 +221,36 @@ function respond(body) {
     return { tool: { name: 'propose_goal_change', arguments: { title: '训练一个能理解我个人工作习惯的 AI 助手（先做桌面版）', description: '先只处理桌面上的工作记录。', reason: '用户觉得范围太大', reuseAnalysis: '已经学过的 Agent 循环照样用得上' } } }
   }
   if (tools.has('record_evidence') && !tools.has('submit_verification')) {
-    const evidence = made.filter(name => name === 'record_evidence').length
     // The standards are numbered in the tutoring prompt; the practice steps carry one, the others two.
     const standards = everything.split('完成标准：')[1]?.split('相关知识点的掌握情况：')[0] ?? ''
     let criteriaCount = Math.max(1, (standards.match(/^\d+\. /gm) ?? []).length)
     // A practice step leaves its second standard uncovered, so completing it goes through a verification.
     if (everything.includes('（练一练，')) criteriaCount = 1
-    if (evidence < criteriaCount && (lastUser === '开始这一步。' || lastUser === '继续这一步。' || messages.at(-1)?.role === 'tool' || lastUser.includes('我的理解是'))) {
-      return {
-        tool: {
-          name: 'record_evidence',
-          arguments: { concept: 'Agent 基本循环', evidenceType: 'recall', content: `用户复述（第 ${evidence + 1} 条）：${lastUser.slice(0, 120) || '（模拟作答）'}`, outcome: 'pass', criteria: [evidence] },
-        },
-      }
+    const evidence = made.filter(name => name === 'record_evidence').length
+    const round = Math.min(evidence, QUESTIONS.length - 1)
+    const question = QUESTIONS[round]
+    const card = (arguments_) => ({ tool: { name: 'show_card', arguments: arguments_ } })
+    // The verification settled while the question's answer was being judged: the step is over.
+    if (lastTool === 'submit_verification') return card({ kind: 'explain', title: '验证通过', body: '验证通过，这一步完成了。下一步会在今天页等你。' })
+    // The answer the learner just gave was recorded: the tutoring goes on to its next point.
+    if (messages.at(-1)?.role === 'tool' && lastTool === 'record_evidence') {
+      if (evidence < criteriaCount) return card(SECOND)
+      // Once every standard has evidence, say so; later turns end on the same card.
+      return card({ kind: 'explain', title: '这一步的标准都有证据了', body: `很好，${criteriaCount === 1 ? '这条' : '两条'}完成标准都有你的原话作证据了。想收尾的话，点右边的「完成这一步」。`, chips: ['好的'] })
     }
-    // Once every standard has evidence, say so once; later turns are ordinary tutoring.
-    if (evidence >= criteriaCount && !everything.includes('想收尾的话')) {
-      return { text: `很好，${criteriaCount === 1 ? '这条' : '两条'}完成标准都有你的原话作证据了。想收尾的话，点右边的「完成这一步」。` }
+    // A right answer is evidence; a wrong one gets the point said another way.
+    if (lastUser === question.options[0]) {
+      return { tool: { name: 'record_evidence', arguments: { concept: 'Agent 基本循环', evidenceType: 'recall', content: `用户答对（第 ${round + 1} 条）：${lastUser}`, outcome: 'pass', criteria: [round] } } }
     }
+    if (question.options.slice(1).includes(lastUser)) return card(AGAIN)
+    if (made.includes('show_card')) {
+      if (lastUser === '给个例子' && !everything.includes('你每天上午十点都会回邮件')) return card(EXAMPLE)
+      if (['继续', '来一道练习', '再试一次', '没听懂，再讲一遍'].includes(lastUser)) return card(choiceFor(question))
+      // A step whose standards were all evidenced ends on the card that says so.
+      if (evidence >= criteriaCount) return card({ kind: 'explain', title: '这一步的标准都有证据了', body: `很好，${criteriaCount === 1 ? '这条' : '两条'}完成标准都有你的原话作证据了。想收尾的话，点右边的「完成这一步」。`, chips: ['好的'] })
+      return card({ kind: 'explain', title: '先接着这一步', body: '这一步还在进行。点下面的按钮告诉我你想怎么继续，或者直接说你卡在哪里。', chips: ['继续', '来一道练习'] })
+    }
+    return card(INTRO)
   }
   return { text: '好。我们接着来：先说说，你对这一步里最没把握的地方是哪里？' }
 }

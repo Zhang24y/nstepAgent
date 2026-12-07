@@ -2,10 +2,12 @@
 //   node nstep-real.mjs <outDir>
 // Run "nstep-up.sh --real" first (it costs a few model calls). The test types a goal on the Today page,
 // answers the goal dialogue until the understanding is proposed, confirms it, opens the first step, and
-// sends one learner message. What the model asks varies between runs, so the prepared answers are sent
-// in turn and the test fails if the dialogue wants more than it has. The page URL (with its access
-// token) is read from the server's log and never printed. Screenshots go to <outDir>; the last line is
-// SMOKE_OK or SMOKE_FAILED.
+// works the cards the agent shows: a reply clicked, a choice picked, a fill written, and, the first time a
+// card asks the learner to paste code or its output, a small script pasted into the conversation. What the model
+// asks varies between runs, so the prepared answers are sent in turn and the test fails if the dialogue
+// wants more than it has. A card the model did not end its turn with is reported, not failed: that is
+// for the prompt to settle. The page URL (with its access token) is read from the server's log and never
+// printed. Screenshots go to <outDir>; the last line is SMOKE_OK or SMOKE_FAILED.
 import { mkdirSync } from 'node:fs'
 import { launch, pageUrl, REAL_HOME } from './lib.mjs'
 
@@ -26,6 +28,14 @@ const answers = [
 ]
 
 /** How long one model turn may take before the test gives up. */
+/** Sent once, when the agent asks the learner for code: the page has no code cell, so code goes in as text. */
+const CODE = ['我没有真实的文件，先用练习文件。我写了这样几行，帮我运行看看：',
+  'from pathlib import Path',
+  "files = sorted(Path('.').rglob('*.xlsx'))",
+  'print(len(files))',
+  'for f in files:',
+  '    print(f.name)'].join('\n')
+
 const TURN_TIMEOUT = 300_000
 /** A step that takes at least this long is reported apart from the verdict: the route behind the model was slow. */
 const SLOW_AFTER = 60_000
@@ -48,7 +58,8 @@ const stopButton = () => page.getByRole('button', { name: '停止生成', exact:
 const send = async (text) => {
   const input = page.locator('[data-composer-input]').first()
   await input.click()
-  await page.keyboard.type(text)
+  // `fill` keeps the line breaks of pasted code; typing them would send each line as its own message.
+  await input.fill(text)
   await page.keyboard.press('Enter')
 }
 /** Wait until the model has answered: the Stop control appears while it runs and is gone when it is done. */
@@ -58,6 +69,15 @@ const answered = async (timeout) => {
   await page.waitForTimeout(1200)
 }
 const lastAssistant = async () => squeeze(await page.locator('[data-slot="main"]').innerText(), 260)
+/** The newest card of the conversation that takes input now; none counts as an empty locator. */
+const openCard = () => page.locator('[data-nstep-card][data-open]').last()
+/** The verdict the page gave the newest answered card. */
+const verdict = () => page.locator('[data-nstep-card] [data-correct]').last()
+/** What the newest card shows: its kind and its text. */
+const cardSeen = async () => {
+  const card = page.locator('[data-nstep-card]').last()
+  return `card ${await card.getAttribute('data-nstep-card')}: ${squeeze(await card.innerText(), 220)}`
+}
 const results = []
 const step = async (name, run) => {
   const started = Date.now()
@@ -94,6 +114,21 @@ if (go) {
   })
 }
 if (go) {
+  go = await step('goal dialogue: a question comes as a card, and one click on it answers', async () => {
+    if (await openCard().count() === 0) {
+      console.log(`${stamp()} NOTE no card to answer with: the model asked in plain text`)
+      return
+    }
+    console.log(`${stamp()} ${await cardSeen()}`)
+    const reply = openCard().getByRole('group').getByRole('button').first()
+    if (await reply.count() === 0) throw new Error('the card of the goal dialogue offers no reply to click')
+    await reply.click()
+    await answered(TURN_TIMEOUT)
+    console.log(`${stamp()} tutor: ${await lastAssistant()}`)
+    await shot('real-11b-goal-replied')
+  })
+}
+if (go) {
   go = await step('goal dialogue: answers settle the goal understanding', async () => {
     for (const answer of answers) {
       if (await column().getByRole('button', { name: '对，开始学' }).count()) break
@@ -124,15 +159,47 @@ if (go) {
     await answered(TURN_TIMEOUT)
     console.log(`${stamp()} tutor: ${await lastAssistant()}`)
     await shot('real-14-tutoring')
+    if (await page.locator('[data-nstep-card]').count() === 0) console.log(`${stamp()} NOTE the turn ended without a card`)
+    else console.log(`${stamp()} ${await cardSeen()}`)
   })
 }
 if (go) {
-  go = await step('a learner turn is answered', async () => {
-    await send('我先说说我的理解：自动化脚本就是把重复的手工操作写成程序，让电脑替我做；数据先记下来，再按天汇总。')
-    await answered(TURN_TIMEOUT)
-    console.log(`${stamp()} tutor: ${await lastAssistant()}`)
+  // The script is pasted at most once, the first time the agent asks for code.
+  let pasted = false
+  go = await step('the learner works the cards: a reply, a choice, a fill, a pasted script', async () => {
+    for (let turn = 0; turn < 5; turn += 1) {
+      if (await openCard().count() === 0) {
+        // No card to work: the learner says what they understood, as they would without a card.
+        await send('我先说说我的理解：自动化脚本就是把重复的手工操作写成程序，让电脑替我做；数据先记下来，再按天汇总。')
+      } else if (await openCard().getAttribute('data-nstep-card') === 'choice') {
+        await openCard().getByRole('button').first().click()
+        await verdict().waitFor({ timeout: 20000 })
+        console.log(`${stamp()} answered; the page judged it ${await verdict().getAttribute('data-correct')}`)
+      } else if (await openCard().getAttribute('data-nstep-card') === 'fill') {
+        await openCard().getByRole('textbox').fill('把重复的手工操作写成程序，让电脑替我做。')
+        await openCard().getByRole('button', { name: '提交', exact: true }).click()
+      } else if (!pasted && /贴(给|过来|到|在|上来|进|入)/.test(await openCard().innerText())
+        && /代码|脚本|输出/.test(await openCard().innerText())) {
+        pasted = true
+        console.log(`${stamp()} pasting a small script`)
+        await send(CODE)
+      } else {
+        // The replies of an explanation or a question sit in their own group; a code block has a Copy button too.
+        const reply = openCard().getByRole('group').getByRole('button').first()
+        if (await reply.count() === 0) {
+          console.log(`${stamp()} NOTE the card offers no reply to click`)
+          await send('我先说说我的理解：自动化脚本就是把重复的手工操作写成程序，让电脑替我做。')
+        } else {
+          console.log(`${stamp()} clicking: ${squeeze(await reply.innerText(), 40)}`)
+          await reply.click()
+        }
+      }
+      await answered(TURN_TIMEOUT)
+      console.log(`${stamp()} tutor: ${await lastAssistant()}`)
+      if (await page.locator('[data-nstep-card]').count() > 0) console.log(`${stamp()} ${await cardSeen()}`)
+      await shot(`real-15-turn-${turn}`)
+    }
     console.log(`${stamp()} column: ${squeeze(await column().innerText(), 300)}`)
-    await shot('real-15-answered')
   })
 }
 

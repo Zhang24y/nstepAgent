@@ -38,6 +38,28 @@ const send = async (text) => {
 }
 const settle = (ms = 900) => page.waitForTimeout(ms)
 const column = () => page.locator('[data-learning-column]').first()
+/** The one card of the conversation that takes input right now. */
+const openCard = () => page.locator('[data-nstep-card][data-open]').first()
+/** Wait until a card of the conversation took the learner's answer, and was judged as given. */
+const judged = (correct) => page.locator(`[data-nstep-card] [data-correct="${correct}"]`).last().waitFor({ timeout: 45000 })
+/**
+ * Work through the cards of a tutoring conversation the way the scripted model lays them out: read, ask
+ * for the exercise, pick the right option, until every standard of the step has evidence.
+ */
+const learnThrough = async () => {
+  for (let round = 0; round < 16; round += 1) {
+    if (await page.getByText('想收尾的话').count()) return
+    if (await openCard().count() === 0) {
+      await settle(500)
+      continue
+    }
+    // The scripted model's questions keep the right answer first.
+    if (await openCard().getAttribute('data-nstep-card') === 'choice') await openCard().getByRole('button').first().click()
+    else await openCard().getByRole('button', { name: '继续', exact: true }).first().click()
+    await settle(900)
+  }
+  throw new Error('the tutoring cards never reached the end of the step')
+}
 
 await page.goto(url, { waitUntil: 'load' })
 await page.waitForSelector('[data-slot]', { timeout: 30000 }).catch(() => {})
@@ -52,12 +74,13 @@ const steps = [
   ['goal dialogue opens in place', async () => {
     await page.locator('[data-learning-today] textarea').fill('我想训练一个能够理解我个人工作习惯的 AI 助手，每周能投入五个小时。')
     await click('开始聊')
-    await see('先问一个事')
+    await see('你现在写代码的基础大概什么样')
     await settle(1200)
     await shot('11-goal-dialogue')
   }],
-  ['goal proposal waits in the status column', async () => {
-    await send('我会一点 Python，没做过 AI 应用。')
+  ['a reply on the goal dialogue card goes on to a proposal that waits in the status column', async () => {
+    // The card's replies are buttons: one click is one turn of the learner's own.
+    await openCard().getByRole('button', { name: '会一点 Python', exact: true }).click()
     await see('这是它对你目标的理解')
     await settle(800)
     await shot('12-goal-proposal')
@@ -68,8 +91,36 @@ const steps = [
     await settle(700)
     await shot('13-first-step')
   }],
-  ['starting the step opens its conversation with evidence marked', async () => {
+  ['starting the step opens its conversation on a card', async () => {
     await click('开始')
+    await see('一个助手的三步循环')
+    await settle(800)
+    await shot('14a-explain-card')
+    // A reply on the card is sent as the learner's own message; the next turn ends on a question.
+    await openCard().getByRole('button', { name: '来一道练习', exact: true }).click()
+    await see('它「看到你在写文档」属于哪一步')
+    await settle(800)
+    await shot('14b-choice-card')
+  }],
+  ['a wrong option is judged on the page at once', async () => {
+    await openCard().getByRole('button', { name: '行动', exact: true }).click()
+    await judged('false')
+    // The tutor then comes back with the point said another way.
+    await see('换个说法')
+    await settle(600)
+    await shot('14c-answered-wrong')
+  }],
+  ['a right option is recorded as evidence, and the step goes on to its next point', async () => {
+    await openCard().getByRole('button', { name: '再试一次', exact: true }).click()
+    await see('它「看到你在写文档」属于哪一步')
+    await openCard().getByRole('button', { name: '感知', exact: true }).click()
+    await judged('true')
+    await see('第二个要点')
+    await settle(600)
+    await shot('14d-answered-right')
+    await openCard().getByRole('button', { name: '继续', exact: true }).click()
+    await see('下面哪一个更像你工作里可以用上这个循环的例子')
+    await openCard().getByRole('button').first().click()
     await see('两条完成标准都有你的原话作证据了')
     await settle(800)
     await shot('14-teaching')
@@ -100,14 +151,19 @@ const steps = [
   }],
   ['completing with a criterion uncovered starts a verification', async () => {
     await click('开始')
-    await see('想收尾的话')
+    await learnThrough()
     await column().getByRole('button', { name: '完成这一步' }).click()
     await see('先验证一下')
     await settle(800)
     await shot('17-verifying')
   }],
-  ['answering the verification completes the step', async () => {
-    await send('脚本能记录，也能按天汇总。')
+  ['answering the verification on its card completes the step', async () => {
+    await openCard().getByRole('textbox').fill('脚本能记录，也能按天汇总。')
+    await openCard().getByRole('button', { name: '提交', exact: true }).click()
+    // The card has no answer of its own to compare with, so it says the agent will judge it.
+    await see('由智能体判断')
+    await settle(700)
+    await shot('18a-fill-answered')
     await see('下一步已经定好')
     await settle(700)
     await shot('18-verified')
@@ -144,7 +200,7 @@ const steps = [
     await page.locator('nav').getByRole('button', { name: '今天' }).click()
     await see('换一步：速览')
     await click('开始')
-    await see('想收尾的话')
+    await learnThrough()
     await send('我对循环我不懂。')
     await see('发现一个前置缺口')
     await settle(600)
@@ -184,6 +240,7 @@ const steps = [
     await see('换一步：速览')
     await click('开始')
     await page.waitForSelector('[data-composer-input]', { timeout: 30000 })
+    // The conversation picks up where it stood: on the card that ended it.
     await see('想收尾的话')
     await settle(900)
     await shot('26b-resumed')
