@@ -63,7 +63,10 @@ describe('opening the database', () => {
       const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
       expect(user_version).toBe(LEARNING_SCHEMA_VERSION)
       const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map(row => row.name)
-      expect(tables).toEqual(['actions', 'branches', 'gap_flags', 'goal_events', 'goals', 'knowledge_items', 'learning_evidence', 'learning_sessions', 'user_profile'])
+      expect(tables).toEqual([
+        'actions', 'branches', 'gap_flags', 'goal_events', 'goals', 'knowledge_items', 'learning_cards', 'learning_evidence', 'learning_sessions',
+        'user_profile',
+      ])
     } finally {
       db.close()
     }

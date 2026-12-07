@@ -3,47 +3,18 @@
  * that never ran, a conversation that continues from its transcript, knowledge left unassessed, and
  * a conversation much longer than the decision needs to read.
  */
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
 import { describe, expect, it } from 'vitest'
-import type { Harness, HarnessOptions, Reply } from './harness.ts'
+import type { Reply } from './harness.ts'
 import { MODEL, PROVIDER, callsTool, learnerSays, rawRecords, says, startLearning, wire } from './harness.ts'
 import {
-  confirmGoal, decideRequests, finishStep, openBranch, proposeGoal, requestsOf, settleDecision, signal, step, toFirstStep, tutorCalls,
+  acrossRestart, confirmGoal, decideRequests, finishStep, openBranch, proposeGoal, requestsOf, settleDecision, signal, step, toFirstStep,
+  tutorCalls,
 } from './scenarios.ts'
 
 /** The decision's answer, queued before the second run mounts, for the decision its recovery asks for. */
 const DECIDE: Reply[] = [() => callsTool('submit_next_step', wire(step('practice', '练一道题')))]
-
-/**
- * Run the service on one directory, stop it, and run it again on the same directory.
- * @param before - what the first run does.
- * @param after - what the second run does; it must not close the harness.
- * @param options - what the second run mounts with.
- */
-type Phase = (h: Harness) => Promise<void>
-async function acrossRestart(before: Phase, after: Phase, options: HarnessOptions = {}): Promise<void> {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-learning-restart-'))
-  try {
-    const first = await startLearning({ root })
-    try {
-      await before(first)
-    } finally {
-      await first.close(true)
-    }
-    const second = await startLearning({ ...options, root })
-    try {
-      await after(second)
-    } finally {
-      await second.close()
-    }
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
-}
 
 describe('across a restart', () => {
   it('returns a step that was being verified to tutoring', async () => {

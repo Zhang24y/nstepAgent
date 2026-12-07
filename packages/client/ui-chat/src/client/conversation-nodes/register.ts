@@ -19,14 +19,15 @@ import { processGroupDefinition } from './process-groups.ts'
 /**
  * Register the Chat business Definitions and target builder contributed by this package.
  * @param ctx - owning UI Conversation context.
+ * @param keptInTurn - whether a tool's call card stays in the turn instead of folding with the process.
  */
-export function registerConversationNodes(ctx: Context): void {
+export function registerConversationNodes(ctx: Context, keptInTurn: (toolName: string) => boolean = () => false): void {
   registerInboxConversationNodes(ctx)
   registerMessageConversationNode(ctx)
   registerRequestPromptConversationNode(ctx)
   registerAssistantConversationNode(ctx)
   registerTurnProcess(ctx)
-  registerToolConversationNode(ctx)
+  registerToolConversationNode(ctx, keptInTurn)
   registerCommandConversationNode(ctx)
   registerCompactionConversationNode(ctx)
   registerInheritedHistoryConversationNode(ctx)

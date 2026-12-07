@@ -14,10 +14,7 @@ import type { ToolFileInjected } from '../tool/file-menu.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
-    /**
-     * Key by wire name, including custom tools; a typo never renders. Unclaimed keys use the generic row.
-     * Use `key: '<tool name>'` to replace the view; phase data has `name` and lazy, possibly partial `args`.
-     */
+    /** Key by wire name, custom tools included: use `key: '<tool name>'` to replace the view; an unclaimed key uses the generic row. */
     'tool.call.toolview': {
       kind: 'keyed'
       scope: 'session'
@@ -70,7 +67,7 @@ export interface ToolCallCommonProps {
   inspect?: (() => void) | undefined
 }
 
-/** Stage-specific tool data; only start/result expose the dispatched call material. */
+/** Stage-specific tool data; only start and result expose the dispatched call, a preparing one its `name` and partial `args`. */
 export type ToolCallPhaseProps =
   | { readonly phase: 'preparing'; readonly block: PreparingToolCall }
   | { readonly phase: 'start'; readonly block: StartedToolCall }

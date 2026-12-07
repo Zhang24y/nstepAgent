@@ -226,6 +226,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   settingsSchema: 'client-side schema introspection service — packages/client/ui-settings/README.md owns the API',
   configForms: 'client-side shared entry forms — packages/client/ui-settings/README.md owns the API',
   chatFileMentions: 'client-side slot-contract accessor (ChatFileMentions) — packages/client/ui-chat/README.md owns the API',
+  chatTurnTools: 'client-side registry of the tool cards that stay in their turn (ChatTurnTools) — packages/client/ui-chat/README.md owns the API',
   shortcuts: 'client-side interface-typed keyboard service — packages/client/shortcuts/README.md owns the API',
   uiResponsive: 'client-side owner of the useMediaQuery and useMobile standard props — packages/client/ui-responsive/README.md owns the API',
   userQuestionPanels: 'client-side slot-contract accessor (UserQuestionPanels) — packages/client/ui-tool/README.md owns the API',
@@ -1202,6 +1203,7 @@ export const FOUNDATION_TYPE_NAMES: ReadonlySet<string> = new Set([
 /** Project types deliberately documented outside the subsystems catalog. */
 export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   // The learning agent's wire types: the product's own domain, documented by its package README.
+  CardId: 'packages/learning/learning/README.md',
   CompleteResult: 'packages/learning/learning/README.md',
   EvidenceResult: 'packages/learning/learning/README.md',
   EvidenceSubmission: 'packages/learning/learning/README.md',
@@ -1209,6 +1211,8 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   GapFlagSubmission: 'packages/learning/learning/README.md',
   GoalChangeSubmission: 'packages/learning/learning/README.md',
   GoalProposalSubmission: 'packages/learning/learning/README.md',
+  LearningCard: 'packages/learning/learning/README.md',
+  LearningCardAnswer: 'packages/learning/learning/README.md',
   LearningExport: 'packages/learning/learning/README.md',
   LearningFrame: 'packages/learning/learning/README.md',
   LearningModelChoice: 'packages/learning/learning/README.md',

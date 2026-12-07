@@ -31,6 +31,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'learning/invalid-model': Record<string, never>
     /** The provider does not offer the chosen model. */
     'learning/unknown-model': Record<string, never>
+    /** No card of that id takes an answer. */
+    'learning/no-card': Record<string, never>
+    /** The answer names no option of its card, or is blank. */
+    'learning/bad-answer': Record<string, never>
   }
 }
 
@@ -46,6 +50,9 @@ export type KnowledgeId = Branded<'LearningKnowledgeId'>
 export type EvidenceId = Branded<'LearningEvidenceId'>
 /** Identity of a gap flag reported by the tutoring agent. */
 export type GapFlagId = Branded<'LearningGapFlagId'>
+
+/** Identity of a conversation card: the tool call that showed it. */
+export type CardId = Branded<'LearningCardId'>
 
 /** Lifecycle of a learning goal. */
 export type LearningGoalStatus = 'exploring' | 'active' | 'paused' | 'completed' | 'archived'
@@ -567,3 +574,65 @@ export interface CompleteUnavailable {
 
 /** Result of asking to complete the current action. */
 export type CompleteResult = CompleteDone | CompleteVerify | CompleteUnavailable
+
+/** What a conversation card holds: an explanation, a question answered in the page, or replies to click. */
+export type LearningCardKind = 'explain' | 'choice' | 'fill' | 'replies'
+
+/** One answer of a choice card. */
+export interface LearningCardOption {
+  /** The answer as the learner reads it. */
+  readonly text: string
+  /** Whether it is the one right answer. */
+  readonly correct: boolean
+}
+
+/**
+ * A card the agent ends one of its turns with. Which fields apply follows the kind: `explain` has a title and
+ * markdown body, `choice` and `fill` have a question and an explanation, `replies` has a title; any kind may
+ * offer chips, which go out as the learner's own message when clicked.
+ */
+export interface LearningCard {
+  readonly kind: LearningCardKind
+  readonly title: string
+  readonly body: string
+  readonly question: string
+  /** The answers of a choice card; exactly one is right. */
+  readonly options: readonly LearningCardOption[]
+  /**
+   * The answers a fill card accepts. They are compared without case, surrounding whitespace, and ending
+   * punctuation; none leaves the judging to the agent.
+   */
+  readonly accepted: readonly string[]
+  /** A sentence or two shown once the learner has answered. */
+  readonly explanation: string
+  readonly chips: readonly string[]
+}
+
+/** How the learner answered one card. */
+export interface LearningCardAnswer {
+  readonly callId: CardId
+  /** The answer as the agent reads it. */
+  readonly answer: string
+  /** Whether the answer was right; null when the agent judges it. */
+  readonly correct: boolean | null
+}
+
+/** A stored card and the answer it has taken, if any. */
+export interface LearningCardRecord {
+  readonly callId: CardId
+  /** The action whose tutoring showed the card; null in the goal dialogue. */
+  readonly actionId: ActionId | null
+  /** The learning-session record whose conversation showed the card. */
+  readonly sessionId: string
+  /** The conversation that showed the card. */
+  readonly dshSessionId: SessionId
+  /** The agent preset that conversation runs with, as it was when the card was shown. */
+  readonly preset: string
+  readonly card: LearningCard
+  /** The learner's answer; null until the card is answered. */
+  readonly answer: string | null
+  /** Whether the answer was right; null until answered, and when the agent judges it. */
+  readonly correct: boolean | null
+  readonly answeredAt: string | null
+  readonly createdAt: string
+}

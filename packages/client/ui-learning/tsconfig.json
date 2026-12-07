@@ -36,6 +36,12 @@
       "path": "../../typert/protocol"
     },
     {
+      "path": "../../util/brand"
+    },
+    {
+      "path": "../../util/values"
+    },
+    {
       "path": "../config"
     },
     {
@@ -67,6 +73,9 @@
     },
     {
       "path": "../ui-settings/tsconfig.client.json"
+    },
+    {
+      "path": "../ui-tool"
     },
     {
       "path": "../ui-sidebar"

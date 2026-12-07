@@ -251,6 +251,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'schedule/view': 'owner-only', // owner schedules
   'learning/acceptGap': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/adjustAction': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/answerCard': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/cardAnswers': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/clearData': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/completeGoal': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/confirmGoal': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them

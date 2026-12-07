@@ -39,6 +39,7 @@ import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
 import { UserContent } from './chat/UserContent.tsx'
 import { ActivityPill, UsagePill } from './chat/StatsPills.tsx'
 import { registerConversationNodes } from './conversation-nodes/register.ts'
+import type { ChatTurnTools } from './contract/turn-tools.ts'
 import { registerFenceLayers } from './fence/register.ts'
 import { QuotaNoticeHost } from './chat/QuotaNoticeHost.tsx'
 import { en, ja, es, fr, de, ru, pt, NS, zh } from './locale.ts'
@@ -149,7 +150,16 @@ export function apply(ctx: Context): void {
     }
     return source
   }
-  registerConversationNodes(ctx)
+  // A tool a plugin keeps in the turn reads as part of the reply: it never folds with the process.
+  const turnTools = new Set<string>()
+  const disposeTurnTools = ctx.reflect.provide('chatTurnTools', {
+    keepInTurn: (toolName: string) => {
+      turnTools.add(toolName)
+      return () => { turnTools.delete(toolName) }
+    },
+  } satisfies ChatTurnTools)
+  ctx.effect(() => disposeTurnTools, 'ui-chat: tool views kept in the turn')
+  registerConversationNodes(ctx, toolName => turnTools.has(toolName))
   ctx.uiSession.provide({
     hooks: ['chat'],
     resolve: binding => ({ hooks: { chat: chatSource(binding) } }),

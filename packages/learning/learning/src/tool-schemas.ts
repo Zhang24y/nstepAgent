@@ -5,12 +5,14 @@
 
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { ParameterSchemaSpec, ValueSchemaSpec } from '@deepseek-ai/dsh-tools'
+import { cardViolations } from './domain.ts'
 import type {
   BranchProposal,
   EvidenceSubmission,
   GapFlagSubmission,
   GoalChangeSubmission,
   GoalProposalSubmission,
+  LearningCard,
   NextActionProposal,
   NextStepSubmission,
   VerificationVerdict,
@@ -24,6 +26,7 @@ const TOOL_TIERS = ['none', 'code', 'full'] as const
 const MASTERY = ['unknown', 'introduced', 'developing', 'demonstrated', 'needs_review'] as const
 const EVIDENCE_TYPES = ['recall', 'explanation', 'exercise', 'code', 'summary'] as const
 const EVIDENCE_OUTCOMES = ['pass', 'fail'] as const
+const CARD_KINDS = ['explain', 'choice', 'fill', 'replies'] as const
 
 /**
  * Report one malformed model-supplied value as an argument error the model can correct.
@@ -228,6 +231,68 @@ export function parseGoalChange(args: unknown): GoalChangeSubmission {
     reason: requireString(input.reason, 'reason'),
     reuseAnalysis: optionalString(input.reuseAnalysis, 'reuseAnalysis'),
   }
+}
+
+/** Parameters of `show_card`. */
+export const SHOW_CARD_PARAMETERS = {
+  kind: {
+    type: 'string',
+    enum: CARD_KINDS,
+    required: true,
+    description: 'explain 是讲解；replies 是提问，让用户点一个回答，不判对错；choice 是要判对错的单选题，必须给 options（每个选项带 correct）；fill 是要判对错的填空题，可以给 accepted。',
+  },
+  title: { type: 'string', description: '一句话的标题：explain 是讲解的题目，replies 是用户在回答什么。' },
+  body: { type: 'string', description: '正文（markdown，可以用列表和代码块）。explain 是讲解；replies 的问题也可以写在这里。' },
+  question: { type: 'string', description: '题目。choice、fill 用。' },
+  options: {
+    type: 'array',
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        text: { type: 'string', required: true, description: '一个选项的原文。' },
+        correct: { type: 'boolean', required: true, description: '是不是正确答案。' },
+      },
+    },
+    description: '单选题的选项：2 到 5 个，恰好一个的 correct 是 true。choice 用。',
+  },
+  accepted: {
+    type: 'array',
+    items: { type: 'string' },
+    description: '填空题算对的写法，可以列几种，比较时不分大小写、不看首尾空白和句末标点。不列就由你来判断对错。fill 用。',
+  },
+  explanation: { type: 'string', description: '用户作答之后给他看的一两句讲解。choice、fill 用。' },
+  chips: {
+    type: 'array',
+    items: { type: 'string' },
+    description: '卡片下面的快捷回应：1 到 6 个，每个尽量在 20 个字以内，最多 40 个。用户点一下，等于说了这句话，后面不会再跟别的内容。',
+  },
+} satisfies ParameterSchemaSpec
+
+/**
+ * Parse the arguments of `show_card`.
+ * @param args - the model's arguments, as parsed JSON
+ * @returns the card.
+ */
+export function parseShowCard(args: unknown): LearningCard {
+  const input = record(args, 'arguments')
+  const options = input.options === undefined || input.options === null ? [] : records(input.options, 'options')
+  const card: LearningCard = {
+    kind: enumValue(input.kind, CARD_KINDS, 'kind'),
+    title: optionalString(input.title, 'title').trim(),
+    body: optionalString(input.body, 'body').trim(),
+    question: optionalString(input.question, 'question').trim(),
+    options: options.map((option, position) => {
+      if (typeof option.correct !== 'boolean') throw new ToolArgsError([`options[${position}].correct must be a boolean`])
+      return { text: requireString(option.text, `options[${position}].text`).trim(), correct: option.correct }
+    }),
+    accepted: optionalStringList(input.accepted, 'accepted').map(item => item.trim()),
+    explanation: optionalString(input.explanation, 'explanation').trim(),
+    chips: optionalStringList(input.chips, 'chips').map(item => item.trim()),
+  }
+  const violations = cardViolations(card)
+  if (violations.length > 0) throw new ToolArgsError(violations)
+  return card
 }
 
 /** An acknowledgement: the record is stored and waits for the learner. */

@@ -11,7 +11,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { MAX_BRANCH_DEPTH } from './constants.ts'
 
 /** Current layout version, stored in `PRAGMA user_version`. Only grows. */
-export const LEARNING_SCHEMA_VERSION = 1
+export const LEARNING_SCHEMA_VERSION = 2
 
 /**
  * Ordered migrations; index `n` upgrades a database from version `n` to `n + 1`.
@@ -145,6 +145,24 @@ export const LEARNING_MIGRATIONS: readonly string[] = [
     created_at     TEXT NOT NULL
   ) STRICT;
   CREATE INDEX gap_flags_action ON gap_flags(action_id);
+  `,
+  // A card each conversation turn may end with, and the answer the learner gave it on the page.
+  `
+  CREATE TABLE learning_cards (
+    id              TEXT PRIMARY KEY,
+    action_id       TEXT REFERENCES actions(id),
+    session_id      TEXT NOT NULL REFERENCES learning_sessions(id),
+    dsh_session_id  TEXT NOT NULL,
+    preset          TEXT NOT NULL,
+    kind            TEXT NOT NULL CHECK (kind IN ('explain', 'choice', 'fill', 'replies')),
+    card_json       TEXT NOT NULL,
+    answer          TEXT,
+    correct         INTEGER,
+    answered_at     TEXT,
+    created_at      TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX learning_cards_session ON learning_cards(session_id);
+  CREATE INDEX learning_cards_dsh_session ON learning_cards(dsh_session_id);
   `,
 ]
 

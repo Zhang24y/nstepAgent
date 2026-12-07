@@ -12,12 +12,16 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import type {
   ActionId,
   BranchId,
+  CardId,
   EvidenceId,
   GapFlagId,
   GoalId,
   KnowledgeId,
   LearningAction,
   LearningBranch,
+  LearningCard,
+  LearningCardAnswer,
+  LearningCardRecord,
   LearningEvidence,
   LearningExport,
   LearningGapFlag,
@@ -236,6 +240,22 @@ function gapFlagOf(row: Row): LearningGapFlag {
     whyItBlocks: text(row, 'why_it_blocks'),
     minimumNeeded: text(row, 'minimum_needed'),
     status: text(row, 'status') as LearningGapFlag['status'],
+    createdAt: text(row, 'created_at'),
+  }
+}
+
+function cardOf(row: Row): LearningCardRecord {
+  const verdict = optionalInteger(row, 'correct')
+  return {
+    callId: brandString<CardId>(text(row, 'id')),
+    actionId: optionalBrand<ActionId>(row, 'action_id'),
+    sessionId: text(row, 'session_id'),
+    dshSessionId: SessionId(text(row, 'dsh_session_id')),
+    preset: text(row, 'preset'),
+    card: parseJson(text(row, 'card_json'), 'card_json') as LearningCard,
+    answer: optionalText(row, 'answer'),
+    correct: verdict === null ? null : verdict === 1,
+    answeredAt: optionalText(row, 'answered_at'),
     createdAt: text(row, 'created_at'),
   }
 }
@@ -781,6 +801,55 @@ export class LearningStore {
   }
 
   /**
+   * Store a card one of the agent's turns showed. It takes no answer until the learner gives one.
+   * @param card - the card to insert
+   */
+  insertCard(card: Omit<LearningCardRecord, 'answer' | 'correct' | 'answeredAt'>): void {
+    this.db.prepare(
+      'INSERT INTO learning_cards (id, action_id, session_id, dsh_session_id, preset, kind, card_json, answer, correct, answered_at, created_at) '
+      + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      card.callId, card.actionId, card.sessionId, card.dshSessionId, card.preset, card.card.kind, JSON.stringify(card.card),
+      null, null, null, card.createdAt,
+    )
+  }
+
+  /**
+   * Read one stored card.
+   * @param id - the card's id
+   * @returns the card and the answer it has taken, or null when no card of that id is stored.
+   */
+  card(id: CardId): LearningCardRecord | null {
+    const row = one(this.db, 'SELECT * FROM learning_cards WHERE id = ?', id)
+    return row === undefined ? null : cardOf(row)
+  }
+
+  /**
+   * Write the answer a learner gave a card.
+   * @param id - the card's id
+   * @param answer - the answer as the agent reads it
+   * @param correct - whether it was right; null when the agent judges it
+   * @param answeredAt - the time of the answer, in ISO form
+   */
+  storeCardAnswer(id: CardId, answer: string, correct: boolean | null, answeredAt: string): void {
+    this.db.prepare('UPDATE learning_cards SET answer = ?, correct = ?, answered_at = ? WHERE id = ?')
+      .run(answer, correct === null ? null : Number(correct), answeredAt, id)
+  }
+
+  /**
+   * The answers given in one conversation's cards, oldest first.
+   * @param sessionId - the conversation
+   * @returns every answered card of that conversation.
+   */
+  answeredCards(sessionId: SessionId): LearningCardAnswer[] {
+    return all(this.db, 'SELECT id, answer, correct FROM learning_cards WHERE dsh_session_id = ? AND answer IS NOT NULL ORDER BY rowid', sessionId)
+      .map((row) => {
+        const verdict = optionalInteger(row, 'correct')
+        return { callId: brandString<CardId>(text(row, 'id')), answer: text(row, 'answer'), correct: verdict === null ? null : verdict === 1 }
+      })
+  }
+
+  /**
    * Read every learning record for a backup file. Conversation transcripts are not included.
    * @param exportedAt - the time of the export, in ISO form
    * @returns every learning record, for export.
@@ -809,7 +878,7 @@ export class LearningStore {
    */
   deleteAll(): void {
     this.db.exec('PRAGMA defer_foreign_keys = ON')
-    for (const table of ['learning_evidence', 'gap_flags', 'learning_sessions', 'actions', 'branches', 'knowledge_items', 'goal_events', 'goals', 'user_profile']) {
+    for (const table of ['learning_cards', 'learning_evidence', 'gap_flags', 'learning_sessions', 'actions', 'branches', 'knowledge_items', 'goal_events', 'goals', 'user_profile']) {
       this.db.exec(`DELETE FROM ${table}`)
     }
   }

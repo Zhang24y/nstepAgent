@@ -9,6 +9,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-learning'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { registerCardTool } from './tools-card.ts'
 import {
   ACK_OUTPUT,
   EVIDENCE_OUTPUT,
@@ -26,8 +27,9 @@ export const name = 'learning-teach-tools'
 /** The scoped tool registry and the learning service these tools write to. */
 export const inject = ['tools', 'learning']
 
-/** Register the three tutoring tools in the mounting agent's scope. */
+/** Register the tutoring tools, and the card every tutoring turn ends with, in the mounting agent's scope. */
 export function apply(ctx: Context): void {
+  registerCardTool(ctx)
   ctx.effect(() => ctx.tools.register(defineTool({
     name: 'record_evidence',
     description: '记下用户亲手产出的一条证据：不看资料答对、自己写出代码、清楚复述。「说懂了」不算证据。',

@@ -1,8 +1,10 @@
 /**
- * The learning state as every page reads it, and the writes they make. React-free:
- * the pages reach it through the `useLearning` hook the renderer binds to this observable.
+ * The learning state as every page reads it, the writes they make, and the cards of their conversations.
+ * React-free: the pages reach it through the `useLearning` hook the renderer binds to this observable,
+ * and each card through the board of its conversation.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -16,9 +18,11 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {
-  CompleteResult, GapFlagId, LearningBaselineFrame, LearningChangedFrame, LearningExport, LearningFrame, LearningSnapshot,
+  CardId, CompleteResult, GapFlagId, LearningBaselineFrame, LearningCardAnswer, LearningChangedFrame, LearningExport, LearningFrame,
+  LearningSnapshot,
 } from '@deepseek-ai/dsh-learning/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { CardBoard } from './card-board.ts'
 import { GOAL_PANEL, TODAY_PANEL } from './panels.ts'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 
@@ -59,6 +63,8 @@ export interface StatusColumnPresentation {
 export interface LearningNavigation {
   /** Show one conversation in the main column. */
   openSession(sessionId: SessionId): void
+  /** Send what the learner says in one conversation, as the composer does. */
+  send(sessionId: SessionId, text: string): Promise<void>
   /** Show one of the learning panels, or the conversation with null. */
   selectPanel(panel: MainPanelId | null): void
   /** Report the status column as shown: on a track beside the conversation, or covering it. */
@@ -84,6 +90,8 @@ export class LearningModel implements HostObservable<LearningView> {
   /** Whether the stream failed for good. Such a stream cannot be restarted; a new one follows in its place. */
   private spent = false
   private openSettings: ((sectionId?: string) => void) | null = null
+  /** The cards of each conversation that showed one, by conversation. */
+  private readonly boards = new Map<SessionId, CardBoard>()
 
   /**
    * @param ctx - Client root context carrying `remote` and `remoteAccess`.
@@ -344,6 +352,70 @@ export class LearningModel implements HostObservable<LearningView> {
    */
   clearData(): Promise<boolean> {
     return this.run(() => this.ctx.remote.learning.clearData())
+  }
+
+  /**
+   * The cards of one conversation: which takes input, and what each of them took.
+   * @param sessionId - the conversation.
+   * @returns the conversation's board; the same one for as long as the model runs.
+   */
+  cards(sessionId: SessionId): CardBoard {
+    let board = this.boards.get(sessionId)
+    if (board === undefined) {
+      board = new CardBoard(() => this.storedAnswers(sessionId))
+      this.boards.set(sessionId, board)
+    }
+    return board
+  }
+
+  /**
+   * Send what one of a card's replies says, as the learner's own message.
+   * @param sessionId - the conversation.
+   * @param callId - the card.
+   * @param text - the reply.
+   */
+  async replyCard(sessionId: SessionId, callId: string, text: string): Promise<void> {
+    const board = this.cards(sessionId)
+    board.enter(callId)
+    try {
+      await this.navigation.send(sessionId, text)
+      board.settle(callId, { sent: text })
+    } catch (error: unknown) {
+      console.error('[learning] The reply could not be sent:', error)
+      board.fail(callId)
+    }
+  }
+
+  /**
+   * Give a question card the learner's answer; the backend judges it and has the agent answer to it.
+   * @param sessionId - the conversation.
+   * @param callId - the card.
+   * @param text - the option the learner picked, or what they wrote.
+   */
+  async answerCard(sessionId: SessionId, callId: string, text: string): Promise<void> {
+    const board = this.cards(sessionId)
+    board.enter(callId)
+    try {
+      const result = await this.ctx.remote.learning.answerCard(brandString<CardId>(callId), text)
+      if (result.ok) {
+        board.settle(callId, { answer: result.value })
+        return
+      }
+      console.error('[learning] The answer was refused:', result.error.code, result.error.message)
+    } catch (error: unknown) {
+      console.error('[learning] The answer could not be sent:', error)
+    }
+    board.fail(callId)
+  }
+
+  /**
+   * The answers the backend keeps for a conversation's cards; none when they cannot be read.
+   * @param sessionId - the conversation.
+   * @returns every answer the conversation's cards took.
+   */
+  private async storedAnswers(sessionId: SessionId): Promise<LearningCardAnswer[]> {
+    const result = await this.ctx.remote.learning.cardAnswers(sessionId)
+    return result.ok ? result.value : []
   }
 
   /**

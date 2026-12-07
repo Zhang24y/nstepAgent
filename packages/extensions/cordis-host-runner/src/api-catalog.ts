@@ -2787,6 +2787,23 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Store a goal change the tutoring agent proposed; it waits for the learner.',
         parameters: [{ name: 'sessionId', description: 'the tutoring session.' }, { name: 'submission', description: 'the proposed change.' }],
       },
+      {
+        signature: 'showCard(sessionId: SessionId, card: LearningCard, callId: CardId): void',
+        description: 'Store a card the agent ended one of its turns with, so the page can take the learner\'s answer to it.',
+        parameters: [{ name: 'sessionId', description: 'the conversation that showed the card.' }, { name: 'card', description: 'the card.' }, { name: 'callId', description: 'the tool call that showed it; the card\'s id.' }],
+      },
+      {
+        signature: '@Remote async answerCard(callId: CardId, answer: string, signal: AbortSignal): Promise<LearningCardAnswer>',
+        description: 'Record how the learner answered a card, and have the agent answer to it. The first answer is the one kept.',
+        parameters: [{ name: 'callId', description: 'the card.' }, { name: 'answer', description: 'the option the learner picked, or what they wrote.' }, { name: 'signal', description: 'request cancellation.' }],
+        returns: 'the answer as it is kept, with whether it was right; null when the agent judges it.',
+      },
+      {
+        signature: '@Remote cardAnswers(sessionId: SessionId): LearningCardAnswer[]',
+        description: 'The answers a conversation\'s cards have taken, so a page opened again shows them as answered.',
+        parameters: [{ name: 'sessionId', description: 'the conversation.' }],
+        returns: 'every answered card of that conversation, oldest first.',
+      },
     ],
   },
   {
@@ -7461,6 +7478,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ButtonProps {\n    readonly label: string;\n    readonly hotkey?: string | undefined;\n    readonly disabled?: boolean | undefined;\n    readonly onPress?: (() => unknown) | undefined;\n}',
   },
   {
+    name: 'CardId',
+    declaration: 'export type CardId = Branded<\'LearningCardId\'>;',
+  },
+  {
     name: 'ChangeRequestActivity',
     declaration: 'export interface ChangeRequestActivity {\n    readonly items: readonly ChangeRequestActivityItem[];\n    readonly truncated: boolean;\n    readonly viewerCanComment: boolean;\n}',
   },
@@ -9443,6 +9464,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LearningBranchStatus',
     declaration: 'export type LearningBranchStatus = \'in_progress\' | \'awaiting_verification\' | \'finished\' | \'abandoned\';',
+  },
+  {
+    name: 'LearningCard',
+    declaration: 'export interface LearningCard {\n    readonly kind: LearningCardKind;\n    readonly title: string;\n    readonly body: string;\n    readonly question: string;\n    readonly options: readonly LearningCardOption[];\n    readonly accepted: readonly string[];\n    readonly explanation: string;\n    readonly chips: readonly string[];\n}',
+  },
+  {
+    name: 'LearningCardAnswer',
+    declaration: 'export interface LearningCardAnswer {\n    readonly callId: CardId;\n    readonly answer: string;\n    readonly correct: boolean | null;\n}',
+  },
+  {
+    name: 'LearningCardKind',
+    declaration: 'export type LearningCardKind = \'explain\' | \'choice\' | \'fill\' | \'replies\';',
+  },
+  {
+    name: 'LearningCardOption',
+    declaration: 'export interface LearningCardOption {\n    readonly text: string;\n    readonly correct: boolean;\n}',
   },
   {
     name: 'LearningChangedFrame',

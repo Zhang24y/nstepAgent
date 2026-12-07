@@ -1,0 +1,343 @@
+/**
+ * Cards: the rules a card keeps to, and what the service does with the cards a conversation shows and
+ * the answers the learner gives them on the page.
+ */
+import type { SQLOutputValue } from 'node:sqlite'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { describe, expect, it } from 'vitest'
+import {
+  CARD_ANSWER_CHARS, CARD_BODY_CHARS, CARD_CHIP_CHARS, CARD_EXPLANATION_CHARS, CARD_OPTION_CHARS, CARD_QUESTION_CHARS, CARD_TITLE_CHARS,
+} from '../src/constants.ts'
+import { cardViolations, choiceVerdict, fillVerdict, normalizeCardAnswer } from '../src/domain.ts'
+import { parseShowCard } from '../src/tool-schemas.ts'
+import type { CardId, LearningCard } from '../src/types.ts'
+import { callsTool, learnerSays, rawRecords, says, startLearning } from './harness.ts'
+import type { Harness } from './harness.ts'
+import { acrossRestart, decideRequests, requestsOf, signal, toFirstStep } from './scenarios.ts'
+
+/** A single-choice question, as the model sends it. */
+const CHOICE = {
+  kind: 'choice', title: '小测', question: '熊猫主食是什么？', explanation: '熊猫几乎只吃竹子。',
+  options: [{ text: '竹子', correct: true }, { text: '肉', correct: false }], chips: ['继续'],
+}
+
+/** A question the goal dialogue asks, with the replies it offers. */
+const REPLIES = { kind: 'replies', title: '你现在的基础是什么？', chips: ['没学过', '会一点', '写过脚本'] }
+
+/** The choice question as it is stored. */
+const PARSED: LearningCard = {
+  kind: 'choice', title: '小测', body: '', question: '熊猫主食是什么？', options: [{ text: '竹子', correct: true }, { text: '肉', correct: false }],
+  accepted: [], explanation: '熊猫几乎只吃竹子。', chips: ['继续'],
+}
+
+/** The error a tool reports to the model for arguments it cannot accept. */
+const refused = (violations: string[]) => expect.objectContaining({ name: 'ToolArgsError', violations }) as { name: string; violations: string[] }
+
+/**
+ * The violations of the choice question with some of its fields changed; empty means it can be shown.
+ * @param change - what is different.
+ * @returns the violations, in reading order.
+ */
+function violationsOf(change: Partial<LearningCard>): string[] {
+  return cardViolations({ ...PARSED, ...change })
+}
+
+/** One stored card, as the database holds it. */
+interface StoredCard { readonly id: string; readonly kind: string; readonly answer: string | null; readonly correct: number | null }
+
+/** A column SQLite returns, as text. */
+function columnText(value: SQLOutputValue | undefined): string {
+  return String(value)
+}
+
+/** The cards stored so far, oldest first. */
+async function storedCards(h: Harness): Promise<StoredCard[]> {
+  const db = await rawRecords(h)
+  const rows: StoredCard[] = db.prepare('SELECT id, kind, answer, correct FROM learning_cards ORDER BY rowid').all().map(row => ({
+    id: columnText(row.id),
+    kind: columnText(row.kind),
+    answer: row.answer === null ? null : columnText(row.answer),
+    correct: typeof row.correct === 'number' ? row.correct : null,
+  }))
+  db.close()
+  return rows
+}
+
+/** The words of the last message the model was given, as the service hands a conversation its next turn. */
+function lastUserText(h: Harness, sessionId: SessionId): string {
+  const last = (requestsOf(h, sessionId).at(-1)?.messages ?? []).findLast(message => message.role === 'user')
+  return last === undefined ? '' : JSON.stringify(last.content)
+}
+
+/**
+ * Have the tutor of one conversation end a turn with a card.
+ * @param h - the harness
+ * @param sessionId - the tutoring conversation
+ * @param card - what the model sends
+ * @returns the id of the card.
+ */
+async function showsCard(h: Harness, sessionId: SessionId, card: unknown): Promise<CardId> {
+  const before = requestsOf(h, sessionId).length
+  // Whatever an earlier card left unsaid is dropped, so that this card is what the model answers with.
+  h.model.replies.teach.splice(0)
+  h.model.replies.teach.push(() => callsTool('show_card', card), () => says('这一句模型还没说。'))
+  const agent = h.agent(sessionId)
+  if (agent === undefined) throw new Error('the tutoring conversation is not live')
+  agent.followup(learnerSays('继续。'))
+  await h.idle()
+  // The card ended the turn: the model was not asked to go on, and its next reply is still waiting.
+  expect(requestsOf(h, sessionId)).toHaveLength(before + 1)
+  expect(h.model.replies.teach).toHaveLength(1)
+  const stored = (await storedCards(h)).at(-1)
+  if (stored === undefined) throw new Error('the card was not stored')
+  return brandString<CardId>(stored.id)
+}
+
+describe('card rules', () => {
+  it('read the arguments of a card, leaving out what the model did not send', () => {
+    expect(parseShowCard({ kind: 'explain', title: '  变量  ', body: ' 名字里的值可以变。 ' })).toEqual({
+      kind: 'explain', title: '变量', body: '名字里的值可以变。', question: '', options: [], accepted: [], explanation: '', chips: [],
+    })
+    expect(parseShowCard(CHOICE)).toEqual(PARSED)
+    expect(parseShowCard({ ...CHOICE, accepted: [' 熊猫 ', 'panda'], chips: [' 继续 '] })).toMatchObject({ accepted: ['熊猫', 'panda'], chips: ['继续'] })
+  })
+
+  it('name a field the model got wrong, so it can correct the card in one retry', () => {
+    expect(() => { parseShowCard({ ...CHOICE, kind: 'quiz' }) }).toThrow(refused(['kind must be one of explain, choice, fill, replies']))
+    expect(() => { parseShowCard({ ...CHOICE, title: 3 }) }).toThrow(refused(['title must be a string']))
+    expect(() => { parseShowCard({ ...CHOICE, options: '竹子' }) }).toThrow(refused(['options must be an array of objects']))
+    expect(() => { parseShowCard({ ...CHOICE, options: [{ text: '竹子' }] }) }).toThrow(refused(['options[0].correct must be a boolean']))
+    expect(() => { parseShowCard({ ...CHOICE, accepted: '熊猫' }) }).toThrow(refused(['accepted must be an array of strings']))
+    expect(() => { parseShowCard({ ...CHOICE, chips: [1] }) }).toThrow(refused(['chips[0] must be a string']))
+    expect(() => { parseShowCard('竹子') }).toThrow(refused(['arguments must be an object']))
+  })
+
+  it('let an explanation stand on its title or its body, and keep its body short', () => {
+    const explain = { kind: 'explain', question: '', options: [], explanation: '' } satisfies Partial<LearningCard>
+    expect(violationsOf({ ...explain })).toEqual([])
+    expect(violationsOf({ ...explain, title: '', body: '名字里的值可以变。' })).toEqual([])
+    expect(violationsOf({ ...explain, title: ' ', body: '' })).toEqual(['explain needs a title or a body'])
+    expect(violationsOf({ ...explain, body: '长'.repeat(CARD_BODY_CHARS + 1) })).toEqual([`body is longer than ${CARD_BODY_CHARS} characters`])
+  })
+
+  it('ask a choice of two to five different answers, one of them the right one', () => {
+    expect(violationsOf({ question: ' ' })).toEqual(['question must not be blank'])
+    expect(violationsOf({ options: [{ text: '竹子', correct: true }] })).toEqual(['options needs 2 to 5 entries'])
+    expect(violationsOf({
+      options: [{ text: '竹子', correct: true }, ...Array.from({ length: 5 }, (_, index) => ({ text: `别的${index}`, correct: false }))],
+    })).toEqual(['options needs 2 to 5 entries'])
+    expect(violationsOf({ options: [{ text: ' ', correct: true }, { text: '肉', correct: false }] })).toEqual(['options[0].text must not be blank'])
+    expect(violationsOf({ options: [{ text: '长'.repeat(CARD_OPTION_CHARS + 1), correct: true }, { text: '肉', correct: false }] }))
+      .toEqual([`options[0].text is longer than ${CARD_OPTION_CHARS} characters`])
+    expect(violationsOf({ options: [{ text: '竹子', correct: true }, { text: '竹子', correct: false }] })).toEqual(['options must not repeat an answer'])
+    for (const correct of [false, true]) {
+      expect(violationsOf({ options: [{ text: '竹子', correct }, { text: '肉', correct }] })).toEqual(['exactly one option must have correct true'])
+    }
+  })
+
+  it('take for a fill the answers a card accepts, each one short and listed once', () => {
+    const fill = { kind: 'fill', options: [] } satisfies Partial<LearningCard>
+    expect(violationsOf({ ...fill, question: '', accepted: ['熊猫'] })).toEqual(['question must not be blank'])
+    expect(violationsOf({ ...fill, accepted: [' '] })).toEqual(['accepted[0] must not be blank'])
+    expect(violationsOf({ ...fill, accepted: ['长'.repeat(CARD_ANSWER_CHARS + 1)] }))
+      .toEqual([`accepted[0] is longer than ${CARD_ANSWER_CHARS} characters`])
+    expect(violationsOf({ ...fill, accepted: ['熊猫', ' 熊猫。'] })).toEqual(['accepted must not list one answer twice'])
+  })
+
+  it('ask something of the learner on a card that only offers replies, in its title or in its body', () => {
+    const replies = { kind: 'replies', question: '', options: [], explanation: '', chips: ['好'] } satisfies Partial<LearningCard>
+    expect(violationsOf({ ...replies, title: '', body: '你现在的基础是什么？' })).toEqual([])
+    expect(violationsOf({ ...replies, title: '' })).toEqual(['replies needs a title or a body: what the learner is answering'])
+    expect(violationsOf({ ...replies, chips: [] })).toEqual(['replies needs at least one chip'])
+  })
+
+  it('keep the parts every card has within their lengths, and its replies short and different', () => {
+    expect(violationsOf({ title: '长'.repeat(CARD_TITLE_CHARS + 1) })).toEqual([`title is longer than ${CARD_TITLE_CHARS} characters`])
+    expect(violationsOf({ question: '长'.repeat(CARD_QUESTION_CHARS + 1) })).toEqual([`question is longer than ${CARD_QUESTION_CHARS} characters`])
+    expect(violationsOf({ explanation: '长'.repeat(CARD_EXPLANATION_CHARS + 1) }))
+      .toEqual([`explanation is longer than ${CARD_EXPLANATION_CHARS} characters`])
+    expect(violationsOf({ chips: Array.from({ length: 7 }, (_, index) => `回应${index}`) })).toEqual(['chips needs at most 6 entries'])
+    expect(violationsOf({ chips: [' ', '好'] })).toEqual(['chips[0] must not be blank'])
+    expect(violationsOf({ chips: ['长'.repeat(CARD_CHIP_CHARS + 1)] })).toEqual([`chips[0] is longer than ${CARD_CHIP_CHARS} characters`])
+    expect(violationsOf({ chips: ['好', '好'] })).toEqual(['chips must not repeat a reply'])
+  })
+
+  it('compare answers without case, extra spaces, or ending punctuation', () => {
+    expect(normalizeCardAnswer('  Panda   Bear。 ')).toBe('panda bear')
+    const fill: LearningCard = { ...PARSED, kind: 'fill', options: [], accepted: ['熊猫', 'panda'] }
+    expect(fillVerdict(fill, ' PANDA。')).toBe(true)
+    expect(fillVerdict(fill, ' 熊猫 ')).toBe(true)
+    expect(fillVerdict(fill, '竹子')).toBe(false)
+    // A card that lists no answer leaves the judging to the agent.
+    expect(fillVerdict({ ...fill, accepted: [] }, '竹子')).toBeNull()
+  })
+
+  it('judge a choice by the option the learner picked', () => {
+    expect(choiceVerdict(PARSED, '竹子')).toBe(true)
+    expect(choiceVerdict(PARSED, ' 肉 ')).toBe(false)
+    // An answer that is no option of the card names nothing to judge.
+    expect(choiceVerdict(PARSED, '鱼')).toBeNull()
+  })
+})
+
+describe('cards in a conversation', () => {
+  it('ends a tutoring turn with a card, judges the answer the learner gives it, and hands the answer to the tutor', async () => {
+    const h = await startLearning()
+    try {
+      const session = (await toFirstStep(h)).sessionId
+      if (session === null) throw new Error('the step has no conversation')
+      expect(h.service.cardAnswers(session)).toEqual([])
+      const card = await showsCard(h, session, CHOICE)
+      expect(await storedCards(h)).toEqual([{ id: card, kind: 'choice', answer: null, correct: null }])
+      // A wrong option is judged on the page at once; the tutor hears the answer as the learner's turn.
+      expect(await h.service.answerCard(card, '肉', signal())).toEqual({ callId: card, answer: '肉', correct: false })
+      await h.idle()
+      expect(lastUserText(h, session)).toContain('肉')
+      expect(h.service.cardAnswers(session)).toEqual([{ callId: card, answer: '肉', correct: false }])
+      expect(await storedCards(h)).toEqual([{ id: card, kind: 'choice', answer: '肉', correct: 0 }])
+      // The first answer is the one kept: a second neither replaces it nor wakes the tutor again.
+      const heard = requestsOf(h, session).length
+      expect(await h.service.answerCard(card, '竹子', signal())).toEqual({ callId: card, answer: '肉', correct: false })
+      expect(requestsOf(h, session)).toHaveLength(heard)
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('judges a fill by the answers it accepts, and leaves one that lists none to the tutor', async () => {
+    const h = await startLearning()
+    try {
+      const session = (await toFirstStep(h)).sessionId
+      if (session === null) throw new Error('the step has no conversation')
+      const exact = await showsCard(h, session, {
+        kind: 'fill', question: '熊猫的英文单词是什么？', accepted: ['panda', '熊猫'], explanation: 'panda 就是熊猫。',
+      })
+      expect(await h.service.answerCard(exact, ' PANDA。 ', signal())).toEqual({ callId: exact, answer: ' PANDA。 ', correct: true })
+      await h.idle()
+      const judged = await showsCard(h, session, { kind: 'fill', question: '用一句话说说变量是什么。' })
+      expect(await h.service.answerCard(judged, '装值的盒子。', signal())).toEqual({ callId: judged, answer: '装值的盒子。', correct: null })
+      await h.idle()
+      expect(lastUserText(h, session)).toContain('装值的盒子。')
+      expect(h.service.cardAnswers(session)).toEqual([
+        { callId: exact, answer: ' PANDA。 ', correct: true }, { callId: judged, answer: '装值的盒子。', correct: null },
+      ])
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('refuses an answer no card takes, and stores none of them', async () => {
+    const h = await startLearning()
+    try {
+      const session = (await toFirstStep(h)).sessionId
+      if (session === null) throw new Error('the step has no conversation')
+      const card = await showsCard(h, session, CHOICE)
+      // An explanation takes no answer: its replies go to the conversation as the learner's words.
+      const explain = await showsCard(h, session, { kind: 'explain', title: '变量', body: '名字里的值可以变。', chips: ['继续'] })
+      const heard = requestsOf(h, session).length
+      await expect(h.service.answerCard(brandString<CardId>('call-nobody'), '竹子', signal())).rejects.toMatchObject({ code: 'learning/no-card' })
+      await expect(h.service.answerCard(explain, '继续', signal())).rejects.toMatchObject({ code: 'learning/no-card' })
+      for (const answer of ['   ', '长'.repeat(CARD_ANSWER_CHARS + 1), '鱼']) {
+        await expect(h.service.answerCard(card, answer, signal())).rejects.toMatchObject({ code: 'learning/bad-answer' })
+      }
+      expect(h.service.cardAnswers(session)).toEqual([])
+      expect(requestsOf(h, session)).toHaveLength(heard)
+      const cancelled = new AbortController()
+      cancelled.abort()
+      await expect(h.service.answerCard(card, '竹子', cancelled.signal)).rejects.toMatchObject({ name: 'AbortError' })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('shows a question of the goal dialogue as a card that takes no answer of its own', async () => {
+    const h = await startLearning()
+    try {
+      h.model.replies.goal.push(() => callsTool('show_card', REPLIES), () => says('这一句模型还没说。'))
+      const dialogue = await h.service.sayToGoal('我想学会用 Python 自动处理每天的记录。', signal())
+      await h.idle()
+      // The card ended the turn: the model's next reply is still waiting.
+      expect(h.model.replies.goal).toHaveLength(1)
+      const [card] = await storedCards(h)
+      expect(card).toMatchObject({ kind: 'replies', answer: null, correct: null })
+      expect(h.service.cardAnswers(dialogue)).toEqual([])
+      await expect(h.service.answerCard(brandString<CardId>(card?.id ?? ''), '会一点', signal()))
+        .rejects.toMatchObject({ code: 'learning/no-card' })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('stores no card for a conversation the learner does not read, or whose step is gone', async () => {
+    const h = await startLearning()
+    try {
+      const session = (await toFirstStep(h)).sessionId
+      if (session === null) throw new Error('the step has no conversation')
+      const card = brandString<CardId>('call-out-of-turn')
+      const outside = 'show_card runs only in a conversation the learner reads'
+      expect(() => { h.service.showCard(SessionId('session-nobody'), PARSED, card) }).toThrow(refused([outside]))
+      const decision = decideRequests(h)[0]?.sessionId
+      if (decision === undefined) throw new Error('no decision ran')
+      expect(() => { h.service.showCard(decision, PARSED, card) }).toThrow(refused([outside]))
+      expect(await storedCards(h)).toEqual([])
+      h.service.showCard(session, PARSED, card)
+      expect(await storedCards(h)).toEqual([{ id: card, kind: 'choice', answer: null, correct: null }])
+      // A tutoring conversation whose step was lost is no longer tutoring.
+      const db = await rawRecords(h)
+      const row = db.prepare('SELECT action_id FROM learning_sessions WHERE dsh_session_id = ?').get(session)
+      const actionId = row === undefined ? undefined : row.action_id
+      if (typeof actionId !== 'string') throw new Error('the conversation is tied to no step')
+      db.prepare('DELETE FROM actions WHERE id = ?').run(actionId)
+      db.close()
+      expect(() => { h.service.showCard(session, PARSED, card) }).toThrow(expect.objectContaining({ code: 'LEARNING_NOT_FOUND' }))
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('forgets the cards with every other learning record', async () => {
+    const h = await startLearning()
+    try {
+      const session = (await toFirstStep(h)).sessionId
+      if (session === null) throw new Error('the step has no conversation')
+      const card = await showsCard(h, session, CHOICE)
+      await h.service.answerCard(card, '竹子', signal())
+      await h.idle()
+      await h.service.clearData(signal())
+      expect(await storedCards(h)).toEqual([])
+      expect(h.service.cardAnswers(session)).toEqual([])
+      await expect(h.service.answerCard(card, '竹子', signal())).rejects.toMatchObject({ code: 'learning/no-card' })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('keeps the answers across a restart, and brings an answer to a tutor that has gone cold', async () => {
+    let session = SessionId('session-unset')
+    let answered = brandString<CardId>('call-unset')
+    let waiting = brandString<CardId>('call-unset')
+    await acrossRestart(
+      async (h) => {
+        const first = await toFirstStep(h)
+        if (first.sessionId === null) throw new Error('the step has no conversation')
+        session = first.sessionId
+        answered = await showsCard(h, session, CHOICE)
+        await h.service.answerCard(answered, '竹子', signal())
+        await h.idle()
+        waiting = await showsCard(h, session, CHOICE)
+      },
+      async (h) => {
+        expect(h.agent(session)).toBeUndefined()
+        expect(h.service.cardAnswers(session)).toEqual([{ callId: answered, answer: '竹子', correct: true }])
+        // A card nobody answered reaches its tutor again: the conversation is resumed with its tools and persona.
+        h.model.replies.teach.push(() => says('好。'))
+        expect(await h.service.answerCard(waiting, '肉', signal())).toEqual({ callId: waiting, answer: '肉', correct: false })
+        await h.idle()
+        const request = requestsOf(h, session).at(-1)
+        expect(JSON.stringify(request?.messages[0])).toContain('nstep:persona')
+        expect(lastUserText(h, session)).toContain('肉')
+      },
+    )
+  })
+})

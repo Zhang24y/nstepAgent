@@ -35,6 +35,13 @@ const snippet = (directory: string) => createRunSnippetTool({
   directory, defaultTimeoutSeconds: 10, maxTimeoutSeconds: 10, maxOutputChars: 1_000,
 })
 
+/** The registered tool of one name; a tool the composition did not register fails the test. */
+async function toolOf(ctx: Context, name: string) {
+  const tool = ctx.tools.get(name)
+  if (tool === undefined) throw new Error(`${name} is not registered`)
+  return tool
+}
+
 /** A run context for one direct call: the identity the executor would assign, and the two commands a tool may give. */
 function runContext(name: string): ToolRunContext {
   return {
@@ -89,57 +96,134 @@ describe('the goal-dialogue and tutoring tools', () => {
     recordEvidence: vi.fn(() => ({ coveredCriteria: [0], pendingCriteria: [1], allCovered: false })),
     flagGap: vi.fn(),
     proposeGoalChange: vi.fn(),
+    showCard: vi.fn(),
   })
 
-  /** Mount both tool plugins over a recorded service. */
-  async function mounted(): Promise<{ ctx: Context; learning: ReturnType<typeof recorded> }> {
-    const ctx = await setup()
+  /**
+   * Mount the product's tool plugins the way conversations get them: each world in a scope of its own,
+   * over one recorded service.
+   */
+  async function mounted(): Promise<{ goal: Context; teach: Context; learning: ReturnType<typeof recorded> }> {
     const learning = recorded()
-    ctx.provide('learning', learning as never)
-    await ctx.plugin(GoalTools)
-    await ctx.plugin(TeachTools)
-    return { ctx, learning }
+    const world = async (tools: typeof GoalTools | typeof TeachTools): Promise<Context> => {
+      const ctx = await setup()
+      ctx.provide('learning', learning as never)
+      await ctx.plugin(tools)
+      return ctx
+    }
+    return { goal: await world(GoalTools), teach: await world(TeachTools), learning }
   }
 
+  /** [the conversation world, the tool, what the model sends]. */
   const CALLS = [
-    ['submit_goal_proposal', { kind: 'create', title: '学会编程', description: '从零开始', understanding: '能写小程序', expectations: '能写脚本' }],
-    ['record_evidence', { concept: '变量', evidenceType: 'recall', content: '用户原话', outcome: 'pass', criteria: [0, 2] }],
-    ['flag_gap', { gap: '循环', whyItBlocks: '例子都用到', minimumNeeded: '会写 for' }],
-    ['propose_goal_change', { title: '学会脚本', description: '只学写脚本', reason: '用户说范围太大' }],
+    ['goal', 'submit_goal_proposal', { kind: 'create', title: '学会编程', description: '从零开始', understanding: '能写小程序', expectations: '能写脚本' }],
+    ['teach', 'record_evidence', { concept: '变量', evidenceType: 'recall', content: '用户原话', outcome: 'pass', criteria: [0, 2] }],
+    ['teach', 'flag_gap', { gap: '循环', whyItBlocks: '例子都用到', minimumNeeded: '会写 for' }],
+    ['teach', 'propose_goal_change', { title: '学会脚本', description: '只学写脚本', reason: '用户说范围太大' }],
   ] as const
 
-  async function toolOf(ctx: Context, name: string) {
-    const tool = ctx.tools.get(name)
-    if (tool === undefined) throw new Error(`${name} is not registered`)
-    return tool
+  const scopeOf = (m: Awaited<ReturnType<typeof mounted>>, world: 'goal' | 'teach'): Context => (world === 'goal' ? m.goal : m.teach)
+
+  async function dispose(m: Awaited<ReturnType<typeof mounted>>): Promise<void> {
+    await m.goal.fiber.dispose()
+    await m.teach.fiber.dispose()
   }
 
   it('run only inside a conversation', async () => {
-    const { ctx, learning } = await mounted()
+    const m = await mounted()
     try {
-      for (const [name, args] of CALLS) {
-        await expect((await toolOf(ctx, name)).execute(args, runContext(name))).rejects.toMatchObject({
+      for (const [world, name, args] of CALLS) {
+        await expect((await toolOf(scopeOf(m, world), name)).execute(args, runContext(name))).rejects.toMatchObject({
           code: 'LEARNING_NOT_TEACHING', message: expect.stringContaining('runs only inside') as string,
         })
       }
-      for (const call of Object.values(learning)) expect(call).not.toHaveBeenCalled()
+      for (const call of Object.values(m.learning)) expect(call).not.toHaveBeenCalled()
+    } finally {
+      await dispose(m)
+    }
+  })
+
+  it('hand the conversation and the parsed arguments to the learning service', async () => {
+    const m = await mounted()
+    try {
+      const session = { id: SessionId('session-42') }
+      const exec = { ...runContext('record_evidence'), agent: { session } as never }
+      for (const [world, name, args] of CALLS) await (await toolOf(scopeOf(m, world), name)).execute(args, exec)
+      expect(m.learning.submitGoalProposal).toHaveBeenCalledWith('session-42', {
+        kind: 'create', title: '学会编程', description: '从零开始', understanding: '能写小程序', baseline: '', expectations: '能写脚本', timeConstraint: '', changeReason: '',
+      })
+      expect(m.learning.recordEvidence).toHaveBeenCalledWith('session-42', CALLS[1][2])
+      expect(m.learning.flagGap).toHaveBeenCalledWith('session-42', CALLS[2][2])
+      expect(m.learning.proposeGoalChange).toHaveBeenCalledWith('session-42', { title: '学会脚本', description: '只学写脚本', reason: '用户说范围太大', reuseAnalysis: '' })
+    } finally {
+      await dispose(m)
+    }
+  })
+})
+
+describe('the card tool', () => {
+  /** The learning service as the card tool sees it. */
+  const recorded = () => ({ showCard: vi.fn() })
+
+  /** What the model sends for a single-choice question. */
+  const CHOICE = {
+    kind: 'choice', title: '小测', question: '熊猫主食是什么？', explanation: '熊猫几乎只吃竹子。',
+    options: [{ text: '竹子', correct: true }, { text: '肉', correct: false }, { text: '鱼', correct: false }], chips: ['继续'],
+  }
+
+  /** A run context inside a conversation, whose turn-ending command is recorded. */
+  const inConversation = (name: string) => ({
+    ...runContext(name), callId: 'call-7' as ToolRunContext['callId'], concludeTurn: vi.fn(), agent: { session: { id: SessionId('session-42') } } as never,
+  })
+
+  /** Mount one conversation world's tools over a recorded service. */
+  async function mounted(tools: typeof GoalTools | typeof TeachTools): Promise<{ ctx: Context; learning: ReturnType<typeof recorded> }> {
+    const ctx = await setup()
+    const learning = recorded()
+    ctx.provide('learning', learning as never)
+    await ctx.plugin(tools)
+    return { ctx, learning }
+  }
+
+  const itShowsIn = (tools: typeof GoalTools | typeof TeachTools, world: string): void => {
+    it(`ends a turn of a ${world} conversation with the card it shows`, async () => {
+      const { ctx, learning } = await mounted(tools)
+      try {
+        const exec = inConversation('show_card')
+        // Surrounding blanks are the model's, not the card's.
+        expect(await (await toolOf(ctx, 'show_card')).execute({ ...CHOICE, title: '  小测  ' }, exec)).toEqual({ recorded: true })
+        expect(learning.showCard).toHaveBeenCalledWith('session-42', { ...CHOICE, title: '小测', body: '', accepted: [] }, 'call-7')
+        expect(exec.concludeTurn).toHaveBeenCalledOnce()
+      } finally {
+        await ctx.fiber.dispose()
+      }
+    })
+  }
+
+  itShowsIn(GoalTools, 'goal-dialogue')
+  itShowsIn(TeachTools, 'tutoring')
+
+  it('runs only inside a conversation', async () => {
+    const { ctx, learning } = await mounted(TeachTools)
+    try {
+      await expect((await toolOf(ctx, 'show_card')).execute(CHOICE, runContext('show_card')))
+        .rejects.toThrow('show_card runs only inside a learning conversation')
+      expect(learning.showCard).not.toHaveBeenCalled()
     } finally {
       await ctx.fiber.dispose()
     }
   })
 
-  it('hand the conversation and the parsed arguments to the learning service', async () => {
-    const { ctx, learning } = await mounted()
+  it('refuses a card that breaks its rules, and leaves the turn to the model to correct it', async () => {
+    const { ctx, learning } = await mounted(TeachTools)
     try {
-      const session = { id: SessionId('session-42') }
-      const exec = { ...runContext('record_evidence'), agent: { session } as never }
-      for (const [name, args] of CALLS) await (await toolOf(ctx, name)).execute(args, exec)
-      expect(learning.submitGoalProposal).toHaveBeenCalledWith('session-42', {
-        kind: 'create', title: '学会编程', description: '从零开始', understanding: '能写小程序', baseline: '', expectations: '能写脚本', timeConstraint: '', changeReason: '',
-      })
-      expect(learning.recordEvidence).toHaveBeenCalledWith('session-42', CALLS[1][1])
-      expect(learning.flagGap).toHaveBeenCalledWith('session-42', CALLS[2][1])
-      expect(learning.proposeGoalChange).toHaveBeenCalledWith('session-42', { title: '学会脚本', description: '只学写脚本', reason: '用户说范围太大', reuseAnalysis: '' })
+      const exec = inConversation('show_card')
+      await expect((await toolOf(ctx, 'show_card')).execute({ ...CHOICE, options: [{ text: '竹子', correct: true }] }, exec))
+        .rejects.toMatchObject({ name: 'ToolArgsError', violations: ['options needs 2 to 5 entries'] })
+      // The schema refuses what no card can hold before the tool runs.
+      await expect((await toolOf(ctx, 'show_card')).execute({ ...CHOICE, kind: 'quiz' }, exec)).rejects.toThrow('must be one of')
+      expect(learning.showCard).not.toHaveBeenCalled()
+      expect(exec.concludeTurn).not.toHaveBeenCalled()
     } finally {
       await ctx.fiber.dispose()
     }

@@ -1,13 +1,15 @@
 /**
  * Tools the learning service registers into one agent's scope while that agent
- * runs: the verification submitter, the next-step submitter, and the code runner.
+ * runs: the card, the verification submitter, the next-step submitter, and the code runner.
  * @module @deepseek-ai/dsh-learning/runtime-tools
  */
 
 import { execFile } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { EVIDENCE_CONTENT_CHARS } from './constants.ts'
@@ -15,11 +17,47 @@ import {
   ACK_OUTPUT,
   NEXT_STEP_PARAMETERS,
   parseNextStep,
+  parseShowCard,
   parseVerification,
+  SHOW_CARD_PARAMETERS,
   VERIFICATION_OUTPUT,
   VERIFICATION_PARAMETERS,
 } from './tool-schemas.ts'
-import type { NextStepSubmission, VerificationVerdict } from './types.ts'
+import type { CardId, LearningCard, NextStepSubmission, VerificationVerdict } from './types.ts'
+
+/** What the card tool needs from the service that stores the cards. */
+export interface CardPort {
+  /**
+   * Store a card the agent showed.
+   * @param sessionId - the conversation that showed it.
+   * @param card - the card.
+   * @param callId - the tool call that showed it.
+   */
+  show(sessionId: SessionId, card: LearningCard, callId: CardId): void
+}
+
+/**
+ * Build `show_card`, the card a learning agent ends one of its turns with. The card ends the turn:
+ * the learner reads it, answers it on the page, or clicks one of its replies.
+ * @param port - the owning service.
+ * @returns the tool definition.
+ */
+export function createShowCardTool(port: CardPort): ToolDefinition {
+  return defineTool({
+    name: 'show_card',
+    description: '在对话里出一张卡片，放在这一轮的结尾：讲解用 explain；让用户在页面上作答用 choice（单选）或 fill（填空）；只给几个可点的回应用 replies。',
+    parameters: SHOW_CARD_PARAMETERS,
+    output: ACK_OUTPUT,
+    // oxlint-disable-next-line typescript/require-await -- a tool's execute is a Promise by contract; a refusal thrown here must reject it
+    async execute(args, exec) {
+      const session = exec.agent?.session
+      if (session === undefined) throw new HarnessError('show_card runs only inside a learning conversation', 'LEARNING_NOT_TEACHING')
+      port.show(session.id, parseShowCard(args), brandString<CardId>(exec.callId))
+      exec.concludeTurn()
+      return { recorded: true }
+    },
+  })
+}
 
 /** What the verification tool needs from the service that owns the verification. */
 export interface VerificationPort {

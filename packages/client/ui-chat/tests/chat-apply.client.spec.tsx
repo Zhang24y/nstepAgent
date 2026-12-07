@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -11,14 +12,15 @@ import {
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionBinding, SessionEventLikeEntry } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import {
   apply as applyConversation, inject as injectConversation,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type {
-  ConversationLocationDataSource, ConversationLocationDataStore, ConversationTurnDataMap,
+import {
+  ConversationNodeAssembler,
+  type ConversationLocationDataSource, type ConversationLocationDataStore, type ConversationTurnDataMap, type GroupKey,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
   apply as applyChat, EMPTY_CHAT_SNAPSHOT, inject as injectChat,
@@ -43,6 +45,9 @@ declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
 usePinnedBrowserLanguages('zh-CN')
 
 const SID = 'session-1' as SessionId
+
+/** The position of the next session event a test feeds the conversation. */
+let seq = 0
 
 async function bench() {
   const runtime = await SlotTestRuntime.create()
@@ -197,6 +202,64 @@ describe('Chat apply wiring', () => {
     expect(b.runtime.slots.spec('conversation.chat.message.images')).toBeUndefined()
     expect(b.runtime.slots.spec('conversation.chat.user.images')).toBeUndefined()
     expect(() => b.runtime.factoryOf('conversation.chat.user.content')).toThrow('no definition')
+  })
+
+  it('keeps the card of a tool a plugin named in the turn outside the process disclosure, until the plugin stops', async () => {
+    const b = await bench()
+    try {
+      /** One session event at the next position. */
+      const event = (type: string, data: unknown, surfaceOp?: 'append'): SessionEventLikeEntry => {
+        seq += 1
+        return { type: 'event', event: { seq, time: seq, type, data, ...surfaceOp === undefined ? {} : { surfaceOp } } } as never
+      }
+      /** The result of one settled tool call. */
+      const result = (callId: string): SessionEventLikeEntry => event('tool/result', {
+        turn: 1, step: 1,
+        message: { id: `result-${callId}`, role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, content: [], isError: false },
+      }, 'append')
+      // One turn: the file read, then the card it ends with.
+      const turn = (): SessionEventLikeEntry[] => [
+        event('turn/start', { turn: 1 }), event('step/start', { turn: 1, step: 1 }),
+        event('tool/call', { turn: 1, step: 1, callId: 'read-1', name: 'read_file', arguments: '{}' }), result('read-1'),
+        event('tool/call', { turn: 1, step: 1, callId: 'card-1', name: 'show_card', arguments: '{"kind":"explain"}' }), result('card-1'),
+      ]
+      /** Assemble a conversation from the Definitions the mounted plugins registered. */
+      const assemble = (events: readonly SessionEventLikeEntry[]): ConversationNodeAssembler => {
+        const ui = b.runtime.ctx.uiConversation
+        const engine = new ConversationNodeAssembler(ui.events, ui.views, ui.groups)
+        for (const item of events) engine.append(item)
+        engine.flush()
+        engine.activateTarget('chat')
+        return engine
+      }
+      /** What follows the Turn's process control: each disclosure as its members' keys, each standing row as its own key. */
+      const rows = (engine: ConversationNodeAssembler): (string | readonly string[])[] => {
+        const view = engine.grouped('chat')
+        if (view === undefined) throw new Error('the chat target groups nothing')
+        const start = view.entries.findIndex(entry => entry.kind === 'group')
+        return view.entries.slice(start).map(entry => entry.kind === 'group'
+          ? view.groupSource(brandString<GroupKey>(entry.key)).getSnapshot()?.members.map(member => member.key) ?? []
+          : entry.key)
+      }
+      const engine = assemble(turn())
+      // Both calls fold into one process disclosure: the file read, then the card.
+      const first = rows(engine)
+      const members: readonly string[] = Array.isArray(first[0]) ? first[0] : []
+      const [read, card] = members
+      if (read === undefined || card === undefined) throw new Error('the tool calls were not assembled')
+      expect(first).toEqual([[read, card]])
+      const release = b.runtime.ctx.chatTurnTools.keepInTurn('show_card')
+      engine.append(event('step/end', { turn: 1, step: 1 }))
+      engine.flush()
+      expect(rows(engine)).toEqual([[read], card])
+      release()
+      // The Turn's tail follows; the card is back inside the disclosure.
+      engine.append(event('turn/end', { turn: 1, reason: { kind: 'completed' } }))
+      engine.flush()
+      expect(rows(engine)[0]).toEqual([read, card])
+    } finally {
+      await b.runtime.dispose()
+    }
   })
 
   it('lets another registrant replace one composer stats pill by id', async () => {

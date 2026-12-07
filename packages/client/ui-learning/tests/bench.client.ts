@@ -10,12 +10,14 @@ import type { RenderResult } from '@testing-library/react'
 import { render } from '@testing-library/react'
 import { createElement, type ComponentType, type FunctionComponent } from 'react'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
+import type { ToolResultNode } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {
-  ActionId, BranchId, CompleteResult, EvidenceId, GapFlagId, GoalId, KnowledgeId,
-  LearningAction, LearningBranch, LearningEvidence, LearningExport, LearningFrame, LearningGapFlag,
+  ActionId, BranchId, CardId, CompleteResult, EvidenceId, GapFlagId, GoalId, KnowledgeId,
+  LearningAction, LearningBranch, LearningCard, LearningCardAnswer, LearningEvidence, LearningExport, LearningFrame, LearningGapFlag,
   LearningGoal, LearningGoalChange, LearningGoalProposal, LearningKnowledgeItem, LearningPathItem, LearningSnapshot,
 } from '@deepseek-ai/dsh-learning/types'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Mock } from 'vitest'
 import { vi } from 'vitest'
@@ -113,6 +115,7 @@ export class Feed {
 
 /** When every fixture was recorded. */
 export const TIME = '2026-06-01T09:00:00.000Z'
+const TIME_MS = Date.parse(TIME)
 
 /** Every write the pages make, as the backend answers it; a spec scripts what it needs. */
 export type LearningRemote = ReturnType<typeof learningRemote>
@@ -138,6 +141,30 @@ export function learningRemote() {
     exportData: vi.fn(async () => ok<LearningExport>(EMPTY_EXPORT)),
     restoreData: vi.fn(async () => ok(undefined)),
     clearData: vi.fn(async () => ok(undefined)),
+    // The backend judges every answer right, unless a spec scripts what it keeps.
+    answerCard: vi.fn(async (callId: CardId, answer: string) => ok<LearningCardAnswer>({ callId, answer, correct: true })),
+    cardAnswers: vi.fn(async () => ok<LearningCardAnswer[]>([])),
+  }
+}
+
+/** A single-choice question a tutoring turn ended with. */
+export const CHOICE: LearningCard = {
+  kind: 'choice', title: '小测', body: '', question: '熊猫主食是什么？',
+  options: [{ text: '竹子', correct: true }, { text: '肉', correct: false }], accepted: [], explanation: '熊猫几乎只吃竹子。', chips: ['继续'],
+}
+
+/**
+ * The settled call that showed a card.
+ * @param callId - the call's id, and the card's.
+ * @param card - the card the call sent.
+ * @param patch - what differs from a call the tool accepted.
+ * @returns the call as the conversation holds it.
+ */
+export function settled(callId: string, card: LearningCard, patch: Partial<ToolResultNode> = {}): ToolResultNode {
+  const argsRaw = JSON.stringify(card)
+  return {
+    kind: 'tool-result', seq: 40, time: TIME_MS, callId, name: 'show_card', args: PartialArguments.fromText(argsRaw),
+    call: { name: 'show_card', argsRaw }, callTime: TIME_MS, content: [{ type: 'text', text: '{"recorded":true}' }], isError: false, subCalls: [], ...patch,
   }
 }
 
@@ -212,7 +239,7 @@ export function bench(): Bench {
     whenAccess: (_endpoint: string, start: () => () => void) => start(),
   })
   const navigation: Bench['navigation'] = {
-    openSession: vi.fn(), selectPanel: vi.fn(), showColumn: vi.fn(), hideColumn: vi.fn(),
+    openSession: vi.fn(), send: vi.fn(), selectPanel: vi.fn(), showColumn: vi.fn(), hideColumn: vi.fn(),
   }
   const model = new LearningModel(ctx, navigation)
   const face: LearningInjected = { ...learningFace(model), hooks: { learning: model } }

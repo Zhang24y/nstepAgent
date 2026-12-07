@@ -1,0 +1,262 @@
+/* The card one turn of a learning conversation ends with: an explanation, a question, or replies.
+   Tokens only, on the 4/8 grid. */
+
+.card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 12px 0;
+  padding: 16px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+}
+
+.card[data-busy] {
+  cursor: progress;
+}
+
+/* A call the tool refused left no card to show: one quiet line, not a card.
+   The model is told why and usually shows a corrected card in the same turn. */
+.card[data-nstep-card='none'] {
+  margin: 8px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.title {
+  margin: 0;
+  font: var(--dsw-font-s-strong-14);
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+.body {
+  font: var(--dsw-font-s-14);
+  line-height: 24px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.body > :first-child {
+  margin-top: 0;
+}
+
+.body > :last-child {
+  margin-bottom: 0;
+}
+
+.question {
+  font: var(--dsw-font-s-14);
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+.question > :first-child {
+  margin-top: 0;
+}
+
+.question > :last-child {
+  margin-bottom: 0;
+}
+
+/* A choice: one control per option. */
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  font: var(--dsw-font-s-14);
+  line-height: 24px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .option:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.option:active:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.option:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+/* A card that takes no more input keeps its question legible. */
+.option:disabled {
+  color: var(--dsw-alias-label-secondary);
+  cursor: default;
+}
+
+.marker {
+  flex: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+  font: var(--dsw-font-xxs-strong-12);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.marker > svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* What the answer showed: the option the learner picked, and the one that was right. */
+.option[data-picked] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* A pick that was not the right answer. */
+.option[data-picked]:not([data-right]) {
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+.option[data-picked]:not([data-right]) .marker {
+  border-color: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The right answer; success green marks the border and the check, never the words. */
+.option[data-right] {
+  border-color: var(--dsw-alias-state-success-primary);
+  color: var(--dsw-alias-label-primary);
+}
+
+.option[data-right] .marker {
+  border-color: var(--dsw-alias-state-success-primary);
+  color: var(--dsw-alias-state-success-primary);
+}
+
+/* A fill: what the learner writes, and the way to hand it in. */
+.fill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fill .fillInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+}
+
+.fillInput:disabled {
+  opacity: 0.6;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* A reply may run past one line; it grows instead of overflowing the shared button's fixed height. */
+.chips .chip {
+  height: auto;
+  min-height: 36px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  line-height: 20px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* What the page judged an answer. Success green marks the check only, never the words. */
+.verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.verdictLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  font: var(--dsw-font-s-14);
+  line-height: 24px;
+}
+
+.verdictLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.verdictLabel > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.verdict[data-correct='true'] .verdictLabel > svg {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.explanation {
+  font: var(--dsw-font-xs-13);
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.explanation > :first-child {
+  margin-top: 0;
+}
+
+.explanation > :last-child {
+  margin-bottom: 0;
+}
+
+.note {
+  margin: 0;
+  font: var(--dsw-font-xs-13);
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.note[role='alert'] {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The card is on its way. */
+.loading {
+  display: block;
+  width: 80%;
+  height: 16px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-skeleton);
+}

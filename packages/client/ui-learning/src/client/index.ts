@@ -1,9 +1,10 @@
 /**
  * Learning surfaces plugin, browser half. One learning model follows the backend's learning state
- * and carries every write; six registrations show it: the Today page and the Goal page in the
+ * and carries every write; its registrations show it: the Today page and the Goal page in the
  * frame's main column, their rows in the sidebar's navigation, the recent-learning region in
  * place of the session browser, the learning status column in the frame's right column, the
- * product's brand, and the learning data settings page. The product opens on the Today page.
+ * product's brand, the learning data settings page, and the card each turn of a conversation
+ * ends with. The product opens on the Today page.
  * Export discipline: packages/client/AGENTS.md.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
@@ -15,6 +16,10 @@ import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: the composer's seats, the conversation header's corner slot, and the placeholder chain.
 import type { InputPlaceholderOwnerProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
+// Type-only: the registry of the tool cards that stay in their turn.
+import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
+// Type-only: the card seat a Tool call is shown in.
+import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 // Type-only: the frame's `main` and `rightbar` slots and `ctx.layout`.
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 // Type-only: pulls the SlotRegistry service merge (ctx.slots) and the `learning` locale namespace.
@@ -31,10 +36,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { LearningBrandMark, LearningBrandName } from './Brand.tsx'
 import { InstructionCaption, LearningPlaceholder, Nothing, SHADOW, isInstructionSource } from './chrome.tsx'
+import type { CardFace } from './card-board.ts'
 import { DataSettings } from './DataSettings.tsx'
-import { learningFace } from './face.ts'
+import { cardFace, learningFace } from './face.ts'
 import { GoalPage } from './GoalPage.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type LearningKey } from './locales.ts'
+import { LearningCardView } from './LearningCard.tsx'
 import { LearningModel } from './model.ts'
 import { ModelPicker } from './ModelPicker.tsx'
 import { TODAY_PANEL, GOAL_PANEL, DATA_SECTION } from './panels.ts'
@@ -58,9 +65,13 @@ const NS = 'learning'
 
 /**
  * Required services: the slot registry, the frame's panel actions, the learning and session Remote
- * namespaces with their access answers, copy, and session navigation.
+ * namespaces with their access answers, copy, session navigation, the conversations' send, and the
+ * chat's registry of the tool cards that stay in their turn.
  */
-export const inject = ['slots', 'layout', 'remote', 'remote.learning', 'remote.session', 'remoteAccess', 'locale', 'uiWorkspace']
+export const inject = [
+  'slots', 'layout', 'remote', 'remote.learning', 'remote.session', 'remoteAccess', 'locale', 'uiWorkspace', 'sessions', 'conversation',
+  'chatTurnTools',
+]
 
 /**
  * Register the learning surfaces.
@@ -80,6 +91,14 @@ export function apply(ctx: ClientContext): void {
       } catch (error: unknown) {
         console.error('[learning] The conversation could not be opened:', error)
       }
+    },
+    send: async (sessionId, text) => {
+      // Read the conversation face through the session scope's service store, as the composer's own controls do.
+      const scoped = ctx.sessions.scope(sessionId)
+      if (scoped === undefined) throw new Error(`learning: conversation "${String(sessionId)}" resolved no scope`)
+      const conversation = scoped.get('conversation')
+      if (conversation === undefined) throw new Error('learning: conversation service unavailable through the session scope')
+      await conversation.send(text)
     },
     selectPanel: (panel) => { ctx.layout.selectPanel(panel) },
     showColumn: (track, fullscreen) => { ctx.layout.openRightbar(track, fullscreen) },
@@ -144,6 +163,13 @@ export function apply(ctx: ClientContext): void {
     yield ctx.slots.register({ name: 'conversation.composer.dock', id: 'activity', priority: SHADOW }, Nothing)
     yield ctx.slots.register({ name: 'conversation.composer.dock', id: 'usage', priority: SHADOW }, Nothing)
   })
+  // Each turn of a learning conversation ends with a card. It stays in the turn, outside the process
+  // disclosure, and takes the learner's reply or answer where it stands.
+  ctx.effect(() => ctx.chatTurnTools.keepInTurn('show_card'), 'ui-learning: the card stays in the turn')
+  ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+    name: 'tool.call.toolview', key: 'show_card', locale: NS,
+    inject: (sessionId): CardFace => cardFace(model, sessionId),
+  }, LearningCardView))
   // The placeholder names what to write in the conversation on screen instead of the coding product's
   // commands and references.
   ctx.slots.inject('conversation.input.placeholder', () => ctx.slots.register({

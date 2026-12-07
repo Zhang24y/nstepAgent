@@ -309,6 +309,39 @@ function fallbackState(context: ConversationNodeContext<ToolState>): ToolState |
   return state
 }
 
+/**
+ * Build the Chat Node of one root Tool call.
+ * @param context - the Node's context: matched events, current Node, and location.
+ * @param keptInTurn - whether a tool's call card stays in the turn instead of folding with the process.
+ * @returns the Node, or null while the call has nothing to show.
+ */
+function buildToolNode(
+  context: ConversationNodeContext<ToolState>,
+  keptInTurn: (toolName: string) => boolean,
+): ChatNode<'tool-call'> | null {
+  const current = context.current.get('chat') as ChatNode<'tool-call'> | null | undefined
+  const state = context.state ?? fallbackState(context)
+  if (state?.root === undefined) {
+    return current == null ? null : current.visibility === 'hidden' ? current : { ...current, visibility: 'hidden' }
+  }
+  const interruptedAt = interruption(context)
+  const root = !('kind' in state.root) && state.root.phase === 'preparing'
+    ? preparingBlock(state.root, current?.data.root)
+    : state.root
+  const projected = projectBlock(root, state, interruptedAt)
+  const anchor = context.start?.event.seq
+    ?? ('kind' in state.root ? state.root.seq : context.matches[0]?.event.seq ?? 0)
+  const preparing = !('kind' in projected) && projected.phase === 'preparing'
+  const visibility = preparing && interruptedAt !== undefined ? 'hidden' : 'visible'
+  const location = contextLocation(context)
+  const data = current?.data.root === projected ? current.data : { root: projected } satisfies ToolChatData
+  // A card a plugin kept in the turn stands outside the process disclosure, as a reply row does.
+  const groupTree = keptInTurn(projected.name) ? 'turn' as const : undefined
+  if (current?.data === data && current.anchorSeq === anchor && current.groupTree === groupTree
+    && current.visibility === visibility && current.location === location) return current
+  return chatNode(context, 'tool-call', anchor, data, { visibility, location, groupTree })
+}
+
 /** Root Tool preparation, dispatch, result, and nested PTC calls. */
 export const toolDefinition: ConversationNodeDefinition<ToolState> = {
   kind: 'tool-call',
@@ -351,36 +384,24 @@ export const toolDefinition: ConversationNodeDefinition<ToolState> = {
   },
   publication: match => match.event.type === 'assistant/live-chunk' ? 'animation-frame' : 'immediate',
   buildViewNode: (context) => {
-    const current = context.current.get('chat') as ChatNode<'tool-call'> | null | undefined
-    const state = context.state ?? fallbackState(context)
-    if (state?.root === undefined) {
-      return current == null ? null : current.visibility === 'hidden' ? current : { ...current, visibility: 'hidden' }
-    }
-    const interruptedAt = interruption(context)
-    const root = !('kind' in state.root) && state.root.phase === 'preparing'
-      ? preparingBlock(state.root, current?.data.root)
-      : state.root
-    const projected = projectBlock(root, state, interruptedAt)
-    const anchor = context.start?.event.seq
-      ?? ('kind' in state.root ? state.root.seq : context.matches[0]?.event.seq ?? 0)
-    const preparing = !('kind' in projected) && projected.phase === 'preparing'
-    const visibility = preparing && interruptedAt !== undefined ? 'hidden' : 'visible'
-    const location = contextLocation(context)
-    const data = current?.data.root === projected ? current.data : { root: projected } satisfies ToolChatData
-    if (current?.data === data && current.anchorSeq === anchor
-      && current.visibility === visibility && current.location === location) return current
-    return chatNode(context, 'tool-call', anchor, data, { visibility, location })
+    return buildToolNode(context, () => false)
   },
 }
 
 /**
  * Register the root Tool lifecycle and nested-subcall contribution.
  * @param ctx - owning UI Conversation context.
+ * @param keptInTurn - whether a tool's call card stays in the turn instead of folding with the process.
  */
-export function registerToolConversationNode(ctx: Context): void {
+export function registerToolConversationNode(ctx: Context, keptInTurn: (toolName: string) => boolean = () => false): void {
   const match = toolDefinition.match.bind(toolDefinition)
+  /** Build the Tool call's Node as this registration places it. */
+  function buildViewNode(context: ConversationNodeContext<ToolState>): ChatNode<'tool-call'> | null {
+    return buildToolNode(context, keptInTurn)
+  }
   ctx.uiConversation.events.register({
     ...toolDefinition,
+    buildViewNode,
     match: {
       'assistant/live-chunk': match,
       'tool/call': match,

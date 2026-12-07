@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-学习产品一次只有一个目标，任一时刻只给学习者一件事做。对话以外的界面都归这个包：产品打开时所在的**今天**页、**目标**页、窗口右缘的**学习状态**栏、取代会话浏览器的**最近学习**区、品牌行，以及**学习数据**设置页。一个 `LearningModel` 跟随后台的 `learning/follow` 流并承载全部写入；每处注册把它注入成 `useLearning` 钩子和一组普通回调。
+学习产品一次只有一个目标，任一时刻只给学习者一件事做。学习者在对话以外看到的都归这个包：**今天**页、**目标**页、**学习状态**栏、**最近学习**区、品牌行和**学习数据**设置页；对话里每一轮收尾的那张卡片也归它。一个 `LearningModel` 跟随后台的 `learning/follow` 流并承载全部写入；每处注册拿到的是 `useLearning` 钩子和一组普通回调，每张卡片拿到的是 `useCards` 钩子。
 
 ## 目录
 
@@ -40,6 +40,7 @@ kind: "package-reference"
 | `ModelPicker` | `settings.models.footer` 的 `learning-model` | 学习用的模型，从实时模型目录里选。 |
 | `InstructionCaption` | `conversation.chat.user.before` | 在气泡上方说明这一条是产品自己发的：开始、继续或验证一步的那条请求。 |
 | `LearningPlaceholder` | `conversation.input.placeholder` | 在当前这段对话里该写什么：目标对话、进行中的一步、验证，或已经结束的一步。 |
+| `LearningCardView` | `tool.call.toolview` 的 `show_card` | 学习对话每一轮收尾的那张卡片：带快捷回应的讲解、在页面上作答的题，或只有快捷回应的提问。 |
 | `Nothing` | `conversation.input.permission`、`conversation.input.model`；`conversation.composer.dock` 的 `activity`、`usage`；`conversation.input.overlay` 的 `command-popup`、`slash-menu`；`settings.general.group.display.item` 的 `permission`、`transcript-view`、`performance-usage`；`settings.general.group.updates.item` 的 `current-version`；优先级都是 −10 | 不画任何东西。每一处都顶替编码产品的一个控件。 |
 
 `main` 的两处注册一旦存在，这个包就选中今天面板，产品因此打开在今天页。组合替它关掉了界面自带的会话控制：`ui-workspace` 配 `sessionControls: false`，启动时不恢复对话，也不注册会话和工作区的快捷键；`ui-sidebar` 配 `newSession: false`，不提供新会话。
@@ -55,6 +56,12 @@ kind: "package-reference"
 ### 学习对话留下什么
 
 学习对话留下编辑器和发送按钮，只收文字。权限预设和按对话选模型的控件是编码产品的，因为模型只在「模型」页设一次，所以 `Nothing` 以优先级 −10 顶替这两个位置；输入框的指令菜单和按键触发的菜单里是文件、压缩、权限预设和按对话选模型，同样让位。输入框下方的速度和缓存读数也让位：第三项读数由组合把 `ui-conversation` 配成 `contextMeter: false` 关掉，添加按钮和一切收文件的入口由 `attachments: false` 关掉，`ui-attachment` 整行不挂载。设置里留下语言、外观、回车行为、快捷键、模型和学习数据；工具调用展示、默认权限、用量明细和已安装版本这几行同样让位。占位文案的 chain 注册按当前对话的种类说该写什么。
+
+### 对话里的卡片
+
+学习对话的每一轮以智能体通过 `show_card` 出的一张卡片收尾。插件用 `ctx.chatTurnTools` 把这个工具的卡片留在本轮，它就站在回复行旁边，不进折叠的过程区。卡片的内容读自这次调用的参数。`explain` 把标题和正文（Markdown）显示出来；`replies` 是可以点的回应；`choice` 每个选项一个控件；`fill` 接受学习者写下的话。题目和作答后那句讲解和正文一样按 Markdown 排：模型会把代码写进这两处。点快捷回应时，经这段对话自己的 `send` 发出去，和学习者打字发出来的一样。作答走 `remote.learning.answerCard`：后台判定并返回留下的答案，卡片随之显示判定结果、选中的那一项、正确的那一项，以及卡片自己的讲解。
+
+一段对话里只有最新显示出来的那张卡片能操作，而且只在对话空闲时。发出过快捷回应的卡片就关上了。快捷回应或答案没有提交上去时，卡片自己说明，然后重新可以操作。工具拒绝的调用只留一行说明，而且只在这之后没有别的卡片显示出来时才留：智能体在同一轮里改正了卡片，被拒绝的那一次在页面上就不留痕迹。快捷回应长过一行时换成两行。
 
 ### 文字颜色
 
@@ -73,7 +80,7 @@ kind: "package-reference"
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
-`LearningModel` 是这个包的对象层：不含 React，实现 `HostObservable<LearningView>`，在 `remoteAccess.whenAccess('learning/follow', …)` 之下用 `RemoteSnapshotStream` 跟随流，并在同一份发布的视图里记录进行中的请求数。视图在内容变化之前保持同一个引用。`learningFace` 只在一处列出全部回调；组件只通过渲染器绑定的 `useLearning` 选择钩子拿到模型，从不接触 `ctx`。
+`LearningModel` 是这个包的对象层：不含 React，实现 `HostObservable<LearningView>`，在 `remoteAccess.whenAccess('learning/follow', …)` 之下用 `RemoteSnapshotStream` 跟随流，并在同一份发布的视图里记录进行中的请求数。视图在内容变化之前保持同一个引用。`learningFace` 只在一处列出全部回调；组件只通过渲染器绑定的 `useLearning` 选择钩子拿到模型，从不接触 `ctx`。模型还为每段出过卡片的对话保留一个 `CardBoard`：哪张卡片能操作、每张卡片发出的回应、接下的答案。它读一次后台保存的答案（`remote.learning.cardAnswers`）；板子打开之后给出的答案才是显示的那个。`cardFace` 把一段对话的板子作为 `useCards` 选择钩子绑到它的每张卡片上。
 
 <a id="model-experience"></a>
 ## 模型体验
@@ -101,6 +108,7 @@ kind: "package-reference"
 - **使用者可见的缺口** — 最近学习区列出快照带的最近八段学习对话，只有标题和状态；对话不能搜索。
 - **使用者可见的缺口** — 已经打开的学习对话沿用开始时的模型，直到服务重启它；之后选的模型用于下一次定下一步和新的对话。
 - **使用者可见的缺口** — 学习对话只收文字。产品需求把附件留到以后，所以现在没有入口：没有添加按钮，选入、拖入、粘贴的文件也都不收。
+- **使用者可见的缺口** — 卡片在页面上读自己的内容，读的是这次调用的参数；早先的答案读的是后台。后台不再保存某段对话的卡片时（比如恢复备份或清除数据之后），这些卡片显示为未作答，从它们作答也会被拒绝。
 
 <a id="dev-note"></a>
 ### 开发备注

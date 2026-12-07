@@ -234,6 +234,21 @@ export const zh = {
   'composer.verify': '用自己的话回答上面的问题',
   'composer.instructionSent': 'nstepAgent 自动发出的',
   'composer.revisit': '这一步已经结束，随便问',
+
+  'card.loading': '正在出卡片',
+  'card.unavailable': '这张卡片没能显示出来。',
+  'card.fillPlaceholder': '写下你的答案',
+  'card.submit': '提交',
+  'card.picked': '你选了：{answer}',
+  'card.yourAnswer': '你的答案：{answer}',
+  'card.correct': '答对了',
+  'card.wrong': '不对',
+  'card.judged': '已提交，接下来由智能体判断',
+  'card.failed': '没有提交上，再试一次。',
+  'card.copy': '复制',
+  'card.copied': '已复制',
+  'card.footnotes': '脚注',
+  'card.chipsLabel': '快捷回应',
 } satisfies Record<string, string>
 
 /** The learning namespace key union. */
@@ -473,6 +488,21 @@ export const en = {
   'composer.verify': 'Answer the question above in your own words',
   'composer.instructionSent': 'Sent by nstepAgent',
   'composer.revisit': 'This step is over; ask anything',
+
+  'card.loading': 'Preparing the card',
+  'card.unavailable': 'This card could not be shown.',
+  'card.fillPlaceholder': 'Write your answer',
+  'card.submit': 'Submit',
+  'card.picked': 'You picked: {answer}',
+  'card.yourAnswer': 'Your answer: {answer}',
+  'card.correct': 'Correct',
+  'card.wrong': 'Not right',
+  'card.judged': 'Submitted. The agent will judge it.',
+  'card.failed': 'It did not go through. Try again.',
+  'card.copy': 'Copy',
+  'card.copied': 'Copied',
+  'card.footnotes': 'Footnotes',
+  'card.chipsLabel': 'Quick replies',
 } satisfies Record<LearningKey, string>
 
 /** Japanese dictionary, checked complete against the zh key set. */
@@ -686,6 +716,21 @@ export const ja = {
   'composer.verify': '上の質問に自分の言葉で答えてください',
   'composer.instructionSent': 'nstepAgent が自動で送信',
   'composer.revisit': 'この一歩は終わっています。何でも聞いてください',
+
+  'card.loading': 'カードを準備しています',
+  'card.unavailable': 'このカードは表示できませんでした。',
+  'card.fillPlaceholder': '答えを書く',
+  'card.submit': '送信',
+  'card.picked': '選んだ答え: {answer}',
+  'card.yourAnswer': 'あなたの答え: {answer}',
+  'card.correct': '正解です',
+  'card.wrong': 'ちがいます',
+  'card.judged': '送信しました。エージェントが判定します。',
+  'card.failed': '送信できませんでした。もう一度お試しください。',
+  'card.copy': 'コピー',
+  'card.copied': 'コピーしました',
+  'card.footnotes': '脚注',
+  'card.chipsLabel': 'クイック返信',
 } satisfies Record<LearningKey, string>
 
 /** Spanish dictionary, checked complete against the zh key set. */
@@ -899,6 +944,21 @@ export const es = {
   'composer.verify': 'Responde a la pregunta de arriba con tus propias palabras',
   'composer.instructionSent': 'Enviado por nstepAgent',
   'composer.revisit': 'Este paso ya terminó; pregunta lo que quieras',
+
+  'card.loading': 'Preparando la tarjeta',
+  'card.unavailable': 'Esta tarjeta no se pudo mostrar.',
+  'card.fillPlaceholder': 'Escribe tu respuesta',
+  'card.submit': 'Enviar',
+  'card.picked': 'Elegiste: {answer}',
+  'card.yourAnswer': 'Tu respuesta: {answer}',
+  'card.correct': 'Correcto',
+  'card.wrong': 'No es correcta',
+  'card.judged': 'Enviada. El agente la evaluará.',
+  'card.failed': 'No se envió. Inténtalo de nuevo.',
+  'card.copy': 'Copiar',
+  'card.copied': 'Copiado',
+  'card.footnotes': 'Notas al pie',
+  'card.chipsLabel': 'Respuestas rápidas',
 } satisfies Record<LearningKey, string>
 
 /** French dictionary, checked complete against the zh key set. */
@@ -1112,6 +1172,21 @@ export const fr = {
   'composer.verify': 'Répondez à la question ci-dessus avec vos propres mots',
   'composer.instructionSent': 'Envoyé par nstepAgent',
   'composer.revisit': 'Cette étape est terminée ; posez la question que vous voulez',
+
+  'card.loading': 'Préparation de la carte',
+  'card.unavailable': 'Cette carte n’a pas pu être affichée.',
+  'card.fillPlaceholder': 'Écrivez votre réponse',
+  'card.submit': 'Envoyer',
+  'card.picked': 'Vous avez choisi : {answer}',
+  'card.yourAnswer': 'Votre réponse : {answer}',
+  'card.correct': 'Juste',
+  'card.wrong': 'Faux',
+  'card.judged': 'Envoyée. L’agent va l’évaluer.',
+  'card.failed': 'L’envoi a échoué. Réessayez.',
+  'card.copy': 'Copier',
+  'card.copied': 'Copié',
+  'card.footnotes': 'Notes de bas de page',
+  'card.chipsLabel': 'Réponses rapides',
 } satisfies Record<LearningKey, string>
 
 /** German dictionary, checked complete against the zh key set. */
@@ -1325,6 +1400,21 @@ export const de = {
   'composer.verify': 'Antworte auf die Frage oben mit eigenen Worten',
   'composer.instructionSent': 'Von nstepAgent gesendet',
   'composer.revisit': 'Dieser Schritt ist vorbei; frag, was du willst',
+
+  'card.loading': 'Karte wird vorbereitet',
+  'card.unavailable': 'Diese Karte konnte nicht angezeigt werden.',
+  'card.fillPlaceholder': 'Schreibe deine Antwort',
+  'card.submit': 'Absenden',
+  'card.picked': 'Deine Wahl: {answer}',
+  'card.yourAnswer': 'Deine Antwort: {answer}',
+  'card.correct': 'Richtig',
+  'card.wrong': 'Nicht richtig',
+  'card.judged': 'Gesendet. Der Agent bewertet sie.',
+  'card.failed': 'Hat nicht geklappt. Versuch es noch einmal.',
+  'card.copy': 'Kopieren',
+  'card.copied': 'Kopiert',
+  'card.footnotes': 'Fußnoten',
+  'card.chipsLabel': 'Schnellantworten',
 } satisfies Record<LearningKey, string>
 
 /** Russian dictionary, checked complete against the zh key set. */
@@ -1538,6 +1628,21 @@ export const ru = {
   'composer.verify': 'Ответьте на вопрос выше своими словами',
   'composer.instructionSent': 'Отправлено nstepAgent',
   'composer.revisit': 'Этот шаг завершён; спрашивайте о чём угодно',
+
+  'card.loading': 'Карточка готовится',
+  'card.unavailable': 'Эту карточку не удалось показать.',
+  'card.fillPlaceholder': 'Напишите свой ответ',
+  'card.submit': 'Отправить',
+  'card.picked': 'Вы выбрали: {answer}',
+  'card.yourAnswer': 'Ваш ответ: {answer}',
+  'card.correct': 'Верно',
+  'card.wrong': 'Неверно',
+  'card.judged': 'Отправлено. Агент оценит ответ.',
+  'card.failed': 'Не отправилось. Попробуйте ещё раз.',
+  'card.copy': 'Копировать',
+  'card.copied': 'Скопировано',
+  'card.footnotes': 'Сноски',
+  'card.chipsLabel': 'Быстрые ответы',
 } satisfies Record<LearningKey, string>
 
 /** Portuguese dictionary, checked complete against the zh key set. */
@@ -1751,4 +1856,19 @@ export const pt = {
   'composer.verify': 'Responda à pergunta acima com suas próprias palavras',
   'composer.instructionSent': 'Enviado pelo nstepAgent',
   'composer.revisit': 'Este passo terminou; pergunte o que quiser',
+
+  'card.loading': 'Preparando o cartão',
+  'card.unavailable': 'Este cartão não pôde ser exibido.',
+  'card.fillPlaceholder': 'Escreva sua resposta',
+  'card.submit': 'Enviar',
+  'card.picked': 'Você escolheu: {answer}',
+  'card.yourAnswer': 'Sua resposta: {answer}',
+  'card.correct': 'Certo',
+  'card.wrong': 'Não é isso',
+  'card.judged': 'Enviada. O agente vai avaliar.',
+  'card.failed': 'Não foi enviado. Tente de novo.',
+  'card.copy': 'Copiar',
+  'card.copied': 'Copiado',
+  'card.footnotes': 'Notas de rodapé',
+  'card.chipsLabel': 'Respostas rápidas',
 } satisfies Record<LearningKey, string>

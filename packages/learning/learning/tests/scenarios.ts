@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 /**
  * Paths through the learning service that many tests start from or pass along: a goal the model
  * proposes, a first step, a tutoring agent that calls one of its tools, and a decision that settles.
@@ -5,8 +9,8 @@
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { LearningAction, LearningDecision, LearningToolTier, NextActionProposal, NextStepSubmission } from '../src/types.ts'
-import type { Harness, Reply } from './harness.ts'
-import { callsTool, learnerSays, says, wire } from './harness.ts'
+import type { Harness, HarnessOptions, Reply } from './harness.ts'
+import { callsTool, learnerSays, says, startLearning, wire } from './harness.ts'
 
 /** A request that is never cancelled, as the pages send. */
 export const signal = (): AbortSignal => new AbortController().signal
@@ -210,4 +214,33 @@ export function requestsOf(h: Harness, sessionId: SessionId): GenerateOptions[] 
 /** The requests the private decision conversations made. */
 export function decideRequests(h: Harness): GenerateOptions[] {
   return h.model.requests.filter(item => (item.tools ?? []).some(tool => tool.name === 'submit_next_step'))
+}
+
+/** One run of the service on a directory, in a test that stops it and runs it again. */
+type Phase = (h: Harness) => Promise<void>
+
+/**
+ * Run the service on one directory, stop it, and run it again on the same directory.
+ * @param before - what the first run does.
+ * @param after - what the second run does; it must not close the harness.
+ * @param options - what the second run mounts with.
+ */
+export async function acrossRestart(before: Phase, after: Phase, options: HarnessOptions = {}): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-learning-restart-'))
+  try {
+    const first = await startLearning({ root })
+    try {
+      await before(first)
+    } finally {
+      await first.close(true)
+    }
+    const second = await startLearning({ ...options, root })
+    try {
+      await after(second)
+    } finally {
+      await second.close()
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 }

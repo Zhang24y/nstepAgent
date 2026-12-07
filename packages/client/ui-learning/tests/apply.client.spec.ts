@@ -15,7 +15,9 @@ import * as Learning from '../src/client/index.ts'
 import { LearningBrandMark, LearningBrandName } from '../src/client/Brand.tsx'
 import { InstructionCaption, LearningPlaceholder, Nothing, SHADOW } from '../src/client/chrome.tsx'
 import { DataSettings } from '../src/client/DataSettings.tsx'
+import type { CardFace } from '../src/client/card-board.ts'
 import { GoalPage } from '../src/client/GoalPage.tsx'
+import { LearningCardView } from '../src/client/LearningCard.tsx'
 import { ModelPicker } from '../src/client/ModelPicker.tsx'
 import { GoalIcon, TodayIcon } from '../src/client/PanelIcons.tsx'
 import { RecentLearning } from '../src/client/RecentLearning.tsx'
@@ -24,7 +26,7 @@ import { SettingsNoticeLink } from '../src/client/SettingsNoticeLink.tsx'
 import { StatusColumnToggle } from '../src/client/StatusColumnToggle.tsx'
 import { TodayPage } from '../src/client/TodayPage.tsx'
 import type { LearningInjected } from '../src/client/face.ts'
-import { learningRemote, t } from './bench.client.ts'
+import { learningRemote, settle, t } from './bench.client.ts'
 
 /** Every seat the plugin registers into, as its owner declares it. */
 const SEATS = {
@@ -38,6 +40,7 @@ const SEATS = {
   'conversation.input.model': { kind: 'single', scope: 'session' }, 'conversation.input.overlay': { kind: 'list', scope: 'session' },
   'conversation.composer.dock': { kind: 'list', scope: 'session' }, 'conversation.chat.user.before': { kind: 'chain', scope: 'session' },
   'conversation.input.placeholder': { kind: 'chain', scope: 'session', inline: true },
+  'tool.call.toolview': { kind: 'keyed', scope: 'session' },
 } as const
 
 /** A mount of the plugin over a bare slot registry and a scripted backend. */
@@ -50,6 +53,11 @@ interface Mounted {
     closeRightbar: ReturnType<typeof vi.fn>
   }
   readonly uiWorkspace: { openSession: ReturnType<typeof vi.fn> }
+  /** The session scopes: whether one exists, and what each resolves. */
+  readonly sessions: { scope: ReturnType<typeof vi.fn> }
+  /** The way a card's reply goes into a conversation. */
+  readonly conversation: { send: ReturnType<typeof vi.fn> }
+  readonly chatTurnTools: { keepInTurn: ReturnType<typeof vi.fn> }
   readonly stopped: ReturnType<typeof vi.fn>
   readonly plugin: Fiber
 }
@@ -99,14 +107,25 @@ async function mounted(): Promise<Mounted> {
   ctx.provide('layout', layout)
   const uiWorkspace = { openSession: vi.fn() }
   ctx.provide('uiWorkspace', uiWorkspace)
+  const conversation = { send: vi.fn(async () => {}) }
+  ctx.provide('conversation', conversation)
+  const sessions = { scope: vi.fn(() => ({ get: (name: string) => name === 'conversation' ? conversation : undefined })) }
+  ctx.provide('sessions', sessions)
+  const chatTurnTools = { keepInTurn: vi.fn(() => vi.fn()) }
+  ctx.provide('chatTurnTools', chatTurnTools)
   const plugin = ctx.plugin({ inject: Learning.inject, apply: Learning.apply })
   await plugin.await()
-  return { slots, learning, layout, uiWorkspace, stopped, plugin }
+  return { slots, learning, layout, uiWorkspace, sessions, conversation, chatTurnTools, stopped, plugin }
 }
 
-/** Call a registration's inject face, as the renderer does before it renders the entry. */
-function faceOf(item: StoredEntry): Record<string, unknown> {
-  return (item.inject as () => Record<string, unknown>)()
+/**
+ * Call a registration's inject face, as the renderer does before it renders the entry.
+ * @param item - the registration.
+ * @param sessionId - the conversation of a session-scoped seat.
+ * @returns the face.
+ */
+function faceOf(item: StoredEntry, sessionId?: string): Record<string, unknown> {
+  return (item.inject as (sessionId?: string) => Record<string, unknown>)(sessionId)
 }
 
 /** The learning callbacks and the learning hook a surface is handed. */
@@ -120,7 +139,10 @@ describe('the learning surfaces plugin', () => {
   })
 
   it('declares only the services it uses', () => {
-    expect(Learning.inject).toEqual(['slots', 'layout', 'remote', 'remote.learning', 'remote.session', 'remoteAccess', 'locale', 'uiWorkspace'])
+    expect(Learning.inject).toEqual([
+      'slots', 'layout', 'remote', 'remote.learning', 'remote.session', 'remoteAccess', 'locale', 'uiWorkspace', 'sessions', 'conversation',
+      'chatTurnTools',
+    ])
   })
 
   it('marks the page as the learning product for exactly as long as it runs', async () => {
@@ -227,6 +249,68 @@ describe('the learning surfaces plugin', () => {
     const select = caption.select as (owner: { source: unknown }) => unknown
     expect(select({ source: { kind: 'nstep-learning', form: 'instructions' } })).toBe(true)
     expect(select({ source: { kind: 'user' } })).toBeNull()
+  })
+
+  it('keeps its card in the turn for exactly as long as it runs', async () => {
+    const m = await mounted()
+    // The chat plugin folds tool calls into the process disclosure unless their card is named here.
+    expect(m.chatTurnTools.keepInTurn.mock.calls).toEqual([['show_card']])
+    const release = m.chatTurnTools.keepInTurn.mock.results[0]?.value as ReturnType<typeof vi.fn>
+    expect(release).not.toHaveBeenCalled()
+    await m.plugin.dispose()
+    expect(release).toHaveBeenCalledOnce()
+  })
+
+  it('shows the card of each turn in the conversation’s tool view seat, with the writes of its conversation', async () => {
+    const m = await mounted()
+    const card = m.slots.entries('tool.call.toolview').find(item => item.options.key === 'show_card')
+    if (card === undefined) throw new Error('the card view is not registered')
+    expect(card.component).toBe(LearningCardView)
+    const face: CardFace = faceOf(card, 'session-42') as never
+    const board = face.hooks.cards
+    const again: CardFace = faceOf(card, 'session-42') as never
+    expect(again.hooks.cards).toBe(board)
+    // Each conversation has a board of its own, which reads the answers the backend kept for it once.
+    const elsewhere: CardFace = faceOf(card, 'session-9') as never
+    expect(elsewhere.hooks.cards).not.toBe(board)
+    await settle()
+    expect(m.learning.cardAnswers.mock.calls).toEqual([['session-42'], ['session-9']])
+    face.see(30, false)
+    face.see(20, true)
+    expect(board.getSnapshot()).toMatchObject({ latest: 30, shown: 20 })
+    face.reply('call-1', '继续')
+    await settle()
+    expect(m.sessions.scope).toHaveBeenCalledWith('session-42')
+    expect(m.conversation.send).toHaveBeenCalledExactlyOnceWith('继续')
+    expect(board.getSnapshot().sent.get('call-1')).toBe('继续')
+    face.answer('call-2', '竹子')
+    await settle()
+    expect(m.learning.answerCard).toHaveBeenCalledWith('call-2', '竹子')
+    expect(board.getSnapshot().answers.get('call-2')).toMatchObject({ answer: '竹子', correct: true })
+    expect(board.getSnapshot().busy.size).toBe(0)
+  })
+
+  it('reports a card whose reply found no conversation to go into, and leaves the card to take input again', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const m = await mounted()
+    const card = m.slots.entries('tool.call.toolview').find(item => item.options.key === 'show_card')
+    if (card === undefined) throw new Error('the card view is not registered')
+    const face: CardFace = faceOf(card, 'session-42') as never
+    // A conversation that was removed, and a scope that carries no conversation service.
+    m.sessions.scope.mockReturnValueOnce(undefined)
+    face.reply('call-1', '继续')
+    await settle()
+    m.sessions.scope.mockReturnValueOnce({ get: () => undefined })
+    face.reply('call-2', '继续')
+    await settle()
+    expect(error).toHaveBeenCalledWith(
+      '[learning] The reply could not be sent:', expect.objectContaining({ message: expect.stringContaining('resolved no scope') as string }),
+    )
+    expect(error).toHaveBeenCalledWith(
+      '[learning] The reply could not be sent:', expect.objectContaining({ message: expect.stringContaining('service unavailable') as string }),
+    )
+    error.mockRestore()
+    expect(face.hooks.cards.getSnapshot().failed).toEqual(new Set(['call-1', 'call-2']))
   })
 
   it('names what to write in the conversation on screen', async () => {

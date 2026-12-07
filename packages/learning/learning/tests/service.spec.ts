@@ -291,7 +291,7 @@ describe('the learning service', () => {
     try {
       const action = await toFirstStep(h, { toolTier: 'code' })
       const sessionId = action.sessionId!
-      expect(toolsOffered(h, sessionId)).toEqual(['flag_gap', 'propose_goal_change', 'record_evidence', 'run_snippet'])
+      expect(toolsOffered(h, sessionId)).toEqual(['flag_gap', 'propose_goal_change', 'record_evidence', 'run_snippet', 'show_card'])
       // A step in progress is reopened in the conversation that already carries it, without a new turn.
       await expect(h.service.startAction(signal())).resolves.toBe(sessionId)
       const before = h.model.requests.length
@@ -304,7 +304,7 @@ describe('the learning service', () => {
     const plain = await startLearning()
     try {
       const action = await toFirstStep(plain)
-      expect(toolsOffered(plain, action.sessionId!)).toEqual(['flag_gap', 'propose_goal_change', 'record_evidence'])
+      expect(toolsOffered(plain, action.sessionId!)).toEqual(['flag_gap', 'propose_goal_change', 'record_evidence', 'show_card'])
     } finally {
       await plain.close()
     }
@@ -312,7 +312,7 @@ describe('the learning service', () => {
     const full = await startLearning()
     try {
       const action = await toFirstStep(full, { toolTier: 'full' })
-      expect(toolsOffered(full, action.sessionId!)).toEqual(['echo', 'flag_gap', 'propose_goal_change', 'record_evidence'])
+      expect(toolsOffered(full, action.sessionId!)).toEqual(['echo', 'flag_gap', 'propose_goal_change', 'record_evidence', 'show_card'])
     } finally {
       await full.close()
     }

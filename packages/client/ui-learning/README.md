@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The learning product shows one goal at a time and, at any moment, one thing to do about it. This plugin owns every surface the learner sees outside a conversation: the **Today** page the product opens on, the **Goal** page, the **learning status** column at the frame's right edge, the **recent learning** region that replaces the session browser, the product's brand row, and the **learning data** settings page. One `LearningModel` follows the backend's `learning/follow` stream and carries every write; each registration injects it as the `useLearning` hook plus plain callbacks.
+The learning product shows one goal at a time and, at any moment, one thing to do about it. This plugin owns what the learner sees outside a conversation — the **Today** page, the **Goal** page, the **learning status** column, the **recent learning** region, the brand row, and the **learning data** settings page — and the card each turn of a conversation ends with. One `LearningModel` follows the backend's `learning/follow` stream and carries every write; each registration receives it as the `useLearning` hook and plain callbacks, and each card as the `useCards` hook.
 
 ## Table of Contents
 
@@ -40,6 +40,7 @@ Mount the plugin in a Web profile beside `learning`, `ui-layout`, `ui-sidebar`, 
 | `ModelPicker` | `settings.models.footer` id `learning-model` | Which model the product uses, chosen from the live model catalog. |
 | `InstructionCaption` | `conversation.chat.user.before` | Says above its bubble that the product sent a message: the request that starts, resumes, or verifies a step. |
 | `LearningPlaceholder` | `conversation.input.placeholder` | What to write in the conversation on screen: the goal dialogue, a step, a verification, or a step that is over. |
+| `LearningCardView` | `tool.call.toolview` key `show_card` | The card each turn of a learning conversation ends with: an explanation with replies to click, a question answered on the page, or a question with replies alone. |
 | `Nothing` | `conversation.input.permission`, `conversation.input.model`; `conversation.composer.dock` ids `activity` and `usage`; `conversation.input.overlay` ids `command-popup` and `slash-menu`; `settings.general.group.display.item` ids `permission`, `transcript-view`, `performance-usage`; `settings.general.group.updates.item` id `current-version`; all at priority −10 | Draws nothing. Each entry takes the place of a control of the coding product. |
 
 Once the `main` registrations exist the plugin selects the Today panel, so the product opens there. The composition turns off the frame's own session controls for it: `ui-workspace` with `sessionControls: false` restores no Conversation at startup and registers no session or Workspace command, and `ui-sidebar` with `newSession: false` offers no New Session.
@@ -55,6 +56,12 @@ The column docks when the frame is at least 1024px wide (`DOCK_MIN_VIEWPORT`), c
 ### What a learning conversation keeps
 
 A learning conversation keeps the editor and Send, and takes text only. The permission preset and the per-conversation model selector are the coding product's, because the model is set once on the Models page, so `Nothing` takes both seats at priority −10; the composer's command menu and typed-trigger menu, which would offer files, compaction, a permission preset, and a per-conversation model, give way the same way. The token-speed and cache pills under the composer give way too; the composition sets `ui-conversation` to `contextMeter: false` for the third reading and to `attachments: false` for the add button and every file intake, and disables `ui-attachment`. Settings keep language, appearance, Enter behavior, shortcuts, the models, and the learning data; the rows for tool-call display, the default permission, usage detail, and the installed version give way the same way. The placeholder chain entry names what to write in the kind of conversation on screen.
+
+### The cards of a conversation
+
+Each turn of a learning conversation ends with a card the agent shows through `show_card`. The plugin keeps that tool's card in the turn with `ctx.chatTurnTools`, so it stands beside the reply rows and outside the folded process. The card reads its content from the call's arguments. `explain` shows a title and a body as Markdown; `replies` asks with replies to click; `choice` lists one control per option; `fill` takes what the learner writes. A question, and what a card says about an answer, are Markdown, as the body is: a model puts code into them. A reply is sent through the conversation's own `send`, as the learner's message. An answer goes to `remote.learning.answerCard`, which judges it and returns what it kept; the card then shows the verdict, the option picked, the one that was right, and the card's explanation.
+
+Only the newest card shown in a conversation takes input, and only while the conversation is idle. A card whose reply was sent is closed. A reply or an answer that does not go through is said on the card, which then takes input again. A call the tool refused shows one quiet line, and only when no later call of the conversation left a card: when the agent corrects the card in the same turn, the refusal leaves nothing on screen. A reply that runs past one line grows to a second one.
 
 ### The label colors
 
@@ -73,7 +80,7 @@ A failed request publishes a notice in the learning view; the page that made the
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-`LearningModel` is the plugin's object layer: React-free, it implements `HostObservable<LearningView>`, follows the stream through `RemoteSnapshotStream` under `remoteAccess.whenAccess('learning/follow', …)`, and counts requests in flight in the same published view. The view keeps one reference until something in it changes. `learningFace` names every callback once; components receive the model only through the renderer-bound `useLearning` selector hook and never see `ctx`.
+`LearningModel` is the plugin's object layer: React-free, it implements `HostObservable<LearningView>`, follows the stream through `RemoteSnapshotStream` under `remoteAccess.whenAccess('learning/follow', …)`, and counts requests in flight in the same published view. The view keeps one reference until something in it changes. `learningFace` names every callback once; components receive the model only through the renderer-bound `useLearning` selector hook and never see `ctx`. The model also keeps one `CardBoard` per conversation that showed a card: which card on screen takes input, the reply each card sent, and the answer each took. The board reads the answers the backend kept once (`remote.learning.cardAnswers`); an answer given since the board opened is the one shown. `cardFace` binds a conversation's board to each of its cards as the `useCards` selector hook.
 
 <a id="model-experience"></a>
 ## Model Experience
@@ -101,6 +108,7 @@ None; this package neither assembles nor sends a provider request.
 - **Consumer-visible gap** — the recent-learning region lists the last eight learning conversations the snapshot carries and shows a title and a status only; conversations are not searched.
 - **Consumer-visible gap** — a learning conversation that is already open keeps the model it started with until the server restarts it; a model chosen later applies to the next decision and to new conversations.
 - **Consumer-visible gap** — a learning conversation takes text only. Attachments, which the product brief leaves for later, have no way in: no add button, and no picked, dropped, or pasted file.
+- **Consumer-visible gap** — a card reads its content from the call's arguments on the page, and its earlier answers from the backend. A conversation whose cards the backend no longer holds, as after a backup is restored or the data is cleared, shows them unanswered, and an answer from one is refused.
 
 <a id="dev-note"></a>
 ### Dev Note

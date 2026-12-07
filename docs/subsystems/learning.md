@@ -203,6 +203,30 @@ flagGap(sessionId: SessionId, submission: GapFlagSubmission): void
  * @param submission - the proposed change.
  */
 proposeGoalChange(sessionId: SessionId, submission: GoalChangeSubmission): void
+
+/**
+ * Store a card the agent ended one of its turns with, so the page can take the learner's answer to it.
+ * @param sessionId - the conversation that showed the card.
+ * @param card - the card.
+ * @param callId - the tool call that showed it; the card's id.
+ */
+showCard(sessionId: SessionId, card: LearningCard, callId: CardId): void
+
+/**
+ * Record how the learner answered a card, and have the agent answer to it. The first answer is the one kept.
+ * @param callId - the card.
+ * @param answer - the option the learner picked, or what they wrote.
+ * @param signal - request cancellation.
+ * @returns the answer as it is kept, with whether it was right; null when the agent judges it.
+ */
+@Remote async answerCard(callId: CardId, answer: string, signal: AbortSignal): Promise<LearningCardAnswer>
+
+/**
+ * The answers a conversation's cards have taken, so a page opened again shows them as answered.
+ * @param sessionId - the conversation.
+ * @returns every answered card of that conversation, oldest first.
+ */
+@Remote cardAnswers(sessionId: SessionId): LearningCardAnswer[]
 ```
 
 Types: [SessionId](core.md)

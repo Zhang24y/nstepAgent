@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renderDecisionInput, teachContext } from '../src/prompts.ts'
+import { DECISION_PROMPT, GOAL_PROMPT, renderDecisionInput, teachContext, teachPrompt } from '../src/prompts.ts'
 import type { DecisionContext, LearningAction, LearningKnowledgeItem } from '../src/types.ts'
 
 const action = (patch: Partial<LearningAction> = {}): LearningAction => ({
@@ -74,5 +74,26 @@ describe('what the prompts say to the model', () => {
     const text = renderDecisionInput(context({ dialogueTail: 'user: 第二条还说不清' }))
     expect(text).toContain('学习状态（JSON）：')
     expect(text.trimEnd().endsWith('user: 第二条还说不清')).toBe(true)
+  })
+
+  it('keeps a step inside the conversation, where the learner only clicks cards and types', () => {
+    const tutor = teachPrompt(action(), '学习上下文')
+    // The rule outranks the step's own description, which may send the learner to a terminal or an installer.
+    expect(tutor).toContain('这一条优先于下面「学习上下文」里这一步的说明')
+    expect(tutor).toContain('让他把代码直接贴在对话里，由你来运行')
+    // A reply is a whole message of its own: nothing follows it.
+    expect(tutor).toContain('后面不会再跟别的内容')
+    expect(tutor).toContain('不要给「写好了」「代码贴给你」这类回应')
+    expect(DECISION_PROMPT).toContain('用户在页面上只能点卡片和打字，不能在产品外面开终端、装软件、建文件')
+    expect(DECISION_PROMPT).toContain('练习需要的文件和依赖也由带学的智能体准备')
+    // A tier that cannot prepare what a step needs hands the learner back to the page, not to a terminal.
+    expect(tutor).toContain('不要让用户离开页面去做，也不要教他在终端里一步步操作')
+    // A step ends when its standards have evidence; the next step is not started in the same conversation.
+    expect(tutor).toContain('不要在这段对话里接着讲下一步的内容，也不要替下一步准备环境')
+  })
+
+  it('has the goal dialogue ask at most twice, each question on a card', () => {
+    expect(GOAL_PROMPT).toContain('最多问两轮')
+    expect(GOAL_PROMPT).toContain('每一轮都用 show_card 问：kind 写 replies')
   })
 })

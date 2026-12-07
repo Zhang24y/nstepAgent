@@ -31,8 +31,10 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import {
   branchCoverage,
   buildDecisionContext,
+  choiceVerdict,
   coveredCriteria,
   dueForReview,
+  fillVerdict,
   masteryAfterEvidence,
   mergeReportedMastery,
   pendingCriteria,
@@ -49,6 +51,7 @@ import type { ResolvedConfig } from './config.ts'
 import type {
   ActionId,
   BranchId,
+  CardId,
   CompleteResult,
   DecisionContext,
   DecisionGapFlag,
@@ -63,6 +66,8 @@ import type {
   KnowledgeId,
   LearningAction,
   LearningBranch,
+  LearningCard,
+  LearningCardAnswer,
   LearningEvidence,
   LearningExport,
   LearningFrame,
@@ -79,6 +84,7 @@ import type {
   VerificationVerdict,
 } from './types.ts'
 import {
+  CARD_ANSWER_CHARS,
   DIALOGUE_TAIL_CHARS,
   EVIDENCE_CONTENT_CHARS,
   MAX_VERIFY_FAILURES,
@@ -977,6 +983,62 @@ export class LearningService extends TypertRemoteService {
       })
     })
     this.publish()
+  }
+
+  /**
+   * Store a card the agent ended one of its turns with, so the page can take the learner's answer to it.
+   * @param sessionId - the conversation that showed the card.
+   * @param card - the card.
+   * @param callId - the tool call that showed it; the card's id.
+   */
+  showCard(sessionId: SessionId, card: LearningCard, callId: CardId): void {
+    const store = this.requireStore()
+    const record = store.learningSession(sessionId)
+    if (record === null || record.mode === 'decide') {
+      throw new ToolArgsError(['show_card runs only in a conversation the learner reads'])
+    }
+    // A goal dialogue has no action; a tutoring conversation's preset follows its action's tool tier.
+    const preset = record.actionId === null ? PRESET_GOAL : this.presetFor(this.tutoringAction(sessionId))
+    store.insertCard({
+      callId, actionId: record.actionId, sessionId: record.id, dshSessionId: sessionId, preset, card, createdAt: this.now(),
+    })
+  }
+
+  /**
+   * Record how the learner answered a card, and have the agent answer to it. The first answer is the one kept.
+   * @param callId - the card.
+   * @param answer - the option the learner picked, or what they wrote.
+   * @param signal - request cancellation.
+   * @returns the answer as it is kept, with whether it was right; null when the agent judges it.
+   */
+  @Remote
+  async answerCard(callId: CardId, answer: string, signal: AbortSignal): Promise<LearningCardAnswer> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    const card = store.card(callId)
+    if (card === null || (card.card.kind !== 'choice' && card.card.kind !== 'fill')) {
+      throw new RemoteError('learning/no-card', 'This card takes no answer.', {})
+    }
+    if (card.answer !== null) return { callId, answer: card.answer, correct: card.correct }
+    const verdict = card.card.kind === 'choice' ? choiceVerdict(card.card, answer) : fillVerdict(card.card, answer)
+    if (answer.trim() === '' || answer.length > CARD_ANSWER_CHARS || (card.card.kind === 'choice' && verdict === null)) {
+      throw new RemoteError('learning/bad-answer', 'This is not an answer the card takes.', {})
+    }
+    store.storeCardAnswer(callId, answer, verdict, this.now())
+    // The learner's answer reaches the agent as their own turn, as though they had typed it.
+    const agent = await this.ensureAgent(card.dshSessionId, card.preset, signal)
+    agent.followup(this.userTurn(answer))
+    return { callId, answer, correct: verdict }
+  }
+
+  /**
+   * The answers a conversation's cards have taken, so a page opened again shows them as answered.
+   * @param sessionId - the conversation.
+   * @returns every answered card of that conversation, oldest first.
+   */
+  @Remote
+  cardAnswers(sessionId: SessionId): LearningCardAnswer[] {
+    return this.requireStore().answeredCards(sessionId)
   }
 
   // ---- conversation worlds -----------------------------------------------------

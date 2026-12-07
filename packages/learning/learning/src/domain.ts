@@ -13,6 +13,8 @@ import type {
   LearningAppState,
   LearningBranch,
   LearningDecisionStatus,
+  LearningCard,
+  LearningCardKind,
   LearningEvidence,
   LearningGoal,
   LearningKnowledgeItem,
@@ -21,7 +23,10 @@ import type {
   LearningTrigger,
   NextStepSubmission,
 } from './types.ts'
-import { MAX_BRANCH_DEPTH } from './constants.ts'
+import {
+  CARD_ANSWER_CHARS, CARD_BODY_CHARS, CARD_CHIP_CHARS, CARD_EXPLANATION_CHARS, CARD_OPTION_CHARS, CARD_QUESTION_CHARS,
+  CARD_TITLE_CHARS, MAX_BRANCH_DEPTH, MAX_CARD_CHIPS, MAX_CARD_OPTIONS,
+} from './constants.ts'
 
 /**
  * Indexes of an action's success criteria that passing evidence covers.
@@ -295,4 +300,93 @@ export function validateNextStep(submission: NextStepSubmission, facts: NextStep
       violations.push(...nextActionViolations(submission))
   }
   return violations
+}
+
+/** Rules of each card kind, beyond what every card keeps to. */
+const CARD_RULES: Record<LearningCardKind, (card: LearningCard) => string[]> = {
+  explain: card => [
+    ...(nonBlank(card.title) || nonBlank(card.body) ? [] : ['explain needs a title or a body']),
+    ...(card.body.length <= CARD_BODY_CHARS ? [] : [`body is longer than ${CARD_BODY_CHARS} characters`]),
+  ],
+  choice: card => [
+    ...(nonBlank(card.question) ? [] : ['question must not be blank']),
+    ...(card.options.length >= 2 && card.options.length <= MAX_CARD_OPTIONS
+      ? []
+      : [`options needs 2 to ${MAX_CARD_OPTIONS} entries`]),
+    ...card.options.flatMap((option, index) => [
+      ...(nonBlank(option.text) ? [] : [`options[${index}].text must not be blank`]),
+      ...(option.text.length <= CARD_OPTION_CHARS ? [] : [`options[${index}].text is longer than ${CARD_OPTION_CHARS} characters`]),
+    ]),
+    ...(new Set(card.options.map(option => option.text)).size === card.options.length ? [] : ['options must not repeat an answer']),
+    ...(card.options.filter(option => option.correct).length === 1 ? [] : ['exactly one option must have correct true']),
+  ],
+  fill: card => [
+    ...(nonBlank(card.question) ? [] : ['question must not be blank']),
+    ...card.accepted.flatMap((accepted, index) => [
+      ...(nonBlank(accepted) ? [] : [`accepted[${index}] must not be blank`]),
+      ...(accepted.length <= CARD_ANSWER_CHARS ? [] : [`accepted[${index}] is longer than ${CARD_ANSWER_CHARS} characters`]),
+    ]),
+    ...(new Set(card.accepted.map(normalizeCardAnswer)).size === card.accepted.length
+      ? []
+      : ['accepted must not list one answer twice']),
+  ],
+  // The question stands in the title or in the body: a model new to the card puts it in either.
+  replies: card => [
+    ...(nonBlank(card.title) || nonBlank(card.body) ? [] : ['replies needs a title or a body: what the learner is answering']),
+    ...(card.chips.length > 0 ? [] : ['replies needs at least one chip']),
+  ],
+}
+
+/**
+ * Check a card against the rules of its kind. The tool schema already fixed the types of its fields.
+ * @param card - the card the agent submitted.
+ * @returns violations in reading order; empty means the card can be shown.
+ */
+export function cardViolations(card: LearningCard): string[] {
+  const shared: string[] = [
+    ...(card.title.length <= CARD_TITLE_CHARS ? [] : [`title is longer than ${CARD_TITLE_CHARS} characters`]),
+    ...(card.question.length <= CARD_QUESTION_CHARS ? [] : [`question is longer than ${CARD_QUESTION_CHARS} characters`]),
+    ...(card.explanation.length <= CARD_EXPLANATION_CHARS
+      ? []
+      : [`explanation is longer than ${CARD_EXPLANATION_CHARS} characters`]),
+    ...(card.chips.length <= MAX_CARD_CHIPS ? [] : [`chips needs at most ${MAX_CARD_CHIPS} entries`]),
+    ...card.chips.flatMap((chip, index) => [
+      ...(nonBlank(chip) ? [] : [`chips[${index}] must not be blank`]),
+      ...(chip.length <= CARD_CHIP_CHARS ? [] : [`chips[${index}] is longer than ${CARD_CHIP_CHARS} characters`]),
+    ]),
+    ...(new Set(card.chips).size === card.chips.length ? [] : ['chips must not repeat a reply']),
+  ]
+  return [...shared, ...CARD_RULES[card.kind](card)]
+}
+
+/**
+ * The text of an answer as cards compare it: one case, single spaces, no ending punctuation.
+ * @param text - the answer as it was written.
+ * @returns the answer as a fill compares it with the answers it accepts.
+ */
+export function normalizeCardAnswer(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.。!！?？、,，;；:：]+$/u, '')
+}
+
+/**
+ * Judge an answer to a choice card.
+ * @param card - the card.
+ * @param answer - the text of the option the learner picked.
+ * @returns whether that option is the right one; null when the answer is no option of the card.
+ */
+export function choiceVerdict(card: LearningCard, answer: string): boolean | null {
+  const option = card.options.find(item => item.text === answer.trim())
+  return option === undefined ? null : option.correct
+}
+
+/**
+ * Judge an answer to a fill card.
+ * @param card - the card.
+ * @param answer - what the learner wrote.
+ * @returns whether an accepted answer equals it; null when the card lists none and the agent judges it.
+ */
+export function fillVerdict(card: LearningCard, answer: string): boolean | null {
+  if (card.accepted.length === 0) return null
+  const given = normalizeCardAnswer(answer)
+  return card.accepted.some(item => normalizeCardAnswer(item) === given)
 }

@@ -52,9 +52,11 @@ The browser reaches the service through the `learning` Remote namespace, which `
 
 Three kinds of session belong to the service, and it titles each with the goal dialogue's or the step's name, so no model call invents a title:
 
-- The **goal dialogue** asks at most one question per turn and ends with a proposal the learner confirms or corrects.
-- A **step's conversation** teaches one action: the model records evidence against the action's completion standards and may report a prerequisite gap.
-- A **verification** starts when the learner asks to complete a step with a standard that has no passing evidence; the learner answers, then the step completes or the next step is made smaller.
+- The **goal dialogue** asks at most two questions, one per turn, each as a card with replies to click, and ends with a proposal the learner confirms or corrects.
+- A **step's conversation** teaches one action, and each of the agent's turns ends with a card: an explanation with replies to click, or a question the learner answers on the page. The model records evidence against the action's completion standards and may report a prerequisite gap.
+- A **verification** starts when the learner asks to complete a step with a standard that has no passing evidence; the learner answers on a card, then the step completes or the next step is made smaller.
+
+Every card comes from one tool, `show_card`, which the goal dialogue and a step's conversation both have and which ends the agent's turn. A card stays in its turn, outside the folded process, and only the newest card of a conversation takes input. `explain` shows a title and a body; `replies` asks with replies to click alone; `choice` and `fill` take an answer, judged on the page when the card lists what it accepts and by the agent when it lists nothing. The service keeps each card with the answer it took, gives that answer to the agent as the learner's own turn, and answers `cardAnswers` with the answers a conversation's cards took, so a conversation opened again shows its cards as answered. A reply is at most 40 characters, and the tool's description asks the model to keep one near 20. A card that breaks a rule is refused with the field named, so that the model can correct it in the same turn.
 
 A fourth session is hidden from the learner: the **decision**, one model session whose only tool is `submit_next_step`. A step's tool tier decides what its conversation can run: `none` is conversation only, `code` adds `run_snippet`, and `full` mounts the `nstep-full` preset with the shell and filesystem tools.
 
@@ -68,6 +70,8 @@ A fourth session is hidden from the learner: the **decision**, one model session
 
 `LearningService` is a Cordis service that owns one `LearningStore` over a SQLite database and a set of agents. Every write enters through a Remote method of the service, changes the store inside one transaction, and ends in `publish()`, which builds a complete `LearningSnapshot` and pushes it to every follower of the `learning/follow` stream. The pages render that snapshot and nothing else, so state changes in one place.
 
+A card is stored by the tool call that showed it and takes one answer: a later answer to the same card returns the first. A reply clicked on a card is not stored; it goes to the conversation as the learner's message, as the composer would send it.
+
 A decision's submission is applied as the next-step tool accepted it, with none of the learner's writes in between: a decision still being made when the learner pauses, completes, restores, or clears the goal is discarded instead of applied to a goal it no longer describes. A retry keeps the reason a failed decision was asked for; only a gap report may cut into a step in progress. A write that leaves an active goal with no step in progress, no step waiting to start, and no goal change to settle asks for the next step again, as a restart does.
 
 An agent gets its persona on `agent/created`: the goal-dialogue prompt, the tutoring prompt with the step's learning context, or the decision prompt. The context numbers each completion standard with the index the evidence tool takes and names an action kind or a mastery state in words rather than in the stored enumeration. The conversation of a step that ended carries a note that asks for no more evidence.
@@ -78,10 +82,10 @@ The decision is one agent whose tools are masked to `submit_next_step`. A submis
 |---|---|
 | `src/index.ts` | The service: conversations, evidence, verification, the decision, export and restore. |
 | `src/config.ts` | The deployment-varying choices and the default of each. |
-| `src/domain.ts` | Pure rules: coverage of the standards, mastery, the derived state, validation of a decision. |
+| `src/domain.ts` | Pure rules: coverage of the standards, mastery, the derived state, validation of a decision and of a card. |
 | `src/store.ts`, `src/schema.ts` | The SQLite tables and every query. |
 | `src/prompts.ts`, `src/tools-goal.ts`, `src/tools-teach.ts` | What each model session reads and may call. |
-| `src/runtime-tools.ts` | The three tools registered into one agent's scope: the decision submitter, the verification submitter, and the snippet runner. |
+| `src/runtime-tools.ts` | The tools registered into one agent's scope: the card, the decision submitter, the verification submitter, and the snippet runner. |
 
 </details>
 
@@ -94,7 +98,7 @@ The decision is one agent whose tools are masked to `submit_next_step`. A submis
 
 #### What the model sees
 
-Each learning agent receives one complete persona in place of the harness persona: the goal-dialogue prompt, the tutoring prompt with the step's learning context, or the decision prompt. The next-step decision additionally receives the rendered learning state as its user turn, and the verification instruction reaches the tutoring agent as an `instructions` context message. A submission the model gets wrong comes back to it as the tool's refusal, naming the field.
+Each learning agent receives one complete persona in place of the harness persona: the goal-dialogue prompt, the tutoring prompt with the step's learning context, or the decision prompt. The next-step decision additionally receives the rendered learning state as its user turn, and the verification instruction reaches the tutoring agent as an `instructions` context message. A submission the model gets wrong comes back to it as the tool's refusal, naming the field. An answer the learner gives a card reaches the agent as the learner's turn, and the turn the card ended is not resumed: the agent is asked again when the learner answers.
 
 #### Token effect
 
@@ -112,6 +116,7 @@ The persona is stable for the life of a session, so its prefix stays reusable. A
 - **Consumer-visible gap** — a branch counts an action's evidence against its minimum criteria by index, so actions inside a branch are told to reuse the branch's criteria list.
 - **Consumer-visible gap** — `modelConfigured` asks only whether the route in use lists the model in use (`ctx.llm.isModelInCatalog`). Nothing calls the route: a gateway that is not running, or a stored key the provider refuses, is reported as configured, and the conversation fails with that call's error.
 - **Consumer-visible gap** — an agent that is already open keeps the model it was created with; a model chosen later reaches the next decision and new conversations.
+- **Consumer-visible gap** — a backup holds no cards. After a backup is restored or the data is cleared, the cards of the conversations that remain show as unanswered and refuse an answer.
 
 <a id="dev-note"></a>
 ### Dev Note

@@ -2674,7 +2674,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-learning`
 
 - `inject`: `agents` · `sessions` · `agentDefaultModel` · `agentPresets` · `llm`
-- `source`: [`packages/learning/learning/src/index.ts:107`](../packages/learning/learning/src/index.ts)
+- `source`: [`packages/learning/learning/src/index.ts:113`](../packages/learning/learning/src/index.ts)
 
 ```ts config-catalog
 /** Deployment-varying choices of the learning agent; each one is optional and has a default. */

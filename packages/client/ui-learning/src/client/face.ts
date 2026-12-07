@@ -7,6 +7,7 @@ import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the model catalog the Models page's learning row lists.
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { GapFlagId, LearningExport } from '@deepseek-ai/dsh-learning/types'
+import type { CardFace } from './card-board.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { LearningModel, LearningView, StatusColumnPresentation } from './model.ts'
 
@@ -67,6 +68,22 @@ export interface LearningInjected {
   watchCatalog: (listener: () => void) => () => void
   /** Choose the model every next-step decision and every new learning conversation uses. */
   chooseModel: (provider: string, model: string) => Promise<boolean>
+}
+
+/**
+ * Build the face of every card shown in one conversation.
+ * @param model - the plugin's learning model.
+ * @param sessionId - the conversation.
+ * @returns the face the renderer binds to each of the conversation's cards.
+ */
+export function cardFace(model: LearningModel, sessionId: SessionId): CardFace {
+  const board = model.cards(sessionId)
+  return {
+    hooks: { cards: board },
+    see: (seq, shown) => { board.see(seq, shown) },
+    reply: (callId, text) => { void model.replyCard(sessionId, callId, text) },
+    answer: (callId, text) => { void model.answerCard(sessionId, callId, text) },
+  }
 }
 
 /** The part of the face the model row on the Models page uses. */
