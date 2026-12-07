@@ -2,8 +2,9 @@
 //   node nstep-real.mjs <outDir>
 // Run "nstep-up.sh --real" first (it costs a few model calls). The test types a goal on the Today page,
 // answers the goal dialogue until the understanding is proposed, confirms it, opens the first step, and
-// works the cards the agent shows: a reply clicked, a choice picked, a fill written, and, the first time a
-// card asks the learner to paste code or its output, a small script pasted into the conversation. What the model
+// works the cards the agent shows: a reply clicked, a choice picked, a fill written, and the code of a code
+// card written, run and handed in on the page. When the agent instead asks for pasted code, a small script is
+// pasted once: that is the model not using a code card, and it is reported. What the model
 // asks varies between runs, so the prepared answers are sent in turn and the test fails if the dialogue
 // wants more than it has. A card the model did not end its turn with is reported, not failed: that is
 // for the prompt to settle. The page URL (with its access token) is read from the server's log and never
@@ -166,7 +167,7 @@ if (go) {
 if (go) {
   // The script is pasted at most once, the first time the agent asks for code.
   let pasted = false
-  go = await step('the learner works the cards: a reply, a choice, a fill, a pasted script', async () => {
+  go = await step('the learner works the cards: a reply, a choice, a fill, a code card, or else a pasted script', async () => {
     for (let turn = 0; turn < 5; turn += 1) {
       if (await openCard().count() === 0) {
         // No card to work: the learner says what they understood, as they would without a card.
@@ -178,10 +179,19 @@ if (go) {
       } else if (await openCard().getAttribute('data-nstep-card') === 'fill') {
         await openCard().getByRole('textbox').fill('把重复的手工操作写成程序，让电脑替我做。')
         await openCard().getByRole('button', { name: '提交', exact: true }).click()
+      } else if (await openCard().getAttribute('data-nstep-card') === 'code') {
+        // The learner writes, runs, and hands in on the page: no other tool, nothing pasted into the chat.
+        const card = openCard()
+        await card.getByRole('textbox', { name: '代码' }).fill('print("我在页面里运行的代码")\nprint(2 + 3)')
+        await card.getByRole('button', { name: '运行', exact: true }).click()
+        await card.getByRole('region', { name: '运行输出' }).waitFor({ timeout: 90000 })
+        console.log(`${stamp()} ran on the page: ${squeeze(await card.getByRole('status').innerText(), 60)}`)
+        await shot(`real-15-code-${turn}`)
+        await card.getByRole('button', { name: '交给智能体', exact: true }).click()
       } else if (!pasted && /贴(给|过来|到|在|上来|进|入)/.test(await openCard().innerText())
         && /代码|脚本|输出/.test(await openCard().innerText())) {
         pasted = true
-        console.log(`${stamp()} pasting a small script`)
+        console.log(`${stamp()} NOTE no code card: the agent asked for pasted code; pasting a small script`)
         await send(CODE)
       } else {
         // The replies of an explanation or a question sit in their own group; a code block has a Copy button too.

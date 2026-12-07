@@ -125,6 +125,31 @@ const steps = [
     await settle(800)
     await shot('14-teaching')
   }],
+  ['a code card runs the learner’s code on the page, and hands it in', async () => {
+    await openCard().getByRole('button', { name: '写一段代码', exact: true }).click()
+    await see('写一行 Python 代码')
+    const card = openCard()
+    const editor = card.getByRole('textbox', { name: '代码' })
+    if (await editor.inputValue() !== 'print("第一步")\n') throw new Error('the code card does not open with its starter code')
+    // The agent judges what ran: nothing can be handed in before a run.
+    if (!await card.getByRole('button', { name: '交给智能体', exact: true }).isDisabled()) throw new Error('code can be handed in before it ran')
+    await editor.fill('print(unknown_name)')
+    await card.getByRole('button', { name: '运行', exact: true }).click()
+    await see('NameError')
+    await settle(400)
+    await shot('14e-code-error')
+    await editor.fill('print("你好，nstep")')
+    await card.getByRole('button', { name: '运行', exact: true }).click()
+    await see('运行完了')
+    await see('你好，nstep')
+    await settle(400)
+    await shot('14f-code-run')
+    await card.getByRole('button', { name: '交给智能体', exact: true }).click()
+    await see('已交给智能体')
+    // The scripted tutor records the code as evidence, as it does a right answer, and ends on its last card.
+    await settle(1500)
+    await shot('14g-code-handed-in')
+  }],
   ['the conversation takes text only', async () => {
     if (await page.getByRole('button', { name: '添加文件或调用指令' }).count()) throw new Error('the add button is still in the composer')
     if (await page.locator('input[type="file"]').count()) throw new Error('the composer still has a file input')

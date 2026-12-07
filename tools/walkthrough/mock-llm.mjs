@@ -55,8 +55,22 @@ const AGAIN = {
 const SECOND = {
   kind: 'explain', title: '第二个要点：放到你自己的工作里',
   body: '挑一件你每周都要做的事，试着指出它的三步。比如「让助手看我每天的日程，记下我开会最多的时段，周五提醒我留出安静时间」。',
-  chips: ['继续', '来一道练习'],
+  chips: ['继续', '来一道练习', '写一段代码'],
 }
+
+/** A code card: the learner writes, runs, and hands in on the page. */
+const CODE_TASK = {
+  kind: 'code', title: '练一练：让程序说一句话',
+  body: '写一行 Python 代码，用 `print` 打印出「第一步」。点「运行」看输出；对了就点「交给智能体」。',
+  starter: 'print("第一步")\n', chips: ['不知道从哪开始'],
+}
+
+/** The card a step ends on once every standard has evidence; later turns end on it too. */
+const allEvidenced = (count) => ({
+  kind: 'explain', title: '这一步的标准都有证据了',
+  body: `很好，${count === 1 ? '这条' : '两条'}完成标准都有你的原话作证据了。想收尾的话，点右边的「完成这一步」。`,
+  chips: ['好的', '写一段代码'],
+})
 
 /** One question per success standard, in order. */
 const QUESTIONS = [
@@ -236,7 +250,12 @@ function respond(body) {
     if (messages.at(-1)?.role === 'tool' && lastTool === 'record_evidence') {
       if (evidence < criteriaCount) return card(SECOND)
       // Once every standard has evidence, say so; later turns end on the same card.
-      return card({ kind: 'explain', title: '这一步的标准都有证据了', body: `很好，${criteriaCount === 1 ? '这条' : '两条'}完成标准都有你的原话作证据了。想收尾的话，点右边的「完成这一步」。`, chips: ['好的'] })
+      return card(allEvidenced(criteriaCount))
+    }
+    // Code handed in from a code card is the learner's own product: it is evidence, as a right answer is.
+    if (lastUser.includes('我在卡片里写了代码')) {
+      const code = lastUser.split('```')[1]?.replace(/^python\n/, '') ?? lastUser
+      return { tool: { name: 'record_evidence', arguments: { concept: 'Agent 基本循环', evidenceType: 'code', content: code, outcome: 'pass', criteria: [0] } } }
     }
     // A right answer is evidence; a wrong one gets the point said another way.
     if (lastUser === question.options[0]) {
@@ -245,9 +264,10 @@ function respond(body) {
     if (question.options.slice(1).includes(lastUser)) return card(AGAIN)
     if (made.includes('show_card')) {
       if (lastUser === '给个例子' && !everything.includes('你每天上午十点都会回邮件')) return card(EXAMPLE)
+      if (lastUser === '写一段代码') return card(CODE_TASK)
       if (['继续', '来一道练习', '再试一次', '没听懂，再讲一遍'].includes(lastUser)) return card(choiceFor(question))
       // A step whose standards were all evidenced ends on the card that says so.
-      if (evidence >= criteriaCount) return card({ kind: 'explain', title: '这一步的标准都有证据了', body: `很好，${criteriaCount === 1 ? '这条' : '两条'}完成标准都有你的原话作证据了。想收尾的话，点右边的「完成这一步」。`, chips: ['好的'] })
+      if (evidence >= criteriaCount) return card(allEvidenced(criteriaCount))
       return card({ kind: 'explain', title: '先接着这一步', body: '这一步还在进行。点下面的按钮告诉我你想怎么继续，或者直接说你卡在哪里。', chips: ['继续', '来一道练习'] })
     }
     return card(INTRO)
