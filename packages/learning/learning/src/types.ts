@@ -27,6 +27,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'learning/no-gap': Record<string, never>
     /** The file is not a learning backup this build understands. */
     'learning/bad-backup': Record<string, never>
+    /** A questionnaire answer is not one of the options its step offers. */
+    'learning/bad-preferences': Record<string, never>
     /** The model choice names no provider or no model. */
     'learning/invalid-model': Record<string, never>
     /** The provider does not offer the chosen model. */
@@ -39,6 +41,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'learning/bad-code': Record<string, never>
     /** The code was never run, or changed since its last run. */
     'learning/no-run': Record<string, never>
+    /** The waiting next step does not come in that size, or no next step waits. */
+    'learning/no-offer': Record<string, never>
+    /** A step was asked to start while its goal is paused. */
+    'learning/paused': Record<string, never>
   }
 }
 
@@ -167,7 +173,10 @@ export interface LearningGoalChange extends LearningGoalEvent {
   proposal: LearningGoalProposal | null
 }
 
-/** A goal understanding or revision proposed by the agent and awaiting the learner's confirmation. */
+/**
+ * A goal understanding or revision proposed by the agent and awaiting the learner's confirmation.
+ * The scope and the limits are empty for a proposal submitted before they existed.
+ */
 export interface LearningGoalProposal {
   id: string
   kind: 'create' | 'revise'
@@ -178,7 +187,36 @@ export interface LearningGoalProposal {
   expectations: string
   timeConstraint: string
   changeReason: string
+  /** What the goal covers, one point a line. */
+  scope: string[]
+  /** What the learner asked to leave out, one point a line. */
+  limits: string[]
   createdAt: string
+}
+
+/** How big a bite one next step takes: one small point, one whole point, or a whole stage. */
+export type LearningStepSize = 'small' | 'standard' | 'large'
+
+/** How hard a next step is for this learner; a small step can still be a hard one. */
+export type LearningStepDifficulty = 'gentle' | 'moderate' | 'stretch'
+
+/** The same next step at another of its sizes, beside the size the agent recommends. */
+export interface LearningStepOffer {
+  actionType: LearningActionType
+  title: string
+  /** One sentence on what the step has the learner do at this size. */
+  summary: string
+  /** The few things the step has the learner do at this size, one short line each. */
+  tasks: string[]
+  description: string
+  /** Who this size suits now. */
+  rationale: string
+  successCriteria: string[]
+  estimatedMinutes: number | null
+  relatedKnowledge: string[]
+  toolTier: LearningToolTier
+  size: LearningStepSize
+  difficulty: LearningStepDifficulty
 }
 
 /** One learning action: the next step, a finished step, or a step inside a branch. */
@@ -189,12 +227,25 @@ export interface LearningAction {
   actionType: LearningActionType
   title: string
   description: string
+  /** One sentence on what the step has the learner do; empty for a step decided before it was written down. */
+  summary: string
+  /** The few things the step has the learner do, one short line each. */
+  tasks: string[]
   /** Why the agent chose this action. */
   rationale: string
   /** Verifiable conditions; evidence must cover every one before the action completes. */
   successCriteria: string[]
   estimatedMinutes: number | null
   toolTier: LearningToolTier
+  /** How big a bite the step takes; null for a step decided before steps came in sizes. */
+  size: LearningStepSize | null
+  /** How hard the step is for the learner; null for a step decided before steps carried one. */
+  difficulty: LearningStepDifficulty | null
+  /**
+   * The same next step at its two other sizes, while the step waits to be started. A step that was
+   * started, and one put back after a branch, comes without them.
+   */
+  alternatives: LearningStepOffer[]
   status: LearningActionStatus
   verifyFailedCount: number
   /** Order in which the agent proposed this action within its goal. */
@@ -323,6 +374,33 @@ export interface LearningModelChoice {
   readonly model: string
 }
 
+/** How much time the learner can usually give one sitting. */
+export type LearningTimeBudget = 'fragments' | 'weekly_sessions' | 'weekend' | 'variable' | 'unsure'
+
+/** The shape of the goal the learner holds before the goal dialogue names it. */
+export type LearningGoalShape = 'concrete' | 'systematic' | 'curious' | 'required' | 'habit'
+
+/** What the learner does when a new subject blocks them. */
+export type LearningStuckStyle = 'try' | 'example' | 'ask' | 'pause' | 'frustrated'
+
+/** How much structure the learner wants before acting. */
+export type LearningGuidance = 'direct' | 'choice' | 'map' | 'explore' | 'ask'
+
+/** How the learner wants a finished attempt discussed. */
+export type LearningFeedback = 'blunt' | 'sandwich' | 'sample' | 'explain' | 'action'
+
+/**
+ * The welcome questionnaire's answers: what shapes how this learner is taught, independent of what
+ * they learn. Stored before any goal exists, unlike {@link LearningProfileText}.
+ */
+export interface LearningPreferences {
+  timeBudget: LearningTimeBudget
+  goalShape: LearningGoalShape
+  stuckStyle: LearningStuckStyle
+  guidance: LearningGuidance
+  feedback: LearningFeedback
+}
+
 /** Everything the Today page, the right column, and the Goal page render. */
 export interface LearningSnapshot {
   /** Grows on every stored change; equal values mean an unchanged snapshot. */
@@ -335,6 +413,8 @@ export interface LearningSnapshot {
   modelConfigured: boolean
   /** The learner's baseline, expectations, and time, as the goal dialogue recorded them. */
   profile: LearningProfileText | null
+  /** The welcome questionnaire's answers, or null before the learner answers it. */
+  preferences: LearningPreferences | null
   goal: LearningGoal | null
   goalProposal: LearningGoalProposal | null
   /** True while a suggested pause waits for the learner. */
@@ -386,6 +466,8 @@ export interface LearningExport {
   version: number
   exportedAt: string
   profile: LearningProfileText | null
+  /** The welcome questionnaire's answers; null for a backup taken before the learner answered it. */
+  preferences: LearningPreferences | null
   goals: LearningGoal[]
   goalEvents: LearningGoalChange[]
   actions: LearningAction[]
@@ -405,6 +487,8 @@ export interface GoalProposalSubmission {
   expectations: string
   timeConstraint: string
   changeReason: string
+  scope: string[]
+  limits: string[]
 }
 
 /** One evidence record the tutoring agent submits with `record_evidence`. */
@@ -457,11 +541,23 @@ export interface VerificationResult {
 export interface NextActionProposal {
   actionType: LearningActionType
   title: string
+  /** One sentence on what the step has the learner do. */
+  summary: string
+  /** The few things the step has the learner do, one short line each. */
+  tasks: string[]
   description: string
   estimatedMinutes: number | null
   successCriteria: string[]
   relatedKnowledge: string[]
   toolTier: LearningToolTier
+  size: LearningStepSize
+  difficulty: LearningStepDifficulty
+}
+
+/** The same next action at another of its sizes. */
+export interface AlternativeActionProposal extends NextActionProposal {
+  /** Who this size suits now. */
+  rationale: string
 }
 
 /** The branch proposed by the next-step decision. */
@@ -490,6 +586,8 @@ export interface NextStepSubmission {
   sessionSummary: string
   knowledgeUpdates: KnowledgeUpdate[]
   nextAction: NextActionProposal | null
+  /** The same next step at its two other sizes; empty for a decision that names no action to take, and for a question. */
+  alternativeActions: AlternativeActionProposal[]
   branchProposal: BranchProposal | null
 }
 
@@ -550,6 +648,7 @@ export interface DecisionContext {
   triggerDetail: string
   goal: DecisionGoal
   profile: LearningProfileText
+  preferences: LearningPreferences | null
   knowledge: DecisionKnowledge[]
   recentEvidence: DecisionEvidence[]
   actionHistory: DecisionAction[]

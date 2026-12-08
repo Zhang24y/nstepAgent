@@ -11,7 +11,9 @@ import type { VerificationPort } from '../src/runtime-tools.ts'
 import type { NextStepSubmission } from '../src/types.ts'
 
 const pause = { decision: 'pause', rationale: '先停一停', confidence: null, sessionSummary: '', knowledgeUpdates: [] }
-const start = { decision: 'start_learning', rationale: 'x', confidence: 0.8, sessionSummary: '', knowledgeUpdates: [], nextAction: { actionType: 'learn', title: '理解变量', description: '读一节' } }
+// One step with every field the schema requires; the tool's port, not the tool, checks the rules.
+const step = { actionType: 'learn', title: '理解变量', summary: '先弄懂变量', description: '读一节', size: 'standard', difficulty: 'moderate' }
+const start = { decision: 'start_learning', rationale: 'x', confidence: 0.8, sessionSummary: '', knowledgeUpdates: [], nextAction: step }
 
 /** A run context for one direct call: the identity the executor would assign, and the two commands a tool may give. */
 const runContext = (name = 'submit_next_step') => {
@@ -53,7 +55,7 @@ describe('submit_next_step', () => {
     const { exec, concludeTurn } = runContext()
     const attempt = createNextStepTool({ accept, rejected })
     await expect(attempt.execute({ ...pause, nextAction: null }, exec)).rejects.toMatchObject({ name: 'ToolArgsError' })
-    await expect(attempt.execute({ ...start, nextAction: { actionType: 'learn', title: 'a', description: 'b', rationale: '放错了' } }, exec)).rejects.toBeInstanceOf(ToolArgsError)
+    await expect(attempt.execute({ ...start, nextAction: { ...step, rationale: '放错了' } }, exec)).rejects.toBeInstanceOf(ToolArgsError)
     expect(rejected.mock.calls.map(call => call[0])).toEqual([
       '"nextAction" must be an object',
       '"nextAction.rationale" is not a declared property (additionalProperties: false)',
@@ -138,6 +140,17 @@ describe('run_snippet', () => {
     })
     const bash = await trimmed.execute({ language: 'bash', code: "echo '开始'; printf 'x%.0s' {1..300}; echo; echo '结束' >&2" }, run())
     expect(bash).toMatchObject({ language: 'bash', exitCode: 0, stderr: '结束\n', stdout: expect.stringMatching(/^x{199}\n$/) as string })
+  })
+
+  it('keeps the run directory out of the paths a program names', async () => {
+    // A runner names the file it runs by its full path, and that path is the product's own directory; the output
+    // starts at the file's name, on either stream.
+    expect(await tool().execute({ language: 'python', code: 'print(__file__)' }, run())).toMatchObject({ stdout: 'main.py\n', stderr: '' })
+    expect(await tool().execute({ language: 'javascript', code: "console.log(require('node:path').resolve(__filename))" }, run()))
+      .toMatchObject({ stdout: 'main.js\n', stderr: '' })
+    const failed = await tool().execute({ language: 'python', code: 'print(__name__, __file__)\nraise NameError("x")' }, run())
+    expect(failed).toMatchObject({ exitCode: 1, stdout: '__main__ main.py\n', stderr: expect.stringContaining('File "main.py", line 2') as string })
+    expect(JSON.stringify(failed)).not.toContain(directory)
   })
 
   it('tells the model what happened as one line of JSON', () => {

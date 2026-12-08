@@ -9,7 +9,8 @@ import { decideRequests, finishStep, GOAL, proposeGoal, settleDecision, signal, 
 
 /** The decision that asks the learner to pause the goal. */
 const PAUSE: NextStepSubmission = {
-  decision: 'pause', rationale: '用户这一周很忙，建议先停一停。', confidence: 0.6, nextAction: null, branchProposal: null, sessionSummary: '', knowledgeUpdates: [],
+  decision: 'pause', rationale: '用户这一周很忙，建议先停一停。', confidence: 0.6, nextAction: null, alternativeActions: [], branchProposal: null,
+  sessionSummary: '', knowledgeUpdates: [],
 }
 
 /** A practice step, as every script here goes on with. */

@@ -1,0 +1,494 @@
+/* A step as the Today page and the status column show it, and the sizes a waiting step comes in.
+   Tokens only, on the 4/8 grid. */
+
+/* ---- one step: what it has the learner do, what counts as done, how big it is ---- */
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* The small line above a title: a kind, a step number, a branch, a state. */
+.eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font: var(--dsw-font-xxs-strong-12);
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* A title that wraps shares its characters between its lines: no orphan on the last one. */
+
+.title {
+  text-wrap: balance;
+  margin: 0;
+  font: var(--dsw-font-l-20);
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  margin: 0;
+  font: var(--dsw-font-s-14);
+  line-height: 24px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The few things the step has the learner do, each led by a brand dot. */
+.tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font: var(--dsw-font-s-14);
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.task {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.taskDot {
+  flex: none;
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-brand-primary);
+}
+
+.criteria {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.criteriaHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+}
+
+.count {
+  flex: none;
+  font: var(--dsw-font-xxs-12);
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* How many of the standards passing evidence covers: one thin line, never a chart, and none drawn before the first evidence. */
+.bar {
+  height: 4px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-interactive-bg-hover);
+  overflow: hidden;
+}
+
+.bar[data-empty] {
+  visibility: hidden;
+}
+
+.bar > span {
+  display: block;
+  width: var(--step-progress, 0%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--dsw-alias-brand-primary);
+  transition: width var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar > span {
+    transition: none;
+  }
+}
+
+/* Difficulty and time, in one line, each set off from the next by a dot. */
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 0;
+  font: var(--dsw-font-xs-13);
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* The status column has less room and sits beside a conversation: the same step in a smaller type, and
+   without the things the step has the learner do, which the conversation's cards say as they come. */
+.facts[data-density='panel'] {
+  gap: 12px;
+}
+
+.facts[data-density='panel'] .eyebrow {
+  margin-bottom: 8px;
+}
+
+.facts[data-density='panel'] .title {
+  font: var(--dsw-font-base-16);
+  line-height: 22px;
+}
+
+.facts[data-density='panel'] .summary {
+  font: var(--dsw-font-xs-13);
+  line-height: 20px;
+}
+
+/* ---- the sizes a waiting step comes in ---- */
+
+/* Above the cards: the branch the step lies in, when it lies in one, and the choice's own heading. */
+.choicesHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0 4px;
+}
+
+/* On the Today page the choice is the page's subject; in the status column it is a group's name. */
+.cards:not([data-rows]) > .choicesHeading {
+  font: var(--dsw-font-m-18);
+  font-weight: 500;
+  line-height: 24px;
+  letter-spacing: 0;
+  color: var(--dsw-alias-label-primary);
+}
+
+.choicesHeading {
+  margin: 0;
+  font: var(--dsw-font-xxs-strong-12);
+  letter-spacing: 0.04em;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* In the column's rows the heading lines up with the rows beneath it. */
+.cards[data-rows] .choicesHead {
+  padding: 0;
+}
+
+/* On the Today page: one card per size, smallest first; a narrow column stacks them. */
+.cards {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cardList {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+@container (width < 520px) {
+  .cardList {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cardTitle {
+    min-height: 0;
+  }
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 16px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The size the agent recommends: one accent edge, never a tinted field. */
+.card[data-recommended] {
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.size {
+  font: var(--dsw-font-xxs-strong-12);
+  letter-spacing: 0.04em;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.card[data-recommended] .size {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* How big a bite a size is: three marks, as many filled as the size sits high among the three. */
+.bite {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+  align-items: center;
+}
+
+.bite > i {
+  box-sizing: border-box;
+  width: 12px;
+  height: 4px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.bite > i[data-on] {
+  background: var(--dsw-alias-brand-primary);
+}
+
+/* A title that wraps shares its characters between its lines: no orphan on the last one. */
+
+/* Side by side, a title of two lines keeps the three summaries on one line. */
+.cardTitle {
+  min-height: 44px;
+  text-wrap: balance;
+  margin: 0;
+  font: var(--dsw-font-base-16);
+  font-weight: 500;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.cardSummary {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font: var(--dsw-font-xs-13);
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.cardFoot {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.cardMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 0;
+  font: var(--dsw-font-xxs-12);
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.cardButton {
+  width: 100%;
+}
+
+/* Under the cards: the sizes beside each other, a row a size, each with the one sentence that says who it is for. */
+.compare {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* The size's name and its sentence share a line; the recommended size has one accent edge, as its card does. */
+.compareRow {
+  display: grid;
+  grid-template-columns: 2.5em minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  padding-left: 10px;
+  border-left: 2px solid transparent;
+}
+
+.compareRow[data-recommended] {
+  border-left-color: var(--dsw-alias-brand-primary);
+}
+
+.compareName {
+  font: var(--dsw-font-xxs-strong-12);
+  letter-spacing: 0.04em;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.compareRow[data-recommended] .compareName {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* A sentence has two lines here; what it does not hold by then is read on hover, and in the folded brief. */
+.compareText {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font: var(--dsw-font-xs-13);
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+/* In the status column: one row per size; the row is the control that starts it. */
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.row {
+  display: flex;
+  /* The size and the recommended mark sit on the line of the title, not between the title and its meta. */
+  align-items: flex-start;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  /* Every size is a choice of its own, so every row reads as one to click. */
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .row:hover:not(:disabled) {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.row:active:not(:disabled) {
+  background-color: var(--dsw-alias-interactive-bg-active);
+}
+
+.row:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* The recommended size is set apart by its edge, as the recommended card on the Today page is. */
+.row[data-recommended] {
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+/* The size, in an outline the eye picks out before it reads the title. */
+.rowSize {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 36px;
+  min-height: 22px;
+  margin-top: 1px;
+  padding: 0 6px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: 999px;
+  corner-shape: round;
+  font: var(--dsw-font-xxs-strong-12);
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.row[data-recommended] .rowSize {
+  border-color: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-label-primary);
+}
+
+.rowBody {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+/* That the row starts its size, said the way a row that opens something says it. */
+.rowGo {
+  flex: none;
+  margin-top: 2px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* A title that wraps shares its characters between its lines: no orphan on the last one. */
+
+.rowTitle {
+  text-wrap: balance;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font: var(--dsw-font-s-strong-14);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* The title sizes share, said once above their rows. */
+.rowsTitle {
+  margin: 0 0 2px 2px;
+  font: var(--dsh-font-s-strong-14);
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* The one sentence of a size, where sizes share their title: a sentence, not set as a title. */
+.rowTitle[data-sentence] {
+  font: var(--dsw-font-xs-13);
+  line-height: 20px;
+}
+
+.rowMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  font: var(--dsw-font-xxs-12);
+  line-height: 18px;
+}

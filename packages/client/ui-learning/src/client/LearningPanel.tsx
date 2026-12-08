@@ -12,15 +12,15 @@ import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/c
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: the locale plugin's Context merge.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-import type { LearningAction, LearningSnapshot } from '@deepseek-ai/dsh-learning/types'
+import type { LearningAction, LearningGoal, LearningKnowledgeItem, LearningSnapshot, LearningStepSize } from '@deepseek-ai/dsh-learning/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { GapCard, GoalProposalCard, PauseProposalCard, ReturnMainlineButton } from './decisions.tsx'
 import type { LearningInjected } from './face.tsx'
-import {
-  CriteriaList, KnowledgeList, PathList, StreamStatus, TypeTag, Working, actionTypeLabel, coveredIndexes,
-  type LearningT,
-} from './parts.tsx'
+import { KnowledgeList, PathList, StreamStatus, Working, actionStatusLabel, coveredIndexes, type LearningT } from './parts.tsx'
+import { item, line } from './present.ts'
+import { StepFacts, StepRows } from './step.tsx'
 import css from './LearningPanel.module.css'
+import shared from './shared.module.css'
 
 /** What the content changes: every write except the two that only the column's occupant makes. */
 export type PanelInjected = Omit<LearningInjected, 'presentColumn' | 'reportDockable'>
@@ -31,8 +31,10 @@ export type LearningPanelProps = PropsLocale<'learning'> & InjectFace<PanelInjec
   inConversation: boolean
   /** The conversation on screen while the conversation fills the main column. */
   onScreenSession: SessionId | null
-  /** Whether the Today page fills the main column; it shows the decision cards itself. */
+  /** Whether the Today page fills the main column; it shows the decision cards and the next step itself. */
   onToday: boolean
+  /** Whether the Goal page fills the main column; it shows the goal, the path, and the knowledge itself. */
+  onGoal?: boolean | undefined
   /** Whether the column covers the conversation instead of sitting beside it. */
   overlay: boolean
 }
@@ -46,12 +48,21 @@ type PanelActions = Omit<PanelInjected, 'hooks'>
  * @returns the column's content.
  */
 export function LearningPanel({
-  useLearning, t, inConversation, onScreenSession, onToday, overlay, ...actions
+  useLearning, t, inConversation, onScreenSession, onToday, onGoal = false, overlay, ...actions
 }: LearningPanelProps): ReactNode {
   const headingId = useId()
   const snapshot = useLearning(view => view.snapshot)
   const connection = useLearning(view => view.connection)
   const busy = useLearning(view => view.pending > 0)
+  // The Today page and the Goal page say a failed request themselves; beside a conversation the column is
+  // where the action was taken, so it says it there.
+  const notice = useLearning(view => (inConversation ? view.notice : null))
+  // The one action of a step in progress stays in reach while the rest of the column scrolls.
+  // The way to finish the step in progress belongs to the conversation of that step: beside the conversation of
+  // another step it would finish a step the learner is not looking at.
+  const onHand = snapshot?.currentAction?.sessionId === onScreenSession
+  const inProgress = connection === 'live' && snapshot !== null && inConversation && onHand && snapshot.currentAction?.status === 'in_progress'
+  const uncovered = inProgress ? uncoveredCount(snapshot) : null
   return (
     <div className={css.panel}>
       <header className={css.header}>
@@ -68,7 +79,7 @@ export function LearningPanel({
       </header>
       <div className={css.scroll}>
         <StreamStatus
-          notice={null}
+          notice={notice}
           connection={connection}
           dismissNotice={actions.dismissNotice}
           reconnect={actions.reconnect}
@@ -82,27 +93,75 @@ export function LearningPanel({
             inConversation={inConversation}
             onScreenSession={onScreenSession}
             onToday={onToday}
+            onGoal={onGoal}
             t={t}
             {...actions}
           />
         )}
       </div>
+      {uncovered !== null && (
+        <footer className={css.foot}>
+          <Button variant="primary" className={css.wide} disabled={busy} onClick={() => { void actions.complete() }}>
+            {t('panel.complete')}
+          </Button>
+          {uncovered > 0 && <p className={css.muted}>{t('panel.completeHint', { n: uncovered })}</p>}
+        </footer>
+      )}
     </div>
   )
 }
 
-/** Every group of the column for one learning state. */
-function Body({ snapshot, busy, inConversation, onScreenSession, onToday, t, ...actions }: {
+/** How many knowledge items the column lists; the Goal page lists them all. */
+const KNOWLEDGE_SHOWN = 6
+
+/**
+ * The knowledge the column reports: what the learner has shown something of. An item nothing was ever
+ * recorded against says only that it was never assessed; the Goal page lists it with the rest.
+ * @param knowledge - the goal's knowledge.
+ * @returns the items with a mastery beyond `unknown`.
+ */
+function shownKnowledge(knowledge: readonly LearningKnowledgeItem[]): LearningKnowledgeItem[] {
+  return knowledge.filter(item => item.mastery !== 'unknown')
+}
+
+/** No standard of a step has evidence on show: the column keeps no evidence of a step that is not the one on hand. */
+const NO_EVIDENCE: ReadonlySet<number> = new Set()
+
+/** How many of the step in progress's standards have no evidence yet; 0 beside any other step. */
+function uncoveredCount(snapshot: LearningSnapshot): number {
+  const current = snapshot.currentAction
+  /* v8 ignore next -- the footer that asks is shown for a step in progress alone */
+  if (current === null || current.status !== 'in_progress') return 0
+  const covered = coveredIndexes(snapshot.evidence)
+  return current.successCriteria.filter((_criterion, index) => !covered.has(index)).length
+}
+
+/**
+ * Every group of the column for one learning state: what waits for the learner to decide, then the goal
+ * and the step, then where the learner stands.
+ */
+function Body({ snapshot, busy, inConversation, onScreenSession, onToday, onGoal, t, ...actions }: {
   snapshot: LearningSnapshot
   busy: boolean
   inConversation: boolean
   onScreenSession: SessionId | null
   onToday: boolean
+  onGoal: boolean
   t: LearningT
 } & PanelActions): ReactNode {
   const stepHeadingId = useId()
+  const visitedHeadingId = useId()
+  const goal = snapshot.goal
   const current = snapshot.currentAction
-  const focus = current ?? snapshot.recommendedAction
+  const recommended = snapshot.recommendedAction
+  const focus = current ?? recommended
+  // The conversation of another step on screen, opened from the list to be read again: the column shows that step
+  // as it stands now, with nothing to do in it. The conversation of the step that finished last is no visit while
+  // no other step is on hand: it is where the learner stands, and beside it the column shows what comes next.
+  const opened = inConversation && onScreenSession !== null && onScreenSession !== focus?.sessionId
+    ? snapshot.recentActions.find(action => action.sessionId === onScreenSession) ?? null
+    : null
+  const visited = opened !== null && (current !== null || opened.id !== snapshot.lastCompleted?.actionId) ? opened : null
   const covered = coveredIndexes(snapshot.evidence)
   const openGap = snapshot.gapFlags.find(flag => flag.status === 'open') ?? null
   const pauseReason = snapshot.pauseProposal
@@ -111,11 +170,9 @@ function Body({ snapshot, busy, inConversation, onScreenSession, onToday, t, ...
   const dialogueOnScreen = snapshot.goalDialogue !== null && snapshot.goalDialogue.sessionId === onScreenSession
   const proposal = inConversation || !dialogueOnScreen ? snapshot.goalProposal : null
   const decisionCount = (proposal !== null ? 1 : 0) + (openGap !== null ? 1 : 0) + (pauseReason !== null ? 1 : 0)
-  const branch = current?.branchId === null || current?.branchId === undefined
+  const branch = current?.branchId == null
     ? null
     : snapshot.branchStack.find(item => item.id === current.branchId) ?? null
-  const depthOf = (action: LearningAction): number | null =>
-    action.branchId === null ? null : snapshot.branchStack.find(item => item.id === action.branchId)?.depth ?? null
   const decline = async (note: string): Promise<void> => {
     await actions.declineGoal(note)
     const target = snapshot.goalDialogue?.sessionId ?? current?.sessionId ?? null
@@ -125,19 +182,24 @@ function Body({ snapshot, busy, inConversation, onScreenSession, onToday, t, ...
   const finished = snapshot.lastCompleted
   const inFinishedStep = finished !== null && snapshot.recentActions
     .find(action => action.id === finished.actionId)?.sessionId === onScreenSession
-  const step = (action: LearningAction, label: string): ReactNode => (
-    <section className={css.group} aria-labelledby={stepHeadingId}>
-      <p className={css.label}>{label}</p>
-      <p className={css.eyebrow}>
-        <TypeTag type={action.actionType} label={actionTypeLabel(t, action.actionType)} />
-        {depthOf(action) !== null && <span>{t('panel.branchTag', { depth: depthOf(action) })}</span>}
-      </p>
-      <h3 className={css.actionTitle} id={stepHeadingId}>{action.title}</h3>
-      {action.description.trim() !== '' && <p className={css.text}>{action.description}</p>}
-    </section>
-  )
+  // Beside the conversation of the step that finished last the line above says it; a page laid over that
+  // conversation is not beside it, and there the path keeps the step.
+  const justFinished = inConversation && inFinishedStep
+  // The path says what the step on show does not: a step that still waits is no step walked, and a path
+  // that holds the step in progress alone says nothing beyond the step's own card.
+  const walked = snapshot.path
+    .filter(step => step.status !== 'recommended' && step.actionId !== current?.id)
+    .filter(step => !justFinished || step.actionId !== finished.actionId)
+  // A step that waits is started only while the goal is active. The Today page shows it in cards of its own;
+  // everywhere else the column offers its sizes.
+  const canStart = goal?.status === 'active'
+  const choosing = canStart && !onToday && current === null && recommended !== null && recommended.alternatives.length > 0
+  // The way to a step that waits to be started, where the column offers its card alone.
+  const wayOn = canStart && current === null && recommended !== null && !onToday && !choosing
+    ? <div className={css.actions}><Button variant="primary" size="sm" onClick={actions.showToday}>{t('panel.goToday')}</Button></div>
+    : null
 
-  if (snapshot.goal === null) {
+  if (goal === null) {
     // A goal is written down only once the dialogue proposes one; until then the column explains the dialogue.
     const dialogue = snapshot.goalDialogue
     return (
@@ -165,6 +227,9 @@ function Body({ snapshot, busy, inConversation, onScreenSession, onToday, t, ...
       </div>
     )
   }
+
+  // Nothing waits for the learner and the step stands on screen: the column opens on the goal the step works towards.
+  const nothingWaiting = decisionCount === 0 && snapshot.decision.phase !== 'failed' && focus !== null
   return (
     <div className={css.body}>
       {/* Decisions: beside the conversation the column is where they are made; on the Today page the page shows them. */}
@@ -218,65 +283,125 @@ function Body({ snapshot, busy, inConversation, onScreenSession, onToday, t, ...
           </div>
         </section>
       )}
+      {nothingWaiting && !onGoal && <GoalLine goal={goal} snapshot={snapshot} showGoal={actions.showGoal} t={t} />}
       {/* In the conversation that just finished a step, the learner has not seen Today: say what became of it. */}
-      {inConversation && current === null && snapshot.recommendedAction !== null && inFinishedStep && (
-        <p className={css.text}>{t('panel.completed', { title: finished.title })}</p>
+      {inConversation && current === null && recommended !== null && inFinishedStep && (
+        <p className={shared.done}>{t('panel.completed', { title: item(finished.title) })}</p>
       )}
-      {focus !== null && step(focus, current === null ? t('panel.nextAction') : t('panel.currentAction'))}
-      {focus === null && <p className={css.text}>{t('panel.noAction')}</p>}
-      {focus !== null && (
-        <section className={css.group} aria-label={t('panel.criteria')}>
-          <p className={css.label}>{t('panel.criteria')}</p>
-          <CriteriaList
-            criteria={focus.successCriteria}
+      {/* The choice comes first: the step's own card follows it, for the learner who wants to read on. */}
+      {choosing && (
+        <>
+          <StepRows
+            action={recommended}
+            depth={depthOf(snapshot, recommended)}
+            busy={busy}
+            onStart={() => { void actions.start() }}
+            onChoose={(size: LearningStepSize) => { void actions.chooseStep(size) }}
+            t={t}
+          />
+          {/* In the conversation, the way to the fuller choice on the Today page stays. */}
+          {inConversation && (
+            <div className={css.actions}>
+              <Button variant="outline" size="sm" onClick={actions.showToday}>{t('panel.detailToday')}</Button>
+            </div>
+          )}
+        </>
+      )}
+      {/* The Today page shows the step in the main column, and a step that waits to be chosen is said by its rows:
+          the column would say it twice. A step in progress is not said beside another step's conversation; a step
+          that waits is, as the way to it names the step then. */}
+      {focus !== null && !onToday && !choosing && (visited === null || current === null) && (
+        <section className={css.step} aria-labelledby={stepHeadingId}>
+          <StepFacts
+            action={focus}
+            depth={depthOf(snapshot, focus)}
+            state={current === null ? undefined : actionStatusLabel(t, current.status)}
             covered={covered}
-            coveredLabel={t('panel.criterionCovered')}
-            pendingLabel={t('panel.criterionPending')}
+            density="panel"
+            headingId={stepHeadingId}
+            t={t}
           />
         </section>
       )}
-      {current === null && snapshot.recommendedAction !== null && !onToday && (
-        <div className={css.actions}>
-          <Button variant="primary" size="sm" onClick={actions.showToday}>{t('panel.goToday')}</Button>
-        </div>
-      )}
-      {inConversation && current !== null && current.status === 'in_progress' && (
-        <div className={css.group}>
-          <Button variant="primary" className={css.wide} disabled={busy} onClick={() => { void actions.complete() }}>
-            {t('panel.complete')}
-          </Button>
-          <p className={css.muted}>{t('panel.completeHint')}</p>
-        </div>
-      )}
-      {inConversation && snapshot.state === 'awaiting_verification' && snapshot.verification !== null && (
-        <section className={css.group}>
-          <p className={css.text}>{t('progress.verifyingBody', { n: snapshot.verification.pendingCriteria.length })}</p>
+      {/* Beside another step's conversation, the way to the step that waits goes with that step's card, before the
+          step on show. */}
+      {visited !== null && wayOn}
+      {visited !== null && (
+        <section className={css.step} aria-labelledby={visitedHeadingId}>
+          <StepFacts
+            action={visited}
+            depth={depthOf(snapshot, visited)}
+            state={actionStatusLabel(t, visited.status)}
+            covered={NO_EVIDENCE}
+            density="panel"
+            headingId={visitedHeadingId}
+            standards={false}
+            t={t}
+          />
         </section>
       )}
+      {/* While a decision is on show, being made, or failed, or while the goal is neither active nor over, a line
+          about the step there is none of would only be noise. */}
+      {focus === null && decisionCount === 0 && snapshot.decision.phase === 'idle' && (goal.status === 'active' || goal.status === 'paused') && (
+        <p className={css.text}>{t('panel.noAction')}</p>
+      )}
+      {/* The Today page shows a waiting step itself; anywhere else the way there is the one thing left to offer. */}
+      {visited === null && wayOn}
+      {/* The conversation of a verification carries the questions itself; the column explains only when it is elsewhere. */}
+      {!inConversation && snapshot.state === 'awaiting_verification' && snapshot.verification !== null && (
+        <p className={css.text}>{t('progress.verifyingBody', { n: snapshot.verification.pendingCriteria.length })}</p>
+      )}
       {branch !== null && (
-        <section className={css.group}>
+        <section className={css.branch}>
           <p className={css.label}>{t('panel.branchTag', { depth: branch.depth })}</p>
-          <p className={css.text}>{t('panel.branchGap', { gap: branch.knowledgeGap })}</p>
-          <p className={css.muted}>{t('panel.branchExit', { condition: branch.exitCondition })}</p>
+          <p className={css.text}>{t('panel.branchGap', { gap: line(branch.knowledgeGap) })}</p>
+          <p className={css.muted}>{t('panel.branchExit', { condition: line(branch.exitCondition) })}</p>
           <div className={css.actions}>
             <ReturnMainlineButton busy={busy} onConfirm={() => { void actions.returnToMainline() }} t={t} />
           </div>
         </section>
       )}
-      {/* Nothing walked and nothing recorded yet: the column then keeps to what there is to decide. */}
-      {snapshot.path.length > 0 && (
+      {/* Where the learner stands: read when asked for, quiet otherwise; the Goal page says all of it itself. */}
+      {!onGoal && walked.length > 0 && (
         <section className={css.group} aria-label={t('panel.path')}>
           <p className={css.label}>{t('panel.path')}</p>
-          <PathList items={snapshot.path} limit={8} emptyLabel={t('panel.pathEmpty')} t={t} />
+          <PathList items={walked} limit={8} emptyLabel={t('panel.pathEmpty')} t={t} />
         </section>
       )}
-      {snapshot.knowledge.length > 0 && (
+      {!onGoal && shownKnowledge(snapshot.knowledge).length > 0 && (
         <section className={css.group} aria-label={t('panel.mastery')}>
           <p className={css.label}>{t('panel.mastery')}</p>
-          <KnowledgeList items={snapshot.knowledge} emptyLabel={t('panel.masteryEmpty')} t={t} />
+          <KnowledgeList items={shownKnowledge(snapshot.knowledge)} limit={KNOWLEDGE_SHOWN} emptyLabel={t('panel.masteryEmpty')} t={t} />
+          {shownKnowledge(snapshot.knowledge).length > KNOWLEDGE_SHOWN && (
+            <p className={css.muted}>{t('panel.masteryMore', { n: shownKnowledge(snapshot.knowledge).length - KNOWLEDGE_SHOWN })}</p>
+          )}
         </section>
       )}
-      <p className={css.tip}>{t('panel.tip')}</p>
     </div>
+  )
+}
+
+/** Depth of the branch a step lies in; null on the mainline. */
+function depthOf(snapshot: LearningSnapshot, action: LearningAction): number | null {
+  return action.branchId === null ? null : snapshot.branchStack.find(item => item.id === action.branchId)?.depth ?? null
+}
+
+/** The goal the step on screen works towards, with the way to its page. */
+function GoalLine({ goal, snapshot, showGoal, t }: {
+  goal: LearningGoal
+  snapshot: LearningSnapshot
+  showGoal: () => void
+  t: LearningT
+}): ReactNode {
+  const done = snapshot.path.filter(step => step.status === 'completed').length
+  return (
+    <button type="button" className={css.goal} onClick={showGoal} title={t('done.viewGoal')}>
+      <span className={css.goalLabel}>{t('panel.goal')}</span>
+      <span className={css.goalTitle}>{item(goal.title)}</span>
+      <span className={css.goalMeta}>
+        {t('panel.stepsDone', { n: done })}
+        {goal.status === 'paused' && <span>{t('goal.status.paused')}</span>}
+      </span>
+    </button>
   )
 }

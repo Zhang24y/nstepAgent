@@ -17,7 +17,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { LearningGoal, LearningGoalEventKind, LearningSnapshot } from '@deepseek-ai/dsh-learning/types'
 import type { LearningInjected } from './face.ts'
-import { KnowledgeList, PathList, Skeleton, StreamStatus, formatDate } from './parts.tsx'
+import { KnowledgeList, PathList, Prose, Skeleton, StreamStatus, formatDate } from './parts.tsx'
+import { item } from './present.ts'
 import css from './GoalPage.module.css'
 import shared from './shared.module.css'
 
@@ -108,23 +109,19 @@ function GoalDetail(
           <div className={shared.stackSm}>
             <p className={css.eyebrow}>
               <Tag tone={STATUS_TONE[goal.status]}>{t(STATUS_KEY[goal.status])}</Tag>
-              <span>{t('goal.version', { n: goal.version })}</span>
+              {/* A version is one of several: the first is the goal itself. */}
+              {goal.version > 1 && <span>{t('goal.version', { n: goal.version })}</span>}
               <span>{t('goal.since', { date: formatDate(goal.createdAt) })}</span>
             </p>
-            <h1 className={css.title} id={titleId}>{goal.title}</h1>
+            <h1 className={css.title} id={titleId}>{item(goal.title)}</h1>
             <dl className={shared.facts}>
-              {goal.description.trim() !== '' && (
-                <div className={shared.factGroup}>
-                  <dt>{t('goal.description')}</dt>
-                  <dd>{goal.description}</dd>
-                </div>
-              )}
               {goal.aiUnderstanding.trim() !== '' && (
                 <div className={shared.factGroup}>
                   <dt>{t('goal.understanding')}</dt>
-                  <dd>{goal.aiUnderstanding}</dd>
+                  <dd><Prose text={goal.aiUnderstanding} className={css.fact} t={t} /></dd>
                 </div>
               )}
+              {/* The description is the agent's brief for the stages that follow; the page shows what the learner confirmed. */}
             </dl>
           </div>
           <div className={css.actions}>
@@ -148,7 +145,7 @@ function GoalDetail(
               <Button variant="primary" disabled={busy} onClick={() => { void actions.resumeGoal() }}>{t('goal.resume')}</Button>
             )}
             {!finished && (
-              <Button variant="ghost" disabled={busy} onClick={() => { setCompleting(true) }}>{t('goal.complete')}</Button>
+              <Button variant="outline" disabled={busy} onClick={() => { setCompleting(true) }}>{t('goal.complete')}</Button>
             )}
           </div>
           {finished && <p className={shared.muted}>{t('goal.completedNote')}</p>}
@@ -165,19 +162,20 @@ function GoalDetail(
               {snapshot.profile.baseline.trim() !== '' && (
                 <div className={shared.factGroup}>
                   <dt>{t('goal.profile.baseline')}</dt>
-                  <dd>{snapshot.profile.baseline}</dd>
+                  <dd><Prose text={snapshot.profile.baseline} className={css.fact} t={t} /></dd>
+                </div>
+              )}
+              {/* The same order as the understanding the learner confirmed: starting point, time, what they want. */}
+              {snapshot.profile.timeConstraint.trim() !== '' && (
+                <div className={shared.factGroup}>
+                  <dt>{t('goal.profile.time')}</dt>
+                  <dd><Prose text={snapshot.profile.timeConstraint} className={css.fact} t={t} /></dd>
                 </div>
               )}
               {snapshot.profile.expectations.trim() !== '' && (
                 <div className={shared.factGroup}>
                   <dt>{t('goal.profile.expectations')}</dt>
-                  <dd>{snapshot.profile.expectations}</dd>
-                </div>
-              )}
-              {snapshot.profile.timeConstraint.trim() !== '' && (
-                <div className={shared.factGroup}>
-                  <dt>{t('goal.profile.time')}</dt>
-                  <dd>{snapshot.profile.timeConstraint}</dd>
+                  <dd><Prose text={snapshot.profile.expectations} className={css.fact} t={t} /></dd>
                 </div>
               )}
             </dl>
@@ -217,7 +215,7 @@ function GoalDetail(
                   <span className={css.eventMeta}>{formatDate(event.confirmedAt ?? event.createdAt, true)}</span>
                   {event.status === 'proposed' && <Tag tone="solid">{t('event.proposed')}</Tag>}
                   {event.status === 'rejected' && <Tag tone="neutral">{t('event.rejected')}</Tag>}
-                  {event.changeReason.trim() !== '' && <p className={css.eventReason}>{event.changeReason}</p>}
+                  {event.changeReason.trim() !== '' && <Prose text={event.changeReason} className={css.eventReason} t={t} />}
                 </li>
               ))}
             </ul>

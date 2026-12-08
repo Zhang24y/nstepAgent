@@ -23,8 +23,12 @@ This application ships nstepAgent. [`src/product.ts`](src/product.ts) is the one
 | Sign-in | off | No welcome window: startup reads the saved language and appearance and opens the workspace |
 | Update service | off | No update menu, and the page receives no update bridge |
 | Terminal command | off | No command-management menu |
+| Plugin installation | off | The profile provides no `pluginManager`; the packaging runtime smoke skips its installation probe |
+| Office documents | off | The profile provides no `officeKit` and loads no `office` skill; the packaging runtime smoke skips its Office probes |
+| Translucent sidebar | off | The macOS window has no sidebar vibrancy: it keeps an opaque fill that follows the color scheme, as the Web and Windows versions do |
+| Quit confirmation | off | Quitting never asks, even while a reply is being written |
 
-The sections below describe the shell with a capability switched on wherever they cover sign-in, the welcome window, updates, or the terminal command. The tests reach those paths through `productWith` in `tests/main-startup.spec.ts`. The learning product reports usage to no one: its profile disables both desktop collection rows (`desktop-product-telemetry`, `product-analytics`).
+The sections below describe the shell with a capability switched on wherever they cover sign-in, the welcome window, updates, the terminal command, or the quit confirmation. The tests reach those paths through `productWith` in `tests/main-startup.spec.ts`, and the packaging runtime smoke through `smokeWith` in `tests/smoke-runtime.spec.ts`. The learning product reports usage to no one: its profile disables both desktop collection rows (`desktop-product-telemetry`, `product-analytics`).
 
 
 ## Table of Contents

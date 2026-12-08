@@ -1,17 +1,26 @@
 // @vitest-environment jsdom
 /** The Today page over a scripted backend: what each state of the goal shows there, and what each control does. */
-import { cleanup, fireEvent } from '@testing-library/react'
+import { cleanup, fireEvent, within } from '@testing-library/react'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { LearningSnapshot } from '@deepseek-ai/dsh-learning/types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FunctionComponent } from 'react'
 import { TodayPage } from '../src/client/TodayPage.tsx'
+import { firstSentence, summaryOf } from '../src/client/present.ts'
 import type { Answer } from './bench.client.ts'
-import { ACTION, BRANCH, CREATED, Feed, GAP, GOAL, IN_BRANCH, KNOWLEDGE, PASSED, PROPOSAL, STARTED, TIME, baseline, bench, common, ok, pathItem, settle, show, snapshot, t } from './bench.client.ts'
+import {
+  ACTION, BRANCH, CREATED, Feed, GAP, GOAL, IN_BRANCH, KNOWLEDGE, OTHER_SIZES, PASSED, PROPOSAL, SIZED, STARTED, TIME,
+  baseline, bench, common, ok, pathItem, refused, settle, show, snapshot, t,
+} from './bench.client.ts'
 
 afterEach(cleanup)
 
 const DIALOGUE = SessionId('session-dialogue')
+
+/** The welcome questionnaire answered: the page then asks what to learn. */
+const ANSWERED = {
+  timeBudget: 'weekly_sessions', goalShape: 'concrete', stuckStyle: 'example', guidance: 'choice', feedback: 'sandwich',
+} as const
 
 /** The goal with its first step recorded. */
 const WITH_GOAL = { goal: GOAL, profile: PROPOSAL, goalEvents: [CREATED], path: [pathItem(1, ACTION.title, 'recommended')] }
@@ -26,8 +35,14 @@ async function arrived<P extends object>(page: FunctionComponent<P>, state: Lear
 }
 
 describe('the Today page', () => {
-  it('asks what to learn on a fresh installation, and opens the goal dialogue with it', async () => {
-    const { view, learning, navigation } = await arrived(TodayPage, snapshot())
+  it('asks the welcome questionnaire on a fresh installation, then what to learn once it is answered', async () => {
+    // A fresh installation has no answers yet: the questionnaire runs before any goal exists.
+    const fresh = await arrived(TodayPage, snapshot())
+    expect(fresh.view.getByRole('button', { name: new RegExp(t('onboard.time.weekly')) })).toBeDefined()
+    expect(fresh.view.queryByPlaceholderText(t('ask.placeholder'))).toBeNull()
+
+    // Once the answers are stored the state is still onboarding, but the page asks what to learn.
+    const { view, learning, navigation } = await arrived(TodayPage, snapshot({ preferences: ANSWERED }))
     expect(view.getByRole('heading', { level: 1 }).textContent).toBe(t('ask.heading'))
     const box = view.getByPlaceholderText(t('ask.placeholder'))
     const start = view.getByRole('button', { name: t('ask.start') })
@@ -46,7 +61,7 @@ describe('the Today page', () => {
 
   it('sends nothing while a request is in flight, nor an empty line', async () => {
     const b = bench()
-    b.follow(baseline(snapshot()))
+    b.follow(baseline(snapshot({ preferences: ANSWERED })))
     const view = show(TodayPage, { ...common(b) })
     await settle()
     const box = view.getByPlaceholderText(t('ask.placeholder'))
@@ -101,7 +116,11 @@ describe('the Today page', () => {
 
   it('shows the goal’s understanding as it waits for the learner', async () => {
     const { view, learning, navigation } = await arrived(TodayPage, snapshot({ goalProposal: PROPOSAL, goalDialogue: { sessionId: DIALOGUE, kind: 'create' } }))
-    expect(view.getByText(PROPOSAL.title).tagName).toBe('SPAN')
+    expect(view.getByText(PROPOSAL.title).tagName).toBe('P')
+    // What the goal covers and leaves out is a list of points, read as one line each.
+    expect(view.getByText(t('proposal.scopeLabel')).tagName).toBe('DT')
+    expect(view.getByText(t('proposal.limitsLabel'))).toBeTruthy()
+    for (const point of [...PROPOSAL.scope, ...PROPOSAL.limits]) expect(view.getByText(point).closest('li')).toBeTruthy()
     fireEvent.click(view.getByRole('button', { name: t('proposal.confirmCreate') }))
     await settle()
     expect(learning.confirmGoal).toHaveBeenCalledOnce()
@@ -162,12 +181,22 @@ describe('the Today page', () => {
     expect(silent.view.getByRole('button', { name: t('blocked.retry') })).toBeTruthy()
   })
 
-  it('offers the decided step to start, or to send back with a reason', async () => {
+  it('offers a step that comes in one size to start, or to send back with a reason', async () => {
     const { view, learning, navigation } = await arrived(TodayPage, snapshot({ ...WITH_GOAL, state: 'waiting_for_action', recommendedAction: ACTION }))
     expect(view.getByRole('heading', { level: 1 }).textContent).toBe(ACTION.title)
-    expect(view.getByText(ACTION.description)).toBeTruthy()
+    // The card is named by that heading, for whoever reads the page by its regions.
+    expect(view.getByRole('region', { name: ACTION.title })).toBeTruthy()
+    // The step is shown by its one sentence and the few things it has the learner do; its full brief waits behind a disclosure.
+    // The sentence is shown without the mark it ends with, as every line of a card is.
+    expect(view.getByText(summaryOf(ACTION))).toBeTruthy()
+    for (const task of ACTION.tasks) expect(view.getByText(task).closest('li')).toBeTruthy()
+    expect(view.getByText(t('step.covered', { done: 0, total: ACTION.successCriteria.length }))).toBeTruthy()
+    // With no evidence yet, the count says so and no progress line is drawn.
+    expect(view.container.querySelector('[data-empty][style*="--step-progress: 0%"]')).toBeTruthy()
+    expect(view.queryByRole('button', { name: t('offer.start') })).toBeNull()
     expect(view.getByText(ACTION.rationale)).toBeTruthy()
     expect(view.getByText(t('action.minutes', { n: ACTION.estimatedMinutes }))).toBeTruthy()
+    expect(view.getByText(t('offer.difficulty.moderate'))).toBeTruthy()
     for (const criterion of ACTION.successCriteria) {
       expect(view.getByText(criterion).textContent).toContain(t('panel.criterionPending'))
     }
@@ -176,7 +205,7 @@ describe('the Today page', () => {
     expect(learning.startAction).toHaveBeenCalledOnce()
     expect(navigation.openSession).toHaveBeenCalledWith('session-step')
     // A reason is typed, then sent with the button or with Enter; an empty one is not sent, and Cancel closes.
-    const adjust = view.getByRole('button', { name: t('action.adjust') })
+    const adjust = view.getByRole('button', { name: t('offer.another') })
     fireEvent.click(adjust)
     expect(adjust.getAttribute('aria-expanded')).toBe('true')
     const reason = view.getByLabelText(t('action.adjustHeading'))
@@ -199,6 +228,79 @@ describe('the Today page', () => {
     fireEvent.change(view.getByLabelText(t('action.adjustHeading')), { target: { value: '   ' } })
     fireEvent.keyDown(view.getByLabelText(t('action.adjustHeading')), { key: 'Enter' })
     expect(learning.adjustAction).toHaveBeenCalledTimes(2)
+  })
+
+  it('offers the decided step in its three sizes, and starts the one the learner picks', async () => {
+    const { view, learning, navigation } = await arrived(TodayPage, snapshot({ ...WITH_GOAL, state: 'waiting_for_action', recommendedAction: SIZED }))
+    expect(view.getByRole('heading', { level: 2 }).textContent).toBe(t('offer.heading'))
+    // Smallest first, whatever size the agent recommended; only one card says it is the recommended one.
+    const cards = view.getAllByRole('article')
+    expect(cards.map(card => within(card).getByRole('heading', { level: 3 }).textContent))
+      .toEqual([OTHER_SIZES[0]!.title, ACTION.title, OTHER_SIZES[1]!.title])
+    expect(view.getAllByText(t('offer.recommended'))).toHaveLength(1)
+    expect(view.getByText(t('offer.recommended')).closest('article')).toBe(cards[1])
+    // Each card shows how big a bite its size is: one mark filled for the smallest, three for the largest.
+    expect(cards.map(card => card.querySelectorAll('i[data-on]').length)).toEqual([1, 2, 3])
+    // Each size says what it has the learner do, how hard and how long it is: no card carries a sentence about who it is for.
+    expect(within(cards[0]!).getByText(summaryOf(OTHER_SIZES[0]!))).toBeTruthy()
+    expect(cards.some(card => card.textContent?.includes(OTHER_SIZES[0]!.rationale))).toBe(false)
+    expect(within(cards[2]!).getByText(t(`offer.difficulty.${OTHER_SIZES[1]!.difficulty}`))).toBeTruthy()
+    expect(within(cards[2]!).getByText(t('action.minutes', { n: OTHER_SIZES[1]!.estimatedMinutes }))).toBeTruthy()
+    // Who each size is for is said once, under the cards, beside the size's name: another size by whom it suits,
+    // the recommended one by its first reason. The whole reason is folded below.
+    const rows = within(view.getByRole('list', { name: t('offer.why') })).getAllByRole('listitem')
+    // Every row ends without the mark a sentence ends with.
+    expect(rows.map(row => row.textContent)).toEqual([
+      t('offer.size.small') + OTHER_SIZES[0]!.rationale.replace(/。$/, ''), t('offer.size.standard') + firstSentence(ACTION.rationale),
+      t('offer.size.large') + OTHER_SIZES[1]!.rationale.replace(/。$/, ''),
+    ])
+    expect(rows.map(row => row.hasAttribute('data-recommended'))).toEqual([false, true, false])
+    expect(view.getByText(ACTION.rationale)).toBeTruthy()
+    fireEvent.click(within(cards[0]!).getByRole('button', { name: t('offer.start') }))
+    await settle()
+    expect(learning.chooseStep).toHaveBeenCalledExactlyOnceWith('small')
+    expect(navigation.openSession).toHaveBeenCalledWith('session-step-chosen')
+    expect(learning.startAction).not.toHaveBeenCalled()
+    // The recommended size is started as the step itself.
+    fireEvent.click(within(cards[1]!).getByRole('button', { name: t('offer.start') }))
+    await settle()
+    expect(learning.startAction).toHaveBeenCalledOnce()
+    expect(learning.chooseStep).toHaveBeenCalledOnce()
+    // A step that carries other sizes but no size of its own lists them all the same.
+    cleanup()
+    const unsized = await arrived(TodayPage, snapshot({ ...WITH_GOAL, state: 'waiting_for_action', recommendedAction: { ...SIZED, size: null } }))
+    const unsizedCards = unsized.view.getAllByRole('article')
+    expect(unsizedCards.map(card => within(card).getByRole('heading', { level: 3 }).textContent))
+      .toEqual([OTHER_SIZES[0]!.title, ACTION.title, OTHER_SIZES[1]!.title])
+    expect(within(unsizedCards[1]!).queryByText(t('offer.size.standard'))).toBeNull()
+    // A step that says no size of its own shows no mark of one.
+    expect(unsizedCards.map(card => card.querySelectorAll('i[data-on]').length)).toEqual([1, 0, 3])
+    // A size the backend refuses leaves the choice as it was and says what went wrong.
+    unsized.learning.chooseStep.mockResolvedValueOnce({ ok: false, error: { code: 'learning/no-offer', message: 'The waiting next step does not come in that size.', details: {} } })
+    fireEvent.click(within(unsizedCards[2]!).getByRole('button', { name: t('offer.start') }))
+    await settle()
+    expect(unsized.view.getByRole('alert').textContent).toContain('The waiting next step does not come in that size.')
+    expect(unsized.view.getAllByRole('article')).toHaveLength(3)
+    // The step can still be sent back from here.
+    fireEvent.click(unsized.view.getByRole('button', { name: t('offer.another') }))
+    fireEvent.change(unsized.view.getByLabelText(t('action.adjustHeading')), { target: { value: '三种都太大了' } })
+    fireEvent.click(unsized.view.getByRole('button', { name: t('action.adjustSend') }))
+    await settle()
+    expect(unsized.learning.adjustAction).toHaveBeenCalledExactlyOnceWith('三种都太大了')
+  })
+
+  it('shows a waiting step with the evidence it took before it was set aside', async () => {
+    const { view } = await arrived(TodayPage, snapshot({ ...WITH_GOAL, state: 'waiting_for_action', recommendedAction: ACTION, evidence: [PASSED] }))
+    expect(view.getByText(t('step.covered', { done: 1, total: 2 }))).toBeTruthy()
+    // The first evidence brings the line: half full.
+    expect(view.container.querySelector('[style*="--step-progress: 50%"]')).toBeTruthy()
+    expect(view.container.querySelector('[data-empty]')).toBeNull()
+  })
+
+  it('says nothing where the recommended size has no reason of its own', async () => {
+    const { view } = await arrived(TodayPage, snapshot({ ...WITH_GOAL, state: 'waiting_for_action', recommendedAction: { ...SIZED, rationale: '  ' } }))
+    const rows = within(view.getByRole('list', { name: t('offer.why') })).getAllByRole('listitem')
+    expect(rows[1]!.textContent).toBe(t('offer.size.standard'))
   })
 
   it('waits while a step is shown as in progress but none is', async () => {
@@ -226,21 +328,18 @@ describe('the Today page', () => {
     }))
     expect(view.getByRole('heading', { level: 1 }).textContent).toBe(STARTED.title)
     expect(view.getByText(t('status.in_progress'))).toBeTruthy()
+    // How far the step is along its standards is said in a count beside them.
+    expect(view.getByText(t('step.covered', { done: 1, total: 2 }))).toBeTruthy()
+    expect(view.getByRole('list', { name: t('action.tasksHeading') })).toBeTruthy()
     expect(view.getByText(ACTION.successCriteria[0]!).textContent).toContain(t('panel.criterionCovered'))
     expect(view.getByText(ACTION.successCriteria[1]!).textContent).toContain(t('panel.criterionPending'))
-    // A step with no time estimate and no tools says nothing of either, and has no branch to leave.
-    expect(view.queryByText(t('action.codeNote'))).toBeNull()
+    // A step with no time estimate says nothing of it, and has no branch to leave.
+    expect(view.queryByText(t('action.minutes', { n: STARTED.estimatedMinutes ?? -1 }))).toBeNull()
     expect(view.queryByRole('button', { name: t('panel.returnMainline') })).toBeNull()
     fireEvent.click(view.getByRole('button', { name: t('progress.resume') }))
     await settle()
     expect(learning.startAction).toHaveBeenCalledOnce()
     expect(navigation.openSession).toHaveBeenCalledWith('session-step')
-    // A step that runs code says so.
-    cleanup()
-    const code = await arrived(TodayPage, snapshot({
-      ...WITH_GOAL, state: 'action_in_progress', currentAction: { ...STARTED, actionType: 'practice', toolTier: 'code' },
-    }))
-    expect(code.view.getByText(t('action.codeNote'))).toBeTruthy()
   })
 
   it('says a verification waits for what is still unproven', async () => {
@@ -252,12 +351,52 @@ describe('the Today page', () => {
     expect(view.getByText(t('status.awaiting_verification'))).toBeTruthy()
   })
 
+  it('names the branch a step offered in its sizes lies in', async () => {
+    const { view } = await arrived(TodayPage, snapshot({ ...WITH_GOAL, state: 'waiting_for_action', recommendedAction: { ...SIZED, branchId: BRANCH.id }, branchStack: [BRANCH] }))
+    expect(view.getByText(t('action.branchTag')).tagName).toBe('SPAN')
+    expect(view.getAllByRole('article')).toHaveLength(3)
+  })
+
+  it('names the branch a step being verified sits in', async () => {
+    const { view } = await arrived(TodayPage, snapshot({
+      ...WITH_GOAL, state: 'awaiting_verification', currentAction: { ...IN_BRANCH, status: 'awaiting_verification' }, branchStack: [BRANCH],
+      verification: { actionId: IN_BRANCH.id, pendingCriteria: [0] },
+    }))
+    expect(view.getByRole('heading', { level: 1 }).textContent).toBe(t('progress.verifyingHeading'))
+    expect(view.getByText(t('action.branchTag'))).toBeTruthy()
+    expect(view.getByText(IN_BRANCH.title)).toBeTruthy()
+  })
+
+  it('shows what a goal covers and leaves out, and reads an older proposal’s scope from its description', async () => {
+    const onlyScope = await arrived(TodayPage, snapshot({ goalProposal: { ...PROPOSAL, limits: [], baseline: '', timeConstraint: '', expectations: '' } }))
+    expect(onlyScope.view.getByText(t('proposal.scopeLabel')).tagName).toBe('DT')
+    expect(onlyScope.view.queryByText(t('proposal.limitsLabel'))).toBeNull()
+    expect(onlyScope.view.queryByText(t('proposal.baselineLabel'))).toBeNull()
+    expect(onlyScope.view.queryByText(t('proposal.expectationsLabel'))).toBeNull()
+    expect(onlyScope.view.queryByText(t('proposal.timeLabel'))).toBeNull()
+    cleanup()
+    const onlyLimits = await arrived(TodayPage, snapshot({ goalProposal: { ...PROPOSAL, scope: [], aiUnderstanding: ' ' } }))
+    expect(onlyLimits.view.queryByText(t('proposal.scopeLabel'))).toBeNull()
+    expect(onlyLimits.view.getByText(t('proposal.limitsLabel'))).toBeTruthy()
+    expect(onlyLimits.view.getByText(PROPOSAL.title)).toBeTruthy()
+    cleanup()
+    // A proposal written before it listed its scope says what it covers in its description: read as a list.
+    const older = await arrived(TodayPage, snapshot({
+      goalProposal: { ...PROPOSAL, kind: 'revise', scope: [], limits: [], changeReason: '  ', description: '- 读写表格\n- **不做**网页' },
+    }))
+    expect(older.view.getByText(t('proposal.scopeFallback')).tagName).toBe('DT')
+    expect([...older.view.getByText(t('proposal.scopeFallback')).nextElementSibling!.querySelectorAll('li')].map(item => item.textContent))
+      .toEqual(['读写表格', '不做网页'])
+    // A revision that says nothing of its reason shows no reason.
+    expect(older.view.queryByText(t('proposal.reasonLabel'))).toBeNull()
+  })
+
   it('offers the way back from a branch, after a confirmation', async () => {
     const { view, learning } = await arrived(TodayPage, snapshot({
       ...WITH_GOAL, state: 'branch_in_progress', currentAction: IN_BRANCH, branchStack: [BRANCH], evidence: [PASSED],
       path: [pathItem(1, ACTION.title, 'paused'), pathItem(2, IN_BRANCH.title, 'in_progress', 1)],
     }))
-    expect(view.getByText(t('action.branchTag', { depth: 1 }))).toBeTruthy()
+    expect(view.getByText(t('action.branchTag'))).toBeTruthy()
     // The control and the confirmation it opens read the same; the confirmation is the one that comes after it.
     const leave = view.getByRole('button', { name: t('panel.returnMainline') })
     fireEvent.click(leave)
@@ -276,12 +415,12 @@ describe('the Today page', () => {
     const waiting = await arrived(TodayPage, snapshot({
       ...WITH_GOAL, state: 'waiting_for_action', recommendedAction: IN_BRANCH, branchStack: [BRANCH],
     }))
-    expect(waiting.view.getByText(t('action.branchTag', { depth: 1 }))).toBeTruthy()
+    expect(waiting.view.getByText(t('action.branchTag'))).toBeTruthy()
     expect(waiting.view.queryByRole('button', { name: t('panel.returnMainline') })).toBeNull()
     // A branch the path no longer lists reads as no branch.
     cleanup()
     const gone = await arrived(TodayPage, snapshot({ ...WITH_GOAL, state: 'waiting_for_action', recommendedAction: IN_BRANCH }))
-    expect(gone.view.queryByText(t('action.branchTag', { depth: 1 }))).toBeNull()
+    expect(gone.view.queryByText(t('action.branchTag'))).toBeNull()
   })
 
   it('revises the goal on request, and resumes a paused one', async () => {
@@ -316,8 +455,13 @@ describe('the Today page', () => {
     const { view, learning, navigation } = await arrived(TodayPage, snapshot({
       ...WITH_GOAL, state: 'action_in_progress', currentAction: STARTED, gapFlags: [GAP, { ...GAP, id: 'flag-0' as typeof GAP.id, status: 'dismissed' }], pauseProposal: true, goalEvents: [pause, CREATED],
     }))
-    expect(view.getByText(t('gap.gap', { gap: GAP.gap }))).toBeTruthy()
-    expect(view.getByText(t('gap.why', { why: GAP.whyItBlocks }))).toBeTruthy()
+    // Each line of the card has its label apart from what it says.
+    expect(view.getByText(t('gap.gapLabel')).tagName).toBe('DT')
+    expect(view.getByText(GAP.gap)).toBeTruthy()
+    expect(view.getByText(t('gap.whyLabel'))).toBeTruthy()
+    expect(view.getByText(GAP.whyItBlocks)).toBeTruthy()
+    expect(view.getByText(t('gap.neededLabel'))).toBeTruthy()
+    expect(view.getByText(GAP.minimumNeeded)).toBeTruthy()
     fireEvent.click(view.getByRole('button', { name: t('gap.accept') }))
     await settle()
     expect(learning.acceptGap).toHaveBeenCalledExactlyOnceWith(GAP.id)
@@ -338,7 +482,7 @@ describe('the Today page', () => {
   it('does not say a decision is running while a reported gap or a suggested pause waits for the learner', async () => {
     const waiting = snapshot({ ...WITH_GOAL, state: 'awaiting_decision' })
     const gap = await arrived(TodayPage, snapshot({ ...waiting, gapFlags: [GAP] }))
-    expect(gap.view.getByText(t('gap.gap', { gap: GAP.gap }))).toBeTruthy()
+    expect(gap.view.getByText(GAP.gap)).toBeTruthy()
     expect(gap.view.queryByText(t('deciding.heading'))).toBeNull()
     // While one is being decided, the page says so beside the card.
     cleanup()
@@ -378,7 +522,7 @@ describe('the Today page', () => {
 
   it('offers a retry while the learning state cannot be reached', async () => {
     const b = bench()
-    const [lost, , back] = b.follow(baseline(snapshot()), new Feed(), new Feed())
+    const [lost, , back] = b.follow(baseline(snapshot({ preferences: ANSWERED })), new Feed(), new Feed())
     const view = show(TodayPage, { ...common(b) })
     // While the first snapshot is on its way, the page says it is loading.
     expect(view.getByRole('status', { busy: true })).toBeTruthy()
@@ -390,5 +534,70 @@ describe('the Today page', () => {
     back.push({ type: 'baseline', state: snapshot({ ...WITH_GOAL, state: 'waiting_for_action', recommendedAction: ACTION }) })
     await settle()
     expect(view.getByRole('heading', { level: 1 }).textContent).toBe(ACTION.title)
+  })
+
+  it('walks the questionnaire one choice at a time, stores the five answers, and never asks for a submit', async () => {
+    const { view, learning } = await arrived(TodayPage, snapshot())
+    const pick = (label: string): void => { fireEvent.click(view.getByRole('button', { name: new RegExp(label) })) }
+    // Step 1 asks about time.
+    expect(view.getByText(t('onboard.step', { step: 1, total: 5 }))).toBeDefined()
+    pick(t('onboard.time.weekly'))
+    expect(view.getByText(t('onboard.step', { step: 2, total: 5 }))).toBeDefined()
+    pick(t('onboard.goal.concrete'))
+    pick(t('onboard.stuck.example'))
+    pick(t('onboard.guidance.choice'))
+    // Nothing is stored before the last answer.
+    expect(learning.savePreferences).not.toHaveBeenCalled()
+    pick(t('onboard.feedback.sandwich'))
+    await settle()
+    // Choosing the last answer submits: there is no separate submit control.
+    expect(learning.savePreferences).toHaveBeenCalledExactlyOnceWith({
+      timeBudget: 'weekly_sessions', goalShape: 'concrete', stuckStyle: 'example', guidance: 'choice', feedback: 'sandwich',
+    })
+  })
+
+  it('goes back without losing an answer already picked', async () => {
+    const { view } = await arrived(TodayPage, snapshot())
+    fireEvent.click(view.getByRole('button', { name: new RegExp(t('onboard.time.fragments')) }))
+    expect(view.getByText(t('onboard.step', { step: 2, total: 5 }))).toBeDefined()
+    fireEvent.click(view.getByRole('button', { name: new RegExp(t('onboard.back')) }))
+    expect(view.getByText(t('onboard.step', { step: 1, total: 5 }))).toBeDefined()
+    // Back on the first step goes nowhere.
+    fireEvent.click(view.getByRole('button', { name: new RegExp(t('onboard.back')) }))
+    expect(view.getByText(t('onboard.step', { step: 1, total: 5 }))).toBeDefined()
+    // The answer picked before still reads as chosen.
+    expect(view.getByRole('button', { name: new RegExp(t('onboard.time.fragments')) }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('lets the questionnaire be skipped, opening the goal dialogue instead', async () => {
+    const { view, learning } = await arrived(TodayPage, snapshot())
+    fireEvent.click(view.getByRole('button', { name: new RegExp(t('onboard.skip')) }))
+    await settle()
+    expect(learning.savePreferences).not.toHaveBeenCalled()
+    expect(learning.sayToGoal).toHaveBeenCalledExactlyOnceWith(t('onboard.skipText'))
+  })
+
+  it('stays on the last step, accepting nothing, while the save fails; a retry can be made', async () => {
+    const b = bench()
+    b.follow(baseline(snapshot()))
+    const failed = Promise.withResolvers<Answer<undefined>>()
+    b.learning.savePreferences.mockImplementationOnce(() => failed.promise)
+    const view = show(TodayPage, { ...common(b) })
+    await settle()
+    const pick = (label: string): void => { fireEvent.click(view.getByRole('button', { name: new RegExp(label) })) }
+    pick(t('onboard.time.weekly'))
+    pick(t('onboard.goal.concrete'))
+    pick(t('onboard.stuck.example'))
+    pick(t('onboard.guidance.choice'))
+    pick(t('onboard.feedback.sandwich'))
+    await settle()
+    // While the save is in flight, choosing another answer does nothing and every card is disabled.
+    const lastCard = view.getByRole('button', { name: new RegExp(t('onboard.feedback.sandwich')) }) as HTMLButtonElement
+    expect(lastCard.disabled).toBe(true)
+    fireEvent.click(lastCard)
+    failed.resolve(refused('learning/storage', 'The answers could not be stored.'))
+    await settle()
+    // The save failed, so the questionnaire stays usable and does not advance on its own.
+    expect(view.getByText(t('onboard.step', { step: 5, total: 5 }))).toBeDefined()
   })
 })

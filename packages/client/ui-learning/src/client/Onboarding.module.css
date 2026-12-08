@@ -1,0 +1,183 @@
+/* The welcome questionnaire: the cards over a centred stage, and the three actions under it.
+   Tokens only; the cards lift on hover and the chosen one keeps the brand outline. */
+
+.page {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  /* The frame's column sizes to its contents, so this page takes the height of the main column itself:
+     the questionnaire is the only thing on screen and belongs in the middle of it. */
+  min-height: calc(100vh - 140px);
+  padding: 0;
+  /* The whole questionnaire is one centred group: cards, then the two actions under them. */
+  align-items: center;
+  justify-content: center;
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  width: 100%;
+  max-width: 760px;
+  padding: 0 24px;
+  overflow-y: auto;
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  max-width: 560px;
+  text-align: center;
+}
+
+.eyebrow {
+  font: var(--dsw-font-xs-13);
+  letter-spacing: 0.06em;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The one sentence that says what this step decides: the question is never asked bare. */
+.why {
+  font: var(--dsw-font-base-16);
+  line-height: 24px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* The five cards, offset as a lifted stack: the widest pick carries the most area. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  grid-auto-rows: minmax(84px, auto);
+  gap: 14px;
+  width: 100%;
+}
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 16px 18px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  box-shadow: var(--dsw-elevation-soft);
+  transition: border-color 0.15s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+/* The first card of every step is the generous one; the rest fill in around it. */
+.card[data-first] {
+  grid-column: span 3;
+  grid-row: span 2;
+}
+
+.card:nth-child(2) { grid-column: span 3; }
+.card:nth-child(3) { grid-column: span 2; }
+.card:nth-child(4) { grid-column: span 2; }
+.card:nth-child(5) { grid-column: span 2; }
+
+.card:hover:not(:disabled) {
+  border-color: var(--dsw-alias-border-l3);
+  box-shadow: var(--dsw-elevation-panel);
+  transform: translateY(-2px);
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+
+.card[aria-pressed='true'] {
+  border-color: var(--dsw-alias-brand-primary);
+  box-shadow: var(--dsw-elevation-panel), 0 0 0 1px var(--dsw-alias-brand-primary);
+}
+
+.card:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.label {
+  font: var(--dsw-font-base-16);
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.card[data-first] .label {
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.note {
+  font: var(--dsw-font-s-14);
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* The chosen card's check, in the brand colour: the only place an answer is marked. */
+.tick {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--dsw-alias-brand-primary-invert);
+  background: var(--dsw-alias-brand-primary);
+  border-radius: 50%;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.15s ease, transform 0.2s ease;
+}
+
+.tick svg {
+  width: 10px;
+  height: 10px;
+}
+
+.card[aria-pressed='true'] .tick {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  max-width: 760px;
+  padding: 8px 24px 0;
+}
+
+/* Narrow frames: one column, no offsets, so a phone reads it as a list. */
+@media (max-width: 720px) {
+  .page { padding: 0; align-items: stretch; justify-content: flex-start; }
+  .stage { padding: 16px 16px 0; gap: 16px; }
+  .actions { padding: 10px 16px 16px; }
+  .cards {
+    grid-template-columns: 1fr;
+    grid-auto-rows: auto;
+    max-width: none;
+  }
+  .card[data-first],
+  .card:nth-child(n) {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .card[data-first] .label { font-size: 15px; line-height: 22px; }
+  .stage { justify-content: flex-start; gap: 20px; }
+}

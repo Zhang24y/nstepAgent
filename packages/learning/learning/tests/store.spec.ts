@@ -22,6 +22,7 @@ import type {
   LearningCodeRun,
   LearningGoal,
   LearningKnowledgeItem,
+  LearningStepOffer,
 } from '../src/types.ts'
 
 const roots: string[] = []
@@ -51,8 +52,8 @@ const goal = (id: string, status: LearningGoal['status'] = 'active'): LearningGo
 
 const action = (goalId: string, sequence: number, patch: Partial<LearningAction> = {}): LearningAction => ({
   id: brandString<ActionId>(`action-${sequence}`), goalId: brandString<GoalId>(goalId), branchId: null, actionType: 'learn',
-  title: `第 ${sequence} 步`, description: '', rationale: '', successCriteria: ['能做到 A', '能做到 B'], estimatedMinutes: 20,
-  toolTier: 'none', status: 'recommended', verifyFailedCount: 0, sequence, sessionId: null,
+  title: `第 ${sequence} 步`, summary: '', tasks: [], description: '', rationale: '', successCriteria: ['能做到 A', '能做到 B'], estimatedMinutes: 20,
+  toolTier: 'none', size: null, difficulty: null, alternatives: [], status: 'recommended', verifyFailedCount: 0, sequence, sessionId: null,
   createdAt: '2026-12-04T00:00:00.000Z', startedAt: null, completedAt: null, ...patch,
 })
 
@@ -67,8 +68,8 @@ describe('opening the database', () => {
       expect(user_version).toBe(LEARNING_SCHEMA_VERSION)
       const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map(row => row.name)
       expect(tables).toEqual([
-        'actions', 'branches', 'gap_flags', 'goal_events', 'goals', 'knowledge_items', 'learning_cards', 'learning_evidence', 'learning_sessions',
-        'user_profile',
+        'actions', 'branches', 'gap_flags', 'goal_events', 'goals', 'knowledge_items', 'learner_preferences', 'learning_cards',
+        'learning_evidence', 'learning_sessions', 'user_profile',
       ])
     } finally {
       db.close()
@@ -102,10 +103,10 @@ describe('opening the database', () => {
     const root = await mkdtemp(join(tmpdir(), 'nstep-learning-'))
     roots.push(root)
     const path = join(root, 'learning.sqlite')
-    // The database as the previous build left it: every migration but the last, stamped with that version.
+    // The database as a build before code cards left it: the first three migrations, stamped with that version.
     const old = new DatabaseSync(path)
-    LEARNING_MIGRATIONS.slice(0, -1).forEach((sql) => { old.exec(sql) })
-    old.exec('PRAGMA user_version = 2')
+    LEARNING_MIGRATIONS.slice(0, 3).forEach((sql) => { old.exec(sql) })
+    old.exec('PRAGMA user_version = 3')
     // The card belongs to a conversation, as every stored card does.
     new LearningStore(old).insertLearningSession({
       id: 'ls-1', goalId: null, actionId: null, dshSessionId: SessionId('session-1'), mode: 'onboarding',
@@ -237,7 +238,7 @@ describe('goal changes', () => {
     const after = { ...before, title: '学会 Python', version: 2 }
     store.insertGoalEvent({
       id: 'change-1', goalId: before.id, kind: 'revise', fromVersion: 1, toVersion: 2, changeReason: '缩小范围', before, after,
-      proposal: { id: 'change-1', kind: 'revise', title: after.title, description: '', aiUnderstanding: '', baseline: '', expectations: '', timeConstraint: '', changeReason: '缩小范围', createdAt: '2026-12-04T02:00:00.000Z' },
+      proposal: { id: 'change-1', kind: 'revise', title: after.title, description: '', aiUnderstanding: '', baseline: '', expectations: '', timeConstraint: '', changeReason: '缩小范围', scope: [], limits: [], createdAt: '2026-12-04T02:00:00.000Z' },
       status: 'proposed', createdAt: '2026-12-04T02:00:00.000Z', confirmedAt: null,
     })
     const proposed = store.proposedGoalEvent(goalId('goal-1'))
@@ -318,6 +319,42 @@ describe('export, restore, and clear', () => {
     expect(other.exportAll('2026-12-04T05:00:00.000Z')).toMatchObject({ goals: [], actions: [], profile: null })
   })
 
+  it('stores what the page shows of a step and its other sizes, and changes the step to one of them', async () => {
+    const store = await open()
+    const small: LearningStepOffer = {
+      actionType: 'learn', title: '第 1 步（小步）', summary: '只看一行', tasks: ['看一行'], description: '只看一行，然后停下。', rationale: '想先走一小步时选它。',
+      successCriteria: ['能说出这一行做了什么'], estimatedMinutes: 10, relatedKnowledge: ['行'], toolTier: 'none', size: 'small', difficulty: 'gentle',
+    }
+    store.insertGoal(goal('goal-1'))
+    const waiting = action('goal-1', 1, {
+      summary: '看一张表', tasks: ['看一行', '看一列'], size: 'standard', difficulty: 'moderate', alternatives: [small],
+    })
+    store.insertAction(waiting)
+    expect(store.action(waiting.id)).toEqual(waiting)
+    const exported = store.exportAll('2026-12-04T05:00:00.000Z')
+    const other = await open()
+    other.restoreAll(exported)
+    expect(other.action(waiting.id)).toEqual(waiting)
+
+    store.offerWith(waiting, small)
+    // The step keeps its id, its number, and its status; everything the learner does takes the other size.
+    expect(store.action(waiting.id)).toEqual({
+      ...waiting, title: '第 1 步（小步）', summary: '只看一行', tasks: ['看一行'], description: '只看一行，然后停下。',
+      rationale: '想先走一小步时选它。', successCriteria: ['能说出这一行做了什么'], estimatedMinutes: 10, size: 'small', difficulty: 'gentle', alternatives: [],
+    })
+  })
+
+  it('reads a backup written before steps carried a summary and sizes, with those fields empty', async () => {
+    const store = await open()
+    store.insertGoal(goal('goal-1'))
+    const earlier = store.exportAll('2026-12-04T05:00:00.000Z')
+    store.insertAction(action('goal-1', 1))
+    const { summary: _summary, tasks: _tasks, size: _size, difficulty: _difficulty, alternatives: _alternatives, ...held } = action('goal-1', 1)
+    // A backup file reaches the store as loose values, typed as what this build writes.
+    store.transaction(() => { store.restoreAll({ ...earlier, actions: [held] } as never) })
+    expect(store.action(brandString<ActionId>('action-1'))).toMatchObject({ summary: '', tasks: [], size: null, difficulty: null, alternatives: [] })
+  })
+
   it('writes a backup copy beside the database', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nstep-learning-'))
     roots.push(root)
@@ -357,16 +394,32 @@ describe('records that are missing or damaged', () => {
     const after = goal('goal-1')
     store.insertGoalEvent({
       id: 'change-1', goalId: after.id, kind: 'create', fromVersion: 0, toVersion: 1, changeReason: '', before: null, after,
-      proposal: { id: 'change-1', kind: 'create', title: after.title, description: '', aiUnderstanding: '', baseline: '', expectations: '', timeConstraint: '', changeReason: '', createdAt: '2026-12-04T00:00:00.000Z' },
+      proposal: { id: 'change-1', kind: 'create', title: after.title, description: '', aiUnderstanding: '', baseline: '', expectations: '', timeConstraint: '', changeReason: '', scope: [], limits: [], createdAt: '2026-12-04T00:00:00.000Z' },
       status: 'proposed', createdAt: '2026-12-04T00:00:00.000Z', confirmedAt: null,
     })
     for (const held of ['{}', 'not json']) {
       db.prepare("UPDATE actions SET success_criteria_json = ? WHERE id = 'action-1'").run(held)
       expect(() => store.action(brandString<ActionId>('action-1'))).toThrow(damaged)
     }
+    // The criteria read again first, so they are whole again before the other sizes are damaged.
+    db.prepare("UPDATE actions SET success_criteria_json = '[]' WHERE id = 'action-1'").run()
+    // A record written by hand may hold a list that is no list of sizes: nothing, an empty object, a size that is no size.
+    for (const held of ['{}', '5', 'not json', '[null]', '[{}]', '[{"size":"huge"}]']) {
+      db.prepare("UPDATE actions SET alternatives_json = ? WHERE id = 'action-1'").run(held)
+      expect(() => store.action(brandString<ActionId>('action-1'))).toThrow(damaged)
+    }
     for (const held of ['5', 'null', 'not json']) {
       db.prepare("UPDATE goal_events SET proposal_json = ? WHERE id = 'change-1'").run(held)
       expect(() => store.proposedGoalEvent(goalId('goal-1'))).toThrow(damaged)
+    }
+    // A proposal stored before it carried a scope and limits still reads, with both empty.
+    for (const [held, expected] of [
+      [{ kind: 'create', title: '学会编程' }, { scope: [], limits: [] }],
+      [{ kind: 'create', title: '学会编程', scope: ['读写表格'] }, { scope: ['读写表格'], limits: [] }],
+      [{ kind: 'create', title: '学会编程', limits: ['不做网页'] }, { scope: [], limits: ['不做网页'] }],
+    ] as const) {
+      db.prepare("UPDATE goal_events SET proposal_json = ? WHERE id = 'change-1'").run(JSON.stringify(held))
+      expect(store.proposedGoalEvent(goalId('goal-1'))?.proposal).toMatchObject(expected)
     }
     // The list of changes carries no proposal, so it still reads.
     expect(store.goalEvents(goalId('goal-1'))).toHaveLength(1)

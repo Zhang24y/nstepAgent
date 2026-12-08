@@ -5,8 +5,8 @@
  */
 
 import { execFile } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, realpath, writeFile } from 'node:fs/promises'
+import { join, sep } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { CodeLanguage, LearningCodeRun } from './types.ts'
 
@@ -30,9 +30,10 @@ export interface CodeRunResult {
   readonly exitCode?: number
   /** Whether the run was stopped at the time limit. */
   readonly timedOut: boolean
-  /** What the process wrote to standard output, cut at its end when longer than the limit. */
+  /** What the process wrote to standard output, cut at its end when longer than the limit; a path inside the
+   *  run directory is shown from the file's name on. */
   readonly stdout: string
-  /** What the process wrote to standard error, cut at its end when longer than the limit. */
+  /** What the process wrote to standard error, cut and shortened as `stdout` is. */
   readonly stderr: string
 }
 
@@ -66,12 +67,19 @@ export async function runSnippet(
   const [program, ...arguments_] = runner.command()
   await mkdir(options.directory, { recursive: true })
   await writeFile(join(options.directory, runner.file), code, 'utf8')
+  // A runner names the file it runs by the path the file system knows its directory as; the run starts in that
+  // path, and the output is read against it.
+  const directory = await realpath(options.directory)
+  const home = `${directory}${sep}`
   return new Promise<CodeRunResult>((resolve, reject) => {
-    const cut = (output: string): string => output.length > options.maxOutputChars
-      ? output.slice(output.length - options.maxOutputChars)
-      : output
+    // What a run prints keeps the file's name and loses the directory it lies in: that path is the product's,
+    // long, and the learner's own elsewhere.
+    const cut = (output: string): string => {
+      const kept = output.length > options.maxOutputChars ? output.slice(output.length - options.maxOutputChars) : output
+      return kept.replaceAll(home, '')
+    }
     execFile(program, arguments_, {
-      cwd: options.directory,
+      cwd: directory,
       timeout: timeoutSeconds * 1000,
       maxBuffer: 4 * 1024 * 1024,
       signal,

@@ -1,18 +1,21 @@
 // @vitest-environment jsdom
 /** What a learning conversation keeps of the coding product's controls, the product's mark, and the pieces every surface shares. */
 import { cleanup, fireEvent } from '@testing-library/react'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ActionId, EvidenceId, LearningActionType, LearningPathItem } from '@deepseek-ai/dsh-learning/types'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import type { LearningActionType, LearningPathItem } from '@deepseek-ai/dsh-learning/types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LearningBrandMark, LearningBrandName } from '../src/client/Brand.tsx'
-import { InstructionCaption, LearningPlaceholder, Nothing, isInstructionSource, placeholderKey } from '../src/client/chrome.tsx'
+import {
+  InstructionCaption, LearningPlaceholder, LearningTurnProcess, Nothing, StepTailNote, isInstructionSource, placeholderKey, stepTailState,
+} from '../src/client/chrome.tsx'
 import { GoalIcon, TodayIcon } from '../src/client/PanelIcons.tsx'
 import { SettingsNoticeLink } from '../src/client/SettingsNoticeLink.tsx'
 import {
-  CriteriaList, KnowledgeList, Notice, PathList, Skeleton, StreamStatus, TypeTag, UnavailableCard, Working,
-  actionStatusLabel, actionTypeLabel, coveredIndexes, formatDate, masteryLabel, pathStateOf,
+  CriteriaList, KnowledgeList, Notice, PathList, Prose, Skeleton, StreamStatus, TypeTag, UnavailableCard, Working,
+  actionStatusLabel, actionTypeLabel, byStanding, coveredIndexes, formatDate, masteryLabel, pathStateOf,
 } from '../src/client/parts.tsx'
-import { KNOWLEDGE, PASSED, STARTED, TIME, baseline, bench, pathItem, redraw, settle, show, snapshot, t } from './bench.client.ts'
+import { ACTION, BRANCH, GAP, GOAL, KNOWLEDGE, PASSED, PROPOSAL, STARTED, TIME, baseline, bench, common, pathItem, redraw, settle, show, snapshot, t } from './bench.client.ts'
 
 afterEach(cleanup)
 
@@ -29,8 +32,14 @@ describe('what a learning conversation keeps', () => {
     expect(placeholderKey(snapshot({ goalDialogue: { sessionId: session, kind: 'revise' } }), session)).toBe('composer.goal')
     expect(placeholderKey(verifying, STARTED.sessionId!)).toBe('composer.verify')
     expect(placeholderKey(snapshot({ currentAction: STARTED }), STARTED.sessionId!)).toBe('composer.step')
-    // A conversation of a step that is over.
+    // A conversation of a step that is over, and of a step a branch set aside that is not over.
     expect(placeholderKey(verifying, session)).toBe('composer.revisit')
+    const setAside = snapshot({
+      goal: GOAL, lastCompleted: null, currentAction: { ...STARTED, id: brandString<ActionId>('action-branch'), sessionId: SessionId('session-branch') },
+      recentActions: [{ ...STARTED, status: 'paused' }],
+    })
+    expect(placeholderKey(setAside, STARTED.sessionId!)).toBe('composer.setAside')
+    expect(placeholderKey(snapshot({ ...setAside, recentActions: [{ ...STARTED, status: 'completed' }] }), STARTED.sessionId!)).toBe('composer.revisit')
     const b = bench()
     b.follow(baseline(snapshot({ goalDialogue: { sessionId: session, kind: 'create' } })))
     await settle()
@@ -44,6 +53,148 @@ describe('what a learning conversation keeps', () => {
     expect(isInstructionSource(null)).toBe(false)
     expect(isInstructionSource('user')).toBe(false)
     expect(show(InstructionCaption, { t, matched: true }).container.textContent).toBe(t('composer.instructionSent'))
+  })
+
+  it('leaves no row above a turn that ended well, and a line above one that was stopped or failed', () => {
+    const turnNode = (status: string, reason?: string) => ({
+      location: { kind: 'turn', turn: { status, end: reason === undefined ? undefined : { data: { reason: { kind: reason } } } } },
+    }) as never
+    // A turn still running has no row yet.
+    expect(show(LearningTurnProcess, { t, node: turnNode('open') }).container.textContent).toBe('')
+    cleanup()
+    // A turn that ended well is announced to a screen reader, and shows nothing.
+    const done = show(LearningTurnProcess, { t, node: turnNode('closed', 'completed') })
+    expect(done.getByRole('status').textContent).toBe(t('turn.done'))
+    expect(done.container.querySelector('p')).toBeNull()
+    for (const reason of ['aborted', 'interrupted']) {
+      cleanup()
+      expect(show(LearningTurnProcess, { t, node: turnNode('closed', reason) }).getByRole('status').textContent).toBe(t('turn.stopped'))
+    }
+    // A turn that ended any other way than well did not finish, whatever the harness calls that reason.
+    for (const reason of ['error', 'blocked', 'max-tokens']) {
+      cleanup()
+      expect(show(LearningTurnProcess, { t, node: turnNode('closed', reason) }).getByRole('status').textContent).toBe(t('turn.failed'))
+    }
+    // A node that belongs to no turn says nothing either.
+    cleanup()
+    expect(show(LearningTurnProcess, { t, node: { location: { kind: 'message' } } as never }).container.textContent).toBe('')
+  })
+
+  it('says under a step’s conversation where the learner stands and gives the way on, under the last turn alone', async () => {
+    const done = { actionId: STARTED.id, title: STARTED.title, completedAt: TIME }
+    const finished = { ...STARTED, status: 'completed' as const }
+    const over = { goal: GOAL, lastCompleted: done, recentActions: [finished] }
+    const both = [PASSED, { ...PASSED, id: brandString<EvidenceId>('evidence-2'), criterionIndexes: [1] }]
+    // A step in progress says something only once passing evidence covers every standard, and only in its own conversation.
+    expect(stepTailState(null, STARTED.sessionId!)).toBeNull()
+    expect(stepTailState(snapshot({ goal: GOAL, currentAction: STARTED, evidence: [PASSED] }), STARTED.sessionId!)).toBeNull()
+    expect(stepTailState(snapshot({ goal: GOAL, currentAction: STARTED, evidence: both }), session)).toBeNull()
+    expect(stepTailState(snapshot({ goal: GOAL, currentAction: STARTED, evidence: both }), STARTED.sessionId!)).toBe('ready')
+    // A gap an agent reported or a pause it suggested is the status column's to show: the note speaks only of the standards.
+    const proposed = snapshot({
+      goal: GOAL, currentAction: STARTED, evidence: both, pauseProposal: true,
+      gapFlags: [{ ...GAP, status: 'open' }],
+    })
+    expect(stepTailState(proposed, STARTED.sessionId!)).toBe('ready')
+    const uncovered = snapshot({ goal: GOAL, currentAction: STARTED, evidence: [PASSED], pauseProposal: true })
+    expect(stepTailState(uncovered, STARTED.sessionId!)).toBeNull()
+    // A step being verified leaves the saying to its questions.
+    expect(stepTailState(snapshot({ goal: GOAL, currentAction: { ...STARTED, status: 'awaiting_verification' }, evidence: both }), STARTED.sessionId!)).toBeNull()
+    // Nothing is said of another conversation, of a step still in progress, or of a step nothing leads on from.
+    expect(stepTailState(snapshot({ ...over, recentActions: [] }), STARTED.sessionId!)).toBeNull()
+    expect(stepTailState(snapshot(over), session)).toBeNull()
+    expect(stepTailState(snapshot({ ...over, currentAction: STARTED }), STARTED.sessionId!)).toBeNull()
+    // A next step that was not decided says so: on a narrow screen the column that reports it is out of sight.
+    expect(stepTailState(snapshot({ ...over, state: 'blocked', decision: { phase: 'failed', trigger: 'action_completed', error: 'no model' } }), STARTED.sessionId!)).toBe('failed')
+    // A goal at rest says nothing.
+    expect(stepTailState(snapshot({ ...over, state: 'paused', goal: { ...GOAL, status: 'paused' } }), STARTED.sessionId!)).toBeNull()
+    // The next step is being decided (from the first frame after the step, before the decision runs), then waits to be
+    // started, and the goal may end with the step.
+    expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision' }), STARTED.sessionId!)).toBe('deciding')
+    expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision', pauseProposal: true }), STARTED.sessionId!)).toBeNull()
+    expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision', decision: { phase: 'running', trigger: 'action_completed' } }), STARTED.sessionId!)).toBe('deciding')
+    expect(stepTailState(snapshot({ ...over, state: 'waiting_for_action', recommendedAction: ACTION }), STARTED.sessionId!)).toBe('waiting')
+    expect(stepTailState(snapshot({ ...over, state: 'goal_completed', goal: { ...GOAL, status: 'completed' } }), STARTED.sessionId!)).toBe('over')
+    // A step a branch set aside says it comes back; a step another replaced says it is gone. A paused goal is no branch.
+    // The branch's own step is the one on hand meanwhile.
+    const setAside = {
+      ...over, lastCompleted: null, currentAction: { ...STARTED, id: brandString<ActionId>('action-branch'), sessionId: SessionId('session-branch'), branchId: BRANCH.id },
+      recentActions: [{ ...STARTED, status: 'paused' as const }], branchStack: [BRANCH], state: 'branch_in_progress' as const,
+    }
+    expect(stepTailState(snapshot(setAside), STARTED.sessionId!)).toBe('set-aside')
+    expect(stepTailState(snapshot({ ...setAside, goal: { ...GOAL, status: 'paused' } }), STARTED.sessionId!)).toBeNull()
+    expect(stepTailState(snapshot({ ...setAside, branchStack: [] }), STARTED.sessionId!)).toBeNull()
+    expect(stepTailState(snapshot({ ...setAside, recentActions: [{ ...STARTED, status: 'replaced' as const }] }), STARTED.sessionId!)).toBe('replaced')
+    // A step that ended with its branch says that: no step took its place.
+    const branchStep = { ...STARTED, id: brandString<ActionId>('action-branch'), sessionId: SessionId('session-branch'), branchId: BRANCH.id, status: 'replaced' as const }
+    expect(stepTailState(snapshot({ ...over, recentActions: [finished, branchStep] }), branchStep.sessionId)).toBe('branch-ended')
+    expect(stepTailState(snapshot({ ...over, recentActions: [finished, branchStep], branchStack: [BRANCH] }), branchStep.sessionId)).toBe('replaced')
+    // A conversation that is no step's says nothing; nor does a finished step while its next step is not decided yet,
+    // nor one whose decision is the learner's to make on a gap or a goal in proposal.
+    expect(stepTailState(snapshot({ goal: GOAL }), session)).toBeNull()
+    expect(stepTailState(snapshot({ ...over, state: 'waiting_for_action', recommendedAction: null }), STARTED.sessionId!)).toBeNull()
+    expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision', gapFlags: [{ ...GAP, status: 'open' }] }), STARTED.sessionId!)).toBeNull()
+    expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision', goalProposal: PROPOSAL }), STARTED.sessionId!)).toBeNull()
+
+    const b = bench()
+    b.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, evidence: both })))
+    await settle()
+    const tail = { turn: { status: 'closed' } as never, seq: 9, openFile: () => {}, last: true }
+    // A turn that is not the conversation's last says nothing.
+    expect(show(StepTailNote, { ...common(b), ...tail, last: false, sessionId: STARTED.sessionId! }).container.textContent).toBe('')
+    cleanup()
+    const note = show(StepTailNote, { ...common(b), ...tail, sessionId: STARTED.sessionId! })
+    // Every standard is met: the step is finished from where the conversation ends.
+    expect(note.getByText(t('turn.stepReady')).getAttribute('role')).toBe('status')
+    fireEvent.click(note.getByRole('button', { name: t('panel.complete') }))
+    expect(b.learning.requestComplete).toHaveBeenCalledOnce()
+    // The step is over and its next step is being decided.
+    b.follow(baseline(snapshot({ ...over, state: 'awaiting_decision', decision: { phase: 'running', trigger: 'action_completed' } })))
+    await settle()
+    expect(note.getByText(t('turn.stepDone'))).toBeTruthy()
+    expect(note.container.textContent).toContain(t('turn.nextDeciding'))
+    expect(note.queryByRole('button')).toBeNull()
+    // The next step waits: the way to it is the Today page.
+    b.follow(baseline(snapshot({ ...over, state: 'waiting_for_action', recommendedAction: ACTION })))
+    await settle()
+    fireEvent.click(note.getByRole('button', { name: t('turn.nextChoose') }))
+    expect(b.navigation.selectPanel).toHaveBeenCalledWith('today')
+    // The next step was not decided: the conversation says so and offers to ask for it again.
+    b.follow(baseline(snapshot({ ...over, state: 'blocked', decision: { phase: 'failed', trigger: 'action_completed', error: 'no model' } })))
+    await settle()
+    expect(note.getByText(t('turn.nextFailed'))).toBeTruthy()
+    fireEvent.click(note.getByRole('button', { name: t('blocked.retry') }))
+    expect(b.learning.retryDecision).toHaveBeenCalledOnce()
+    // The goal ended with the step: the way on is the goal's page.
+    b.follow(baseline(snapshot({ ...over, state: 'goal_completed', goal: { ...GOAL, status: 'completed' } })))
+    await settle()
+    expect(note.getByText(t('turn.goalDone'))).toBeTruthy()
+    fireEvent.click(note.getByRole('button', { name: t('done.viewGoal') }))
+    expect(b.navigation.selectPanel).toHaveBeenLastCalledWith('goal')
+    // The step a branch set aside says so, and the way on is the Today page; a step another replaced says so alone.
+    b.follow(baseline(snapshot(setAside)))
+    await settle()
+    expect(note.getByText(t('turn.stepSetAside'))).toBeTruthy()
+    fireEvent.click(note.getByRole('button', { name: t('turn.nextChoose') }))
+    expect(b.navigation.selectPanel).toHaveBeenLastCalledWith('today')
+    b.follow(baseline(snapshot({ ...setAside, recentActions: [{ ...STARTED, status: 'replaced' }], branchStack: [] })))
+    await settle()
+    expect(note.getByText(t('turn.stepReplaced'))).toBeTruthy()
+    expect(note.queryByRole('button')).toBeNull()
+    // A step that ended with its branch says so alone.
+    b.follow(baseline(snapshot({
+      ...over, recentActions: [
+        { ...STARTED, id: brandString<ActionId>('action-branch'), sessionId: SessionId('session-branch'), branchId: BRANCH.id, status: 'replaced' },
+      ],
+    })))
+    await settle()
+    const branchNote = show(StepTailNote, { ...common(b), ...tail, sessionId: SessionId('session-branch') })
+    expect(branchNote.getByText(t('turn.branchEnded'))).toBeTruthy()
+    expect(branchNote.queryByRole('button')).toBeNull()
+    // A conversation whose step has nothing to say here shows no note at all.
+    b.follow(baseline(snapshot({ ...over, state: 'paused', goal: { ...GOAL, status: 'paused' } })))
+    await settle()
+    expect(note.container.textContent).toBe('')
   })
 
   it('hands the settings shell’s way of opening a section to the learning model', () => {
@@ -131,6 +282,48 @@ describe('the pieces every surface shares', () => {
     // A blank description is left out even when descriptions are shown.
     const blank = { ...KNOWLEDGE, description: ' ' }
     expect(show(KnowledgeList, { items: [blank], emptyLabel: '还没有记录', describe: true, t }).container.textContent).toBe('DataFrame' + t('mastery.developing'))
+    // The most established knowledge reads first, whichever way the store lists it; a limit keeps the first of it.
+    const untouched = { ...KNOWLEDGE, id: 'knowledge-4' as typeof KNOWLEDGE.id, concept: 'Index', mastery: 'unknown' as const }
+    const ordered = show(KnowledgeList, { items: [untouched, shown, mastered, review], limit: 2, emptyLabel: '还没有记录', t })
+    expect([...ordered.container.querySelectorAll('ul > li')].map(item => item.textContent)).toEqual([
+      'DataFrame' + t('mastery.demonstrated'), 'Series' + t('mastery.needs_review'),
+    ])
+    expect(byStanding([untouched, shown]).map(item => item.concept)).toEqual(['DataFrame', 'Index'])
+    // Items that stand alike: the one changed last reads first.
+    const earlier = { ...shown, updatedAt: '2026-06-01T09:00:00.000Z' }
+    const later = { ...shown, id: 'knowledge-5' as typeof KNOWLEDGE.id, concept: 'Series', updatedAt: '2026-06-02T09:00:00.000Z' }
+    expect(byStanding([earlier, later]).map(item => item.concept)).toEqual(['Series', 'DataFrame'])
+  })
+
+  it('read a criterion, a step’s name, and a concept as plain words, whatever the model wrote around them', () => {
+    const view = show(CriteriaList, { criteria: ['**能说出**三步。', '- 能指出'], covered: new Set(), coveredLabel: '已覆盖', pendingLabel: '未覆盖' })
+    expect(view.getAllByRole('listitem').map(item => item.textContent)).toEqual(['未覆盖能说出三步', '未覆盖能指出'])
+    // A list knows which surface it is set in.
+    expect(view.container.querySelector('[data-density]')!.getAttribute('data-density')).toBe('page')
+    const narrow = show(CriteriaList, { criteria: ['能说出'], covered: new Set(), coveredLabel: '已覆盖', pendingLabel: '未覆盖', density: 'panel' })
+    expect(narrow.container.querySelector('[data-density]')!.getAttribute('data-density')).toBe('panel')
+    expect(show(PathList, { items: [pathItem(1, '1. **读懂**一张表：', 'completed')], emptyLabel: '', t }).container.textContent).toContain('读懂一张表')
+    const marked = { ...KNOWLEDGE, concept: '**DataFrame**', description: '内存里的二维表格\n\n- 有行有列' }
+    const knowledge = show(KnowledgeList, { items: [marked], emptyLabel: '', describe: true, t })
+    expect(knowledge.getByText('DataFrame').tagName).toBe('DIV')
+    // A description written as Markdown is laid out as Markdown, under the concept's name.
+    expect([...knowledge.container.querySelectorAll('li li')].map(item => item.textContent)).toEqual(['有行有列'])
+  })
+
+  it('lay out a text the model wrote as Markdown when it is more than plain words, and as one line when it is not', () => {
+    const rich = show(Prose, { text: '先看**行**，再看列：\n\n- 行数\n- 列数', t })
+    expect(rich.container.querySelector('strong')!.textContent).toBe('行')
+    expect([...rich.container.querySelectorAll('li')].map(item => item.textContent)).toEqual(['行数', '列数'])
+    expect(rich.container.firstElementChild!.className).toContain('prose')
+    // A plain sentence stays one line of plain words, on the surface's own class.
+    const plain = show(Prose, { text: '  先看行，再看列 ', className: 'somewhere', t })
+    expect(plain.container.firstElementChild!.tagName).toBe('P')
+    expect(plain.container.firstElementChild!.textContent).toBe('先看行，再看列')
+    expect(plain.container.firstElementChild!.className).toContain('somewhere')
+    // A single line that carries emphasis is still Markdown: the emphasis shows as emphasis.
+    const emphasized = show(Prose, { text: '先看**行**，再看列', t })
+    expect(emphasized.container.querySelector('strong')!.textContent).toBe('行')
+    expect(emphasized.container.firstElementChild!.className).toContain('prose')
   })
 
   it('format a date for the reader, or leave a date it cannot read as it is', () => {

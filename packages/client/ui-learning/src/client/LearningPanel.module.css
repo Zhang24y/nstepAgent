@@ -1,4 +1,5 @@
-/* The learning status column: a header, then labelled groups in one scrolling body. Tokens only. */
+/* The learning status column: a header, then one scrolling body that opens on the goal and the step and
+   ends with where the learner stands; the step's one action stays pinned beneath. Tokens only. */
 
 .panel {
   display: flex;
@@ -35,18 +36,98 @@
 .body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
-/* One labelled group of facts on the column's surface. */
+/* The goal the step on screen works towards: its name, then how far the learner has come. */
+.goal {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 8px 12px;
+  border: 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.goal:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .goal:hover .goalTitle {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}
+
+.goalLabel {
+  font: var(--dsw-font-xxs-strong-12);
+  letter-spacing: 0.04em;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* A goal's name takes two lines at most; the whole of it is on its own page. */
+/* A name that wraps shares its characters between its lines: no orphan on the last one. */
+
+.goalTitle {
+  text-wrap: balance;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font: var(--dsw-font-s-14);
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.goalMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font: var(--dsw-font-xxs-12);
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* The step on screen: one surface, set off by a hairline rather than by a field of gray. */
+.step {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 16px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+/* Where the learner stands, and what else the column has to say: quiet groups under a small label. */
 .group {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 0 4px;
+}
+
+/* A branch the step lies in: said once, beside a brand edge. */
+.branch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   box-sizing: border-box;
-  padding: 16px;
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-base);
+  padding: 12px 16px;
+  border-left: 3px solid var(--dsw-alias-brand-primary);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
 .label {
@@ -54,12 +135,6 @@
   font: var(--dsw-font-xxs-strong-12);
   letter-spacing: 0.04em;
   color: var(--dsw-alias-label-secondary);
-}
-
-.actionTitle {
-  margin: 0;
-  font: var(--dsw-font-base-strong-16);
-  overflow-wrap: anywhere;
 }
 
 .text {
@@ -78,16 +153,6 @@
   overflow-wrap: anywhere;
 }
 
-.eyebrow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font: var(--dsw-font-xxs-strong-12);
-  color: var(--dsw-alias-label-secondary);
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -95,13 +160,18 @@
   gap: 8px;
 }
 
-.wide {
-  width: 100%;
+/* The action of the step in progress: the last thing the column shows, and always within reach. */
+.foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
-.tip {
-  margin: 4px 4px 0;
-  font: var(--dsw-font-xxs-12);
-  line-height: 18px;
-  color: var(--dsw-alias-label-secondary);
+.wide {
+  width: 100%;
 }

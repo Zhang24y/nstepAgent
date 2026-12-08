@@ -1,5 +1,7 @@
 // Measure text contrast on the walkthrough's pages: every visible text run against its effective
-// background. Run it after nstep-walk.mjs, which leaves the pages it visits.
+// background, in the light theme and in the dark one. Run it after nstep-walk.mjs, which leaves the pages
+// it visits. It also saves the pages in the dark theme as `today-dark.png`, `conversation-dark.png`, and
+// `goal-dark.png`. The last line is CONTRAST_OK or CONTRAST_FAILED.
 //   node nstep-contrast.mjs <outDir>
 import { mkdirSync } from 'node:fs'
 import { launch, pageUrl } from './lib.mjs'
@@ -56,6 +58,9 @@ const measure = (page, rootSelector) => page.evaluate((rootSelector) => {
   return rows
 }, rootSelector)
 
+/** Text runs measured below 4.5:1 over every page, for the last line. */
+let failed = 0
+
 const report = (name, rows) => {
   const seen = new Map()
   for (const row of rows) if (!seen.has(row.text)) seen.set(row.text, row)
@@ -63,6 +68,7 @@ const report = (name, rows) => {
   const small = all.filter(row => !(row.size >= 24 || (row.size >= 18.66 && row.weight >= 700)))
   const failing = small.filter(row => row.ratio < 4.5).sort((a, b) => a.ratio - b.ratio)
   console.log(`\n== ${name}: ${all.length} text runs, ${failing.length} below 4.5:1`)
+  failed += failing.length
   for (const row of failing) console.log(`   ${row.ratio}\t${row.size}px/${row.weight}\t${row.color}\t${row.text}`)
 }
 
@@ -91,4 +97,13 @@ await page.getByRole('button', { name: '今天', exact: true }).first().click()
 await page.waitForTimeout(900)
 await page.screenshot({ path: `${outDir}/today-dark.png` })
 report('Today 1440 dark', await measure(page, 'body'))
+await page.locator('[data-learning-recent] li button').first().click()
+await page.waitForTimeout(1500)
+await page.screenshot({ path: `${outDir}/conversation-dark.png` })
+report('conversation 1440 dark (with status column)', await measure(page, 'body'))
+await page.getByRole('button', { name: '目标', exact: true }).first().click()
+await page.waitForTimeout(1000)
+await page.screenshot({ path: `${outDir}/goal-dark.png` })
+report('Goal page 1440 dark', await measure(page, 'body'))
+console.log(failed === 0 ? 'CONTRAST_OK' : `CONTRAST_FAILED: ${failed} text run(s) below 4.5:1`)
 await browser.close()

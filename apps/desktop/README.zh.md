@@ -23,8 +23,12 @@ Desktop 在原生应用中运行 Harness 工作区。本参考文档说明应用
 | 登录 | 关 | 没有欢迎窗口：启动时读取已保存的语言和外观，然后打开工作区 |
 | 更新服务 | 关 | 没有更新菜单，页面也拿不到更新桥 |
 | 终端命令 | 关 | 没有命令管理菜单 |
+| 插件安装 | 关 | profile 不提供 `pluginManager`；打包时的运行环境自检跳过安装那一步 |
+| Office 文档 | 关 | profile 不提供 `officeKit`，也不加载 `office` 技能；打包时的运行环境自检跳过 Office 那几步 |
+| 毛玻璃侧栏 | 关 | macOS 窗口不带侧栏的半透明材质：窗口是实底的，随应用的深浅色变，和网页版、Windows 版一致 |
+| 退出确认 | 关 | 退出时不问，哪怕智能体正在回复 |
 
-下文凡涉及登录、欢迎窗口、更新或终端命令的小节，描述的都是打开对应能力后的外壳。测试通过 `tests/main-startup.spec.ts` 里的 `productWith` 到达这些路径。学习产品不向任何人上报使用数据：它的 profile 关掉了桌面端的两个采集行（`desktop-product-telemetry`、`product-analytics`）。
+下文凡涉及登录、欢迎窗口、更新、终端命令或退出确认的小节，描述的都是打开对应能力后的外壳。测试通过 `tests/main-startup.spec.ts` 里的 `productWith` 到达这些路径，打包时的运行环境自检通过 `tests/smoke-runtime.spec.ts` 里的 `smokeWith`。学习产品不向任何人上报使用数据：它的 profile 关掉了桌面端的两个采集行（`desktop-product-telemetry`、`product-analytics`）。
 
 
 ## 目录

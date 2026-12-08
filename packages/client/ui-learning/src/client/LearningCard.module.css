@@ -159,20 +159,24 @@
 }
 
 /* A fill: what the learner writes, and the way to hand it in. */
+/* The answer grows with what is written in it; the way to submit it stays at its foot. */
 .fill {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
 }
 
 .fill .fillInput {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
-  height: 36px;
+  resize: none;
+  overflow: auto;
+  max-height: 200px;
 }
 
-.fillInput:disabled {
-  opacity: 0.6;
+/* The way to hand the answer in keeps its width: the field takes what is left of the row. */
+.fill > button {
+  flex: none;
 }
 
 .chips {
@@ -208,14 +212,17 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 120px;
+  /* Beyond this the code scrolls inside the editor; the card keeps its place in the conversation. */
+  max-height: 440px;
   padding: 12px;
+  overflow: auto;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font: var(--dsw-font-markdown-code-block);
   line-height: 20px;
-  resize: vertical;
+  resize: none;
 }
 
 .codeEditor:focus-visible {

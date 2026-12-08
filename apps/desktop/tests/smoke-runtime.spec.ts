@@ -1,4 +1,4 @@
-/** Packaged runtime HTTP authentication and Office skill probe results. */
+/** Packaged runtime HTTP admission, the services its profile provides, and Office skill probe results. */
 
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -9,6 +9,7 @@ import WebServer from '@deepseek-ai/dsh-host-webserver'
 import * as Connection from '@deepseek-ai/dsh-client-connection'
 import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import type { Product } from '../src/product.ts'
 import { assertOfficeSkillsLoadable, smokeDesktopRuntime } from '../scripts/smoke-runtime.ts'
 import { runtimeFixture } from './runtime-fixture.ts'
 
@@ -32,14 +33,41 @@ afterEach(() => {
   boundary.start.mockReset()
   boundary.stop.mockClear()
   boundary.run.mockReset()
+  vi.doUnmock('../src/product.ts')
   vi.restoreAllMocks()
 })
+
+/** Load the smoke for a product whose profile provides what `capabilities` switches on; the module is fresh, so it reads that product. */
+async function smokeWith(
+  capabilities: Partial<Pick<Product, 'pluginInstallation' | 'officeDocuments'>>,
+): Promise<typeof import('../scripts/smoke-runtime.ts')> {
+  vi.doMock('../src/product.ts', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../src/product.ts')>()
+    return { ...actual, PRODUCT: { ...actual.PRODUCT, ...capabilities } }
+  })
+  vi.resetModules()
+  return import('../scripts/smoke-runtime.ts')
+}
+
+type Services = Record<'officeKit' | 'pluginManager' | 'skills', boolean>
+/** What the probes find in a profile that provides neither plugin installation nor Office documents. */
+const absent: Services = { officeKit: false, pluginManager: false, skills: false }
 
 const loadedSkills = [
   { name: 'office', bytes: 1317 },
 ]
 
-it('uses the private readiness Cookie for every packaged runtime HTTP probe', async () => {
+/**
+ * Stand in for the packaged runtime behind a real Host web server: HTTP admission is real, the probes answer from a fixture.
+ * @param services - Answers the probe for the profile's services, one per call.
+ * @returns The readiness cookie, the requests that reached the server, where the smoke wrote its home, and how to run it.
+ */
+async function packagedRuntime(services: () => Services = () => absent): Promise<{
+  cookie: string
+  requests: { path: string | undefined; cookie: string | undefined }[]
+  smokeHome: () => string | undefined
+  smoke: (run: typeof smokeDesktopRuntime) => Promise<void>
+}> {
   const root = mkdtempSync(join(tmpdir(), 'dsh-smoke-auth-'))
   const ctx = new Context()
   onTestFinished(async () => {
@@ -72,6 +100,7 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
       const path = request.url
       if (path === '/') response.end('<html>packaged fixture</html>')
       else if (path === '/desktop-smoke') response.end('plugin route ready')
+      else if (path === '/desktop-smoke-services') response.end(JSON.stringify(services()))
       else if (path === '/desktop-smoke-install') response.end('{}')
       else if (path === '/desktop-smoke-installed') response.end('installed plugin ready')
       else if (path === '/desktop-smoke-skills') response.end(JSON.stringify(loadedSkills))
@@ -104,16 +133,29 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
     return { stdout: '', stderr: '' }
   })
   vi.spyOn(console, 'log').mockImplementation(() => {})
-  await smokeDesktopRuntime(join(root, 'payload'), process.execPath, runtime, {}, resources)
-  expect(requests.map(request => request.path)).toEqual([
-    '/', '/desktop-smoke', '/desktop-smoke-install', '/desktop-smoke-installed', '/desktop-smoke-skills',
-    '/desktop-smoke-office/docx', '/desktop-smoke-office/xlsx', '/desktop-smoke-office/pptx',
-    '/desktop-smoke-office-operations/docx', '/desktop-smoke-office-operations/xlsx', '/desktop-smoke-office-operations/pptx',
-  ])
-  expect(requests.every(request => request.cookie === cookie)).toBe(true)
+  return {
+    cookie, requests, smokeHome: () => smokeHome,
+    smoke: run => run(join(root, 'payload'), process.execPath, runtime, {}, resources),
+  }
+}
+
+const installProbes = ['/desktop-smoke-install', '/desktop-smoke-installed']
+const officeProbes = [
+  '/desktop-smoke-skills',
+  '/desktop-smoke-office/docx', '/desktop-smoke-office/xlsx', '/desktop-smoke-office/pptx',
+  '/desktop-smoke-office-operations/docx', '/desktop-smoke-office-operations/xlsx', '/desktop-smoke-office-operations/pptx',
+]
+
+it('uses the private readiness Cookie for every probe of a product without plugin installation or Office documents', async () => {
+  const fixture = await packagedRuntime()
+  await fixture.smoke(smokeDesktopRuntime)
+  expect(fixture.requests.map(request => request.path)).toEqual(['/', '/desktop-smoke', '/desktop-smoke-services'])
+  expect(fixture.requests.every(request => request.cookie === fixture.cookie)).toBe(true)
+  // No Office document is written for probes that do not run.
+  expect(boundary.run.mock.calls.filter(([, , options]) => options?.cwd === undefined)).toEqual([])
   expect(boundary.stop).toHaveBeenCalledOnce()
-  expect(smokeHome).toBeDefined()
-  expect(existsSync(smokeHome!)).toBe(false)
+  expect(fixture.smokeHome()).toBeDefined()
+  expect(existsSync(fixture.smokeHome()!)).toBe(false)
 })
 
 describe('assertOfficeSkillsLoadable', () => {
@@ -137,5 +179,39 @@ describe('assertOfficeSkillsLoadable', () => {
 
   it('ignores empty results for skills other than office', () => {
     expect(() => { assertOfficeSkillsLoadable([...loadedSkills, { name: 'other', bytes: 0 }]) }).not.toThrow()
+  })
+})
+
+describe('a product whose profile provides plugin installation or Office documents', () => {
+  it('probes plugin installation and Office documents once the profile says it provides them', async () => {
+    const fixture = await packagedRuntime(() => ({ officeKit: true, pluginManager: true, skills: true }))
+    await fixture.smoke((await smokeWith({ pluginInstallation: true, officeDocuments: true })).smokeDesktopRuntime)
+    expect(fixture.requests.map(request => request.path)).toEqual([
+      '/', '/desktop-smoke', '/desktop-smoke-services', ...installProbes, ...officeProbes,
+    ])
+    expect(fixture.requests.every(request => request.cookie === fixture.cookie)).toBe(true)
+    expect(boundary.stop).toHaveBeenCalledOnce()
+  })
+
+  it('waits for a declared service that is still starting', async () => {
+    const ready = { ...absent, pluginManager: true }
+    let answers = 0
+    // The service answers from the third ask on; the first two find it still starting.
+    const fixture = await packagedRuntime(() => (answers += 1) > 2 ? ready : { ...absent })
+    await fixture.smoke((await smokeWith({ pluginInstallation: true })).smokeDesktopRuntime)
+    expect(fixture.requests.map(request => request.path)).toEqual([
+      '/', '/desktop-smoke', '/desktop-smoke-services', '/desktop-smoke-services', '/desktop-smoke-services', ...installProbes,
+    ])
+  })
+
+  it('stops when the profile provides a service the product leaves out', async () => {
+    const provided = { ...absent, officeKit: true }
+    const fixture = await packagedRuntime(() => provided)
+    await expect(fixture.smoke(smokeDesktopRuntime)).rejects.toThrow(
+      `desktop runtime: the profile provides ${JSON.stringify(provided)} where the product declares ${JSON.stringify(absent)}`,
+    )
+    expect(fixture.requests.map(request => request.path)).toEqual(['/', '/desktop-smoke', '/desktop-smoke-services'])
+    expect(boundary.stop).toHaveBeenCalledOnce()
+    expect(existsSync(fixture.smokeHome()!)).toBe(false)
   })
 })

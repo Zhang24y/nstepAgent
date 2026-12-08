@@ -3,13 +3,18 @@
  * learning path, knowledge, a failed request, and the loading skeleton. Presentation only: every
  * value arrives through props, and nothing here subscribes.
  */
-import type { CSSProperties, ReactNode } from 'react'
-import { Button, IconCheckOutlineRegular, IconCloseOutlineRegular, StateDot, Tag, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useMemo } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import clsx from 'clsx'
+import {
+  Button, IconCheckOutlineRegular, IconCloseOutlineRegular, MarkdownText, StateDot, Tag, type TagTone, type MarkdownLabels,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   LearningActionStatus, LearningActionType, LearningEvidence, LearningKnowledgeItem, LearningMastery, LearningPathItem,
 } from '@deepseek-ai/dsh-learning/types'
 import type { LearningKey } from './locales.ts'
+import { isRich, item, line } from './present.ts'
 import css from './shared.module.css'
 
 /** The translate seat of the `learning` namespace. */
@@ -72,6 +77,23 @@ export function actionStatusLabel(t: LearningT, status: LearningActionStatus): s
  */
 export function masteryLabel(t: LearningT, mastery: LearningMastery): string {
   return t(MASTERY_KEY[mastery])
+}
+
+/** Where each mastery stands in a list of knowledge: the most established first. */
+const MASTERY_STANDING: Record<LearningMastery, number> = {
+  demonstrated: 0, needs_review: 1, developing: 2, introduced: 3, unknown: 4,
+}
+
+/**
+ * Order knowledge as a list reads it: what the learner showed first, then what is due for review, what is
+ * forming, what was only touched, and what was never assessed; items that stand alike, the one changed last
+ * first, so that the knowledge of the step just finished is not the one a short list leaves out.
+ * @param items - the goal's knowledge as the store lists it.
+ * @returns the items in that order.
+ */
+export function byStanding(items: readonly LearningKnowledgeItem[]): LearningKnowledgeItem[] {
+  return [...items].sort((left, right) =>
+    MASTERY_STANDING[left.mastery] - MASTERY_STANDING[right.mastery] || right.updatedAt.localeCompare(left.updatedAt))
 }
 
 /**
@@ -184,6 +206,19 @@ export function Notice({ message, detail, onDismiss, dismissLabel }: {
   )
 }
 
+/**
+ * Submit on Enter the way a chat composer does; Shift+Enter breaks the line, and an IME confirm is not Enter.
+ * @param submit - what Enter does.
+ * @returns the handler a field's keydown takes.
+ */
+export function submitOnEnter(submit: () => void): (event: KeyboardEvent<HTMLTextAreaElement>) => void {
+  return (event) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    submit()
+  }
+}
+
 /** @param props.text - the sentence that names the work in progress. @returns that sentence with a spinner. */
 export function Working({ text }: { text: string }): ReactNode {
   return (
@@ -192,6 +227,23 @@ export function Working({ text }: { text: string }): ReactNode {
       <span>{text}</span>
     </p>
   )
+}
+
+/**
+ * A text the model wrote in more than plain words — a list, emphasis, code, several lines — laid out as
+ * it was written; a plain sentence stays one.
+ * @param props.text - the text as the model wrote it.
+ * @param props.className - the class of the surface it sits on.
+ * @param props.t - the namespace translate seat.
+ * @returns the text as the learner reads it.
+ */
+export function Prose({ text, className, t }: { text: string; className?: string | undefined; t: LearningT }): ReactNode {
+  const labels = useMemo<MarkdownLabels>(() => ({
+    code: { copyLabel: t('card.copy'), copiedLabel: t('card.copied') }, footnotes: t('card.footnotes'),
+  }), [t])
+  return isRich(text)
+    ? <div className={clsx(css.prose, className)} data-learning-prose=""><MarkdownText text={text} labels={labels} /></div>
+    : <p className={clsx(css.plain, className)}>{line(text)}</p>
 }
 
 /**
@@ -229,16 +281,18 @@ export function UnavailableCard({ title, body, retryLabel, onRetry }: {
  * @param props.covered - indexes with passing evidence.
  * @param props.coveredLabel - accessible name of a covered criterion.
  * @param props.pendingLabel - accessible name of a criterion without evidence.
+ * @param props.density - `panel` sets the list in the smaller type of the status column.
  * @returns the criteria as a list.
  */
-export function CriteriaList({ criteria, covered, coveredLabel, pendingLabel }: {
+export function CriteriaList({ criteria, covered, coveredLabel, pendingLabel, density = 'page' }: {
   criteria: readonly string[]
   covered: ReadonlySet<number>
   coveredLabel: string
   pendingLabel: string
+  density?: 'page' | 'panel'
 }): ReactNode {
   return (
-    <ul className={css.list}>
+    <ul className={css.list} data-density={density}>
       {criteria.map((criterion, index) => {
         const done = covered.has(index)
         return (
@@ -246,7 +300,7 @@ export function CriteriaList({ criteria, covered, coveredLabel, pendingLabel }: 
             <span className={css.mark} aria-hidden="true">{done ? <IconCheckOutlineRegular /> : null}</span>
             <span>
               <span className={css.srOnly}>{done ? coveredLabel : pendingLabel}</span>
-              {criterion}
+              {item(criterion)}
             </span>
           </li>
         )
@@ -276,17 +330,17 @@ export function PathList({ items, limit, emptyLabel, t }: {
     <>
       {hidden > 0 && <p className={css.muted}>{t('path.more', { n: hidden })}</p>}
       <ol className={css.path}>
-        {shown.map((item) => {
-          const state = pathStateOf(item)
+        {shown.map((row) => {
+          const state = pathStateOf(row)
           return (
             <li
-              key={item.actionId}
+              key={row.actionId}
               className={css.pathItem}
               data-state={state}
-              style={{ '--path-depth': item.depth } as CSSProperties}
+              style={{ '--path-depth': row.depth } as CSSProperties}
             >
               <span className={css.pathDot} aria-hidden="true" />
-              <span className={css.pathTitle}>{item.title}</span>
+              <span className={css.pathTitle}>{item(row.title)}</span>
               <span className={css.pathState}>{t(PATH_STATE_KEY[state])}</span>
             </li>
           )
@@ -297,35 +351,40 @@ export function PathList({ items, limit, emptyLabel, t }: {
 }
 
 /**
- * Knowledge items and how well each is mastered.
+ * Knowledge items and how well each is mastered, the most established first.
  * @param props.items - the goal's knowledge.
+ * @param props.limit - show only the first items; the surface says how many more there are.
  * @param props.emptyLabel - what to say when nothing is recorded.
  * @param props.describe - show each item's description under its name.
  * @param props.t - the namespace translate seat.
  * @returns the knowledge as a list.
  */
-export function KnowledgeList({ items, emptyLabel, describe = false, t }: {
+export function KnowledgeList({ items, limit, emptyLabel, describe = false, t }: {
   items: readonly LearningKnowledgeItem[]
+  limit?: number | undefined
   emptyLabel: string
   describe?: boolean
   t: LearningT
 }): ReactNode {
-  if (items.length === 0) return <p className={css.muted}>{emptyLabel}</p>
+  // The store lists knowledge by name; a learner reads it by how it stands.
+  const standing = byStanding(items)
+  if (standing.length === 0) return <p className={css.muted}>{emptyLabel}</p>
+  const shown = limit === undefined ? standing : standing.slice(0, limit)
   return (
     <ul className={css.list}>
-      {items.map(item => (
-        <li key={item.id} className={css.fact}>
-          <span className={css.factName}>
-            {item.concept}
-            {describe && item.description.trim() !== '' && <span className={css.factNote}>{item.description}</span>}
-          </span>
+      {shown.map(entry => (
+        <li key={entry.id} className={css.fact}>
+          <div className={css.factName}>
+            {line(entry.concept)}
+            {describe && entry.description.trim() !== '' && <Prose text={entry.description} className={css.factNote} t={t} />}
+          </div>
           <span
             className={css.factValue}
-            data-tone={item.mastery === 'demonstrated' ? 'done' : item.mastery === 'needs_review' ? 'review' : undefined}
+            data-tone={entry.mastery === 'demonstrated' ? 'done' : entry.mastery === 'needs_review' ? 'review' : undefined}
           >
-            {item.mastery === 'demonstrated' && <StateDot state="done" />}
-            {item.mastery === 'needs_review' && <StateDot state="warning" />}
-            {masteryLabel(t, item.mastery)}
+            {entry.mastery === 'demonstrated' && <StateDot state="done" />}
+            {entry.mastery === 'needs_review' && <StateDot state="warning" />}
+            {masteryLabel(t, entry.mastery)}
           </span>
         </li>
       ))}

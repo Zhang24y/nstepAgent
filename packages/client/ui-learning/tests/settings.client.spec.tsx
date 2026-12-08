@@ -2,6 +2,7 @@
 /** The learning data settings page and the Models page's learning row: the records taken out and put back, and the model in use. */
 import { cleanup, fireEvent } from '@testing-library/react'
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { DesktopFileActions, FileSaveResult } from '@deepseek-ai/dsh-client-ui-file-actions/types'
 import type { LearningExport } from '@deepseek-ai/dsh-learning/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DataSettings } from '../src/client/DataSettings.tsx'
@@ -50,7 +51,7 @@ describe('the learning data settings page', () => {
     return { ...b, view, input: view.getByLabelText(t('data.restore')) as HTMLInputElement }
   }
 
-  it('writes every learning record to a backup file', async () => {
+  it('in a browser, hands every learning record to a download', async () => {
     const { view, learning } = page()
     expect(view.getByRole('heading', { level: 2 }).textContent).toBe(t('data.title'))
     fireEvent.click(view.getByRole('button', { name: t('data.export') }))
@@ -59,9 +60,42 @@ describe('the learning data settings page', () => {
     expect(await created[0]!.text()).toBe(JSON.stringify(EMPTY_EXPORT, null, 2))
     expect(saved).toEqual([expect.stringMatching(/^nstep-learning-\d{8}-\d{6}\.json$/u)])
     expect(view.getByRole('status').textContent).toBe(t('data.exported'))
-    // The download's address is released once the browser has it.
-    await new Promise<void>((resolve) => { setTimeout(resolve, 1100) })
+  })
+
+  it('on Desktop, asks where to keep the backup, and says it was kept', async () => {
+    const save = vi.fn(async (_request: Parameters<DesktopFileActions['save']>[0]): Promise<FileSaveResult> =>
+      ({ status: 'saved', path: '/Users/learner/Downloads/nstep-learning-20260601-090000.json' }))
+    const b = bench({ save })
+    const view = show(DataSettings, { ...common(b) })
+    fireEvent.click(view.getByRole('button', { name: t('data.export') }))
+    await settle()
+    expect(save).toHaveBeenCalledOnce()
+    const request = save.mock.calls[0]![0]
+    expect(request.mode).toBe('saveAs')
+    expect(request.mediaType).toBe('application/json')
+    expect(request.name).toMatch(/^nstep-learning-\d{8}-\d{6}\.json$/u)
+    expect(await created[0]!.text()).toBe(JSON.stringify(EMPTY_EXPORT, null, 2))
+    expect(saved).toEqual([])
+    expect(view.getByRole('status').textContent).toBe(t('data.saved'))
+    // The address the shell read the backup from is released once it has answered.
     expect(revoked).toEqual(['blob:nstep-backup'])
+  })
+
+  it('on Desktop, says nothing when the learner puts the save away', async () => {
+    const b = bench({ save: vi.fn(async (): Promise<FileSaveResult> => ({ status: 'cancelled' })) })
+    const view = show(DataSettings, { ...common(b) })
+    fireEvent.click(view.getByRole('button', { name: t('data.export') }))
+    await settle()
+    expect(view.queryByRole('status')).toBeNull()
+  })
+
+  it('says the backup was not saved when keeping it fails', async () => {
+    const b = bench({ save: vi.fn(async (): Promise<FileSaveResult> => { throw new Error('disk full') }) })
+    const view = show(DataSettings, { ...common(b) })
+    fireEvent.click(view.getByRole('button', { name: t('data.export') }))
+    await settle()
+    expect(view.queryByRole('status')).toBeNull()
+    expect(view.getByRole('alert').textContent).toBe(t('data.notSaved'))
   })
 
   it('says nothing was saved when the records cannot be read', async () => {

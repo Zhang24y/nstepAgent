@@ -7,7 +7,8 @@ import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { LearningGapFlag, LearningGoalProposal } from '@deepseek-ai/dsh-learning/types'
-import type { LearningT } from './parts.tsx'
+import { Prose, type LearningT } from './parts.tsx'
+import { item, line, points } from './present.ts'
 import css from './shared.module.css'
 
 /** `page` is the Today card; `panel` fits the status column. */
@@ -16,7 +17,8 @@ export type CardSize = 'page' | 'panel'
 const SIZE: Record<CardSize, string | undefined> = { page: undefined, panel: 'compact' }
 
 /**
- * The goal understanding or change that waits for the learner.
+ * The goal understanding or change that waits for the learner: the goal in one line, what the agent
+ * understood, the few facts it goes by, and what the goal covers and leaves out.
  * @param props.proposal - what the agent submitted.
  * @param props.size - which surface the card sits in.
  * @param props.busy - a request is in flight.
@@ -37,49 +39,70 @@ export function GoalProposalCard({ proposal, size, busy, onConfirm, onDecline, t
   const [declining, setDeclining] = useState(false)
   const [note, setNote] = useState('')
   const revise = proposal.kind === 'revise'
+  const scope = proposal.scope.map(item).filter(point => point !== '')
+  const limits = proposal.limits.map(item).filter(point => point !== '')
+  // A proposal written before it listed its scope says what it covers in its description.
+  const covers = scope.length > 0 || limits.length > 0
+    ? [
+      ...(scope.length === 0 ? [] : [{ label: t('proposal.scopeLabel'), points: scope }]),
+      ...(limits.length === 0 ? [] : [{ label: t('proposal.limitsLabel'), points: limits }]),
+    ]
+    : [{ label: t('proposal.scopeFallback'), points: points(proposal.description) }]
   return (
     <section className={css.card} data-size={SIZE[size]} aria-labelledby={headingId}>
       <div className={css.stack}>
-        <h1 className={css.title} id={headingId}>{t(revise ? 'proposal.reviseHeading' : 'proposal.createHeading')}</h1>
-        <dl className={css.facts}>
-          <div className={css.factGroup}>
-            <dt>{t('proposal.titleLabel')}</dt>
-            <dd>
-              <span className={css.factLead}>{proposal.title}</span>
-              {proposal.description.trim() !== '' && <span className={css.factBody}>{proposal.description}</span>}
-            </dd>
-          </div>
+        <div className={css.stackSm}>
+          <h1 className={css.title} id={headingId}>{t(revise ? 'proposal.reviseHeading' : 'proposal.createHeading')}</h1>
+          <p className={css.proposalTitle}>{item(proposal.title)}</p>
           {proposal.aiUnderstanding.trim() !== '' && (
-            <div className={css.factGroup}>
-              <dt>{t('proposal.understandingLabel')}</dt>
-              <dd>{proposal.aiUnderstanding}</dd>
-            </div>
+            <Prose text={proposal.aiUnderstanding} className={css.proposalUnderstanding} t={t} />
           )}
-          {proposal.baseline.trim() !== '' && (
-            <div className={css.factGroup}>
-              <dt>{t('proposal.baselineLabel')}</dt>
-              <dd>{proposal.baseline}</dd>
+        </div>
+        {(proposal.baseline.trim() !== '' || proposal.expectations.trim() !== '' || proposal.timeConstraint.trim() !== '') && (
+          <dl className={css.factsGrid}>
+            {proposal.baseline.trim() !== '' && (
+              <div className={css.factGroup}>
+                <dt>{t('proposal.baselineLabel')}</dt>
+                <dd><Prose text={proposal.baseline} className={css.factText} t={t} /></dd>
+              </div>
+            )}
+            {proposal.timeConstraint.trim() !== '' && (
+              <div className={css.factGroup}>
+                <dt>{t('proposal.timeLabel')}</dt>
+                <dd><Prose text={proposal.timeConstraint} className={css.factText} t={t} /></dd>
+              </div>
+            )}
+            {proposal.expectations.trim() !== '' && (
+              <div className={`${css.factGroup} ${css.factWide}`}>
+                <dt>{t('proposal.expectationsLabel')}</dt>
+                <dd><Prose text={proposal.expectations} className={css.factText} t={t} /></dd>
+              </div>
+            )}
+          </dl>
+        )}
+        <dl className={css.factsGrid}>
+          {covers.map(group => (
+            <div key={group.label} className={css.factGroup}>
+              <dt>{group.label}</dt>
+              <dd>
+                <ul className={css.points}>
+                  {group.points.map((point, index) => (
+                    <li key={index} className={css.point}>
+                      <span className={css.pointDot} aria-hidden="true" />
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </dd>
             </div>
-          )}
-          {proposal.expectations.trim() !== '' && (
-            <div className={css.factGroup}>
-              <dt>{t('proposal.expectationsLabel')}</dt>
-              <dd>{proposal.expectations}</dd>
-            </div>
-          )}
-          {proposal.timeConstraint.trim() !== '' && (
-            <div className={css.factGroup}>
-              <dt>{t('proposal.timeLabel')}</dt>
-              <dd>{proposal.timeConstraint}</dd>
-            </div>
-          )}
-          {revise && proposal.changeReason.trim() !== '' && (
-            <div className={css.factGroup}>
-              <dt>{t('proposal.reasonLabel')}</dt>
-              <dd>{proposal.changeReason}</dd>
-            </div>
-          )}
+          ))}
         </dl>
+        {revise && proposal.changeReason.trim() !== '' && (
+          <div className={css.factGroup}>
+            <p className={css.label}>{t('proposal.reasonLabel')}</p>
+            <Prose text={proposal.changeReason} className={css.factText} t={t} />
+          </div>
+        )}
         <div className={css.actions}>
           <Button variant="primary" disabled={busy} onClick={onConfirm}>
             {t(revise ? 'proposal.confirmRevise' : 'proposal.confirmCreate')}
@@ -165,9 +188,20 @@ export function GapCard({ flag, size, busy, onAccept, onDismiss, t }: {
         <Button variant="outline" disabled={busy} onClick={onDismiss}>{t('gap.dismiss')}</Button>
       </>}
     >
-      <p className={css.body}>{t('gap.gap', { gap: flag.gap })}</p>
-      <p className={css.muted}>{t('gap.why', { why: flag.whyItBlocks })}</p>
-      <p className={css.muted}>{t('gap.needed', { needed: flag.minimumNeeded })}</p>
+      <dl className={css.factsGrid}>
+        <div className={css.factGroup}>
+          <dt>{t('gap.gapLabel')}</dt>
+          <dd><Prose text={line(flag.gap)} className={css.factText} t={t} /></dd>
+        </div>
+        <div className={css.factGroup}>
+          <dt>{t('gap.whyLabel')}</dt>
+          <dd><Prose text={flag.whyItBlocks} className={css.factText} t={t} /></dd>
+        </div>
+        <div className={css.factGroup}>
+          <dt>{t('gap.neededLabel')}</dt>
+          <dd><Prose text={flag.minimumNeeded} className={css.factText} t={t} /></dd>
+        </div>
+      </dl>
     </DecisionCard>
   )
 }
@@ -199,7 +233,7 @@ export function PauseProposalCard({ reason, size, busy, onPause, onContinue, t }
         <Button variant="outline" disabled={busy} onClick={onContinue}>{t('pauseProposal.decline')}</Button>
       </>}
     >
-      {reason.trim() !== '' && <p className={css.body}>{reason}</p>}
+      {reason.trim() !== '' && <Prose text={reason} className={css.body} t={t} />}
     </DecisionCard>
   )
 }

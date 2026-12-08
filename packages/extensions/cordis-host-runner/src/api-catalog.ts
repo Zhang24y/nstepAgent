@@ -2699,6 +2699,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the conversation session that carries the action.',
       },
       {
+        signature: '@Remote async chooseStep(size: LearningStepSize, signal: AbortSignal): Promise<SessionId>',
+        description: 'Start the waiting next step at one of its other sizes. The step takes that size\'s content and keeps its id and its place in the goal.',
+        parameters: [{ name: 'size', description: 'the size to start the step at.' }, { name: 'signal', description: 'request cancellation.' }],
+        returns: 'the conversation session that carries the action.',
+      },
+      {
         signature: '@Remote async adjustAction(reason: string, signal: AbortSignal): Promise<void>',
         description: 'Replace the recommended action because the learner declined it.',
         parameters: [{ name: 'reason', description: 'why the learner declined it.' }, { name: 'signal', description: 'request cancellation.' }],
@@ -2755,6 +2761,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read every learning record for a backup file. Conversation transcripts are not included.',
         parameters: [],
         returns: 'every learning record, for a backup file. Conversation transcripts are not included.',
+      },
+      {
+        signature: '@Remote async savePreferences(preferences: LearningPreferences, signal: AbortSignal): Promise<void>',
+        description: 'Store the welcome questionnaire\'s answers. They shape how the learner is taught, never what they learn, so this is stored before any goal exists.',
+        parameters: [{ name: 'preferences', description: 'the answer chosen at each step of the questionnaire.' }, { name: 'signal', description: 'request cancellation.' }],
       },
       {
         signature: '@Remote async restoreData(data: LearningExport, signal: AbortSignal): Promise<void>',
@@ -8939,7 +8950,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GoalProposalSubmission',
-    declaration: 'export interface GoalProposalSubmission {\n    kind: \'create\' | \'revise\';\n    title: string;\n    description: string;\n    understanding: string;\n    baseline: string;\n    expectations: string;\n    timeConstraint: string;\n    changeReason: string;\n}',
+    declaration: 'export interface GoalProposalSubmission {\n    kind: \'create\' | \'revise\';\n    title: string;\n    description: string;\n    understanding: string;\n    baseline: string;\n    expectations: string;\n    timeConstraint: string;\n    changeReason: string;\n    scope: string[];\n    limits: string[];\n}',
   },
   {
     name: 'GoalRef',
@@ -9455,7 +9466,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LearningAction',
-    declaration: 'export interface LearningAction {\n    id: ActionId;\n    goalId: GoalId;\n    branchId: BranchId | null;\n    actionType: LearningActionType;\n    title: string;\n    description: string;\n    rationale: string;\n    successCriteria: string[];\n    estimatedMinutes: number | null;\n    toolTier: LearningToolTier;\n    status: LearningActionStatus;\n    verifyFailedCount: number;\n    sequence: number;\n    sessionId: SessionId | null;\n    createdAt: string;\n    startedAt: string | null;\n    completedAt: string | null;\n}',
+    declaration: 'export interface LearningAction {\n    id: ActionId;\n    goalId: GoalId;\n    branchId: BranchId | null;\n    actionType: LearningActionType;\n    title: string;\n    description: string;\n    summary: string;\n    tasks: string[];\n    rationale: string;\n    successCriteria: string[];\n    estimatedMinutes: number | null;\n    toolTier: LearningToolTier;\n    size: LearningStepSize | null;\n    difficulty: LearningStepDifficulty | null;\n    alternatives: LearningStepOffer[];\n    status: LearningActionStatus;\n    verifyFailedCount: number;\n    sequence: number;\n    sessionId: SessionId | null;\n    createdAt: string;\n    startedAt: string | null;\n    completedAt: string | null;\n}',
   },
   {
     name: 'LearningActionStatus',
@@ -9535,7 +9546,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LearningExport',
-    declaration: 'export interface LearningExport {\n    format: \'nstep-learning-backup\';\n    version: number;\n    exportedAt: string;\n    profile: LearningProfileText | null;\n    goals: LearningGoal[];\n    goalEvents: LearningGoalChange[];\n    actions: LearningAction[];\n    knowledge: LearningKnowledgeItem[];\n    evidence: LearningEvidence[];\n    branches: LearningBranch[];\n    gapFlags: LearningGapFlag[];\n}',
+    declaration: 'export interface LearningExport {\n    format: \'nstep-learning-backup\';\n    version: number;\n    exportedAt: string;\n    profile: LearningProfileText | null;\n    preferences: LearningPreferences | null;\n    goals: LearningGoal[];\n    goalEvents: LearningGoalChange[];\n    actions: LearningAction[];\n    knowledge: LearningKnowledgeItem[];\n    evidence: LearningEvidence[];\n    branches: LearningBranch[];\n    gapFlags: LearningGapFlag[];\n}',
+  },
+  {
+    name: 'LearningFeedback',
+    declaration: 'export type LearningFeedback = \'blunt\' | \'sandwich\' | \'sample\' | \'explain\' | \'action\';',
   },
   {
     name: 'LearningFrame',
@@ -9571,11 +9586,19 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LearningGoalProposal',
-    declaration: 'export interface LearningGoalProposal {\n    id: string;\n    kind: \'create\' | \'revise\';\n    title: string;\n    description: string;\n    aiUnderstanding: string;\n    baseline: string;\n    expectations: string;\n    timeConstraint: string;\n    changeReason: string;\n    createdAt: string;\n}',
+    declaration: 'export interface LearningGoalProposal {\n    id: string;\n    kind: \'create\' | \'revise\';\n    title: string;\n    description: string;\n    aiUnderstanding: string;\n    baseline: string;\n    expectations: string;\n    timeConstraint: string;\n    changeReason: string;\n    scope: string[];\n    limits: string[];\n    createdAt: string;\n}',
+  },
+  {
+    name: 'LearningGoalShape',
+    declaration: 'export type LearningGoalShape = \'concrete\' | \'systematic\' | \'curious\' | \'required\' | \'habit\';',
   },
   {
     name: 'LearningGoalStatus',
     declaration: 'export type LearningGoalStatus = \'exploring\' | \'active\' | \'paused\' | \'completed\' | \'archived\';',
+  },
+  {
+    name: 'LearningGuidance',
+    declaration: 'export type LearningGuidance = \'direct\' | \'choice\' | \'map\' | \'explore\' | \'ask\';',
   },
   {
     name: 'LearningKnowledgeItem',
@@ -9594,12 +9617,36 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface LearningPathItem {\n    actionId: ActionId;\n    branchId: BranchId | null;\n    depth: number;\n    title: string;\n    actionType: LearningActionType;\n    status: LearningActionStatus;\n    sequence: number;\n}',
   },
   {
+    name: 'LearningPreferences',
+    declaration: 'export interface LearningPreferences {\n    timeBudget: LearningTimeBudget;\n    goalShape: LearningGoalShape;\n    stuckStyle: LearningStuckStyle;\n    guidance: LearningGuidance;\n    feedback: LearningFeedback;\n}',
+  },
+  {
     name: 'LearningProfileText',
     declaration: 'export interface LearningProfileText {\n    baseline: string;\n    expectations: string;\n    timeConstraint: string;\n}',
   },
   {
     name: 'LearningSnapshot',
-    declaration: 'export interface LearningSnapshot {\n    revision: number;\n    state: LearningAppState;\n    modelConfigured: boolean;\n    profile: LearningProfileText | null;\n    goal: LearningGoal | null;\n    goalProposal: LearningGoalProposal | null;\n    pauseProposal: boolean;\n    goalDialogue: LearningGoalDialogue | null;\n    recommendedAction: LearningAction | null;\n    currentAction: LearningAction | null;\n    verification: LearningVerification | null;\n    branchStack: LearningBranch[];\n    path: LearningPathItem[];\n    knowledge: LearningKnowledgeItem[];\n    recentActions: LearningAction[];\n    evidence: LearningEvidence[];\n    gapFlags: LearningGapFlag[];\n    decision: LearningDecisionStatus;\n    lastCompleted: LearningCompletion | null;\n    goalEvents: LearningGoalEvent[];\n}',
+    declaration: 'export interface LearningSnapshot {\n    revision: number;\n    state: LearningAppState;\n    modelConfigured: boolean;\n    profile: LearningProfileText | null;\n    preferences: LearningPreferences | null;\n    goal: LearningGoal | null;\n    goalProposal: LearningGoalProposal | null;\n    pauseProposal: boolean;\n    goalDialogue: LearningGoalDialogue | null;\n    recommendedAction: LearningAction | null;\n    currentAction: LearningAction | null;\n    verification: LearningVerification | null;\n    branchStack: LearningBranch[];\n    path: LearningPathItem[];\n    knowledge: LearningKnowledgeItem[];\n    recentActions: LearningAction[];\n    evidence: LearningEvidence[];\n    gapFlags: LearningGapFlag[];\n    decision: LearningDecisionStatus;\n    lastCompleted: LearningCompletion | null;\n    goalEvents: LearningGoalEvent[];\n}',
+  },
+  {
+    name: 'LearningStepDifficulty',
+    declaration: 'export type LearningStepDifficulty = \'gentle\' | \'moderate\' | \'stretch\';',
+  },
+  {
+    name: 'LearningStepOffer',
+    declaration: 'export interface LearningStepOffer {\n    actionType: LearningActionType;\n    title: string;\n    summary: string;\n    tasks: string[];\n    description: string;\n    rationale: string;\n    successCriteria: string[];\n    estimatedMinutes: number | null;\n    relatedKnowledge: string[];\n    toolTier: LearningToolTier;\n    size: LearningStepSize;\n    difficulty: LearningStepDifficulty;\n}',
+  },
+  {
+    name: 'LearningStepSize',
+    declaration: 'export type LearningStepSize = \'small\' | \'standard\' | \'large\';',
+  },
+  {
+    name: 'LearningStuckStyle',
+    declaration: 'export type LearningStuckStyle = \'try\' | \'example\' | \'ask\' | \'pause\' | \'frustrated\';',
+  },
+  {
+    name: 'LearningTimeBudget',
+    declaration: 'export type LearningTimeBudget = \'fragments\' | \'weekly_sessions\' | \'weekend\' | \'variable\' | \'unsure\';',
   },
   {
     name: 'LearningToolTier',

@@ -25,6 +25,10 @@ export interface CardBoardView {
   readonly running: ReadonlySet<string>
   /** The cards whose last request did not go through. */
   readonly failed: ReadonlySet<string>
+  /** The step this conversation belongs to is over: no card takes input, whatever its position. */
+  readonly closed: boolean
+  /** A verification of the step in progress waits for answers: a question shown meanwhile comes without replies. */
+  readonly verifying: boolean
 }
 
 /** What a card's request left behind once it went through. */
@@ -84,6 +88,7 @@ export interface CardFace {
 
 const NOTHING: CardBoardView = {
   latest: 0, shown: 0, answers: new Map(), sent: new Map(), runs: new Map(), busy: new Set(), running: new Set(), failed: new Set(),
+  closed: false, verifying: false,
 }
 
 /**
@@ -125,6 +130,26 @@ export class CardBoard implements HostObservable<CardBoardView> {
     const newest = shown ? Math.max(seq, this.view.shown) : this.view.shown
     if (latest === this.view.latest && newest === this.view.shown) return
     this.publish({ latest, shown: newest })
+  }
+
+  /**
+   * Say whether the step this conversation belongs to is over. Once it is, no card takes input: a reply or an
+   * answer would go into a step that no longer takes them.
+   * @param closed - whether the step is over.
+   */
+  setClosed(closed: boolean): void {
+    if (closed === this.view.closed) return
+    this.publish({ closed })
+  }
+
+  /**
+   * Say whether a verification of this conversation's step waits for answers. A question shown meanwhile is one
+   * the verification asks: its replies are not shown, as each would be an answer the agent wrote.
+   * @param verifying - whether the verification waits.
+   */
+  setVerifying(verifying: boolean): void {
+    if (verifying === this.view.verifying) return
+    this.publish({ verifying })
   }
 
   /**

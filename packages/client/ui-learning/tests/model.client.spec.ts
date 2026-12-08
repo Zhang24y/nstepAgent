@@ -3,7 +3,7 @@
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { LearningInjected } from '../src/client/face.ts'
-import { EMPTY_EXPORT, FLAG, Feed, GOAL, baseline, bench, ok, refused, settle, snapshot } from './bench.client.ts'
+import { EMPTY_EXPORT, FLAG, Feed, GOAL, STARTED, baseline, bench, ok, refused, settle, snapshot } from './bench.client.ts'
 import type { LearningRemote } from './bench.client.ts'
 
 afterEach(() => { vi.restoreAllMocks() })
@@ -26,6 +26,7 @@ describe('following the learning state', () => {
     b.model.subscribe(heard)
     expect(b.model.getSnapshot()).toEqual({
       connection: 'connecting', snapshot: null, pending: 0, notice: null, dockable: true, overlayOpen: false,
+      onConversation: false,
     })
     const [feed] = b.follow(baseline(snapshot()))
     await settle()
@@ -37,6 +38,30 @@ describe('following the learning state', () => {
     await settle()
     expect(b.model.getSnapshot().snapshot).toMatchObject({ revision: 2, goal: { title: GOAL.title } })
     expect(heard).toHaveBeenCalledTimes(2)
+  })
+
+  it('lets the cards of a conversation take input only while its step is on hand', async () => {
+    const b = bench()
+    const board = b.model.cards(STARTED.sessionId!)
+    const [feed] = b.follow(baseline(snapshot({ currentAction: STARTED })))
+    await settle()
+    expect(board.getSnapshot().closed).toBe(false)
+    // The step is over: its cards are read with it, whatever their position.
+    feed.push({ type: 'changed', state: snapshot({ currentAction: null, recentActions: [{ ...STARTED, status: 'completed' }] }) })
+    await settle()
+    expect(board.getSnapshot().closed).toBe(true)
+    // A step a branch set aside is back on hand: its cards take input again.
+    feed.push({ type: 'changed', state: snapshot({ currentAction: { ...STARTED, status: 'awaiting_verification' } }) })
+    await settle()
+    expect(board.getSnapshot().closed).toBe(false)
+    // While a verification of the step waits, a question the conversation shows is one the verification asks.
+    expect(board.getSnapshot().verifying).toBe(false)
+    feed.push({ type: 'changed', state: snapshot({ currentAction: { ...STARTED, status: 'awaiting_verification' }, verification: { actionId: STARTED.id, pendingCriteria: [1] } }) })
+    await settle()
+    expect(board.getSnapshot().verifying).toBe(true)
+    feed.push({ type: 'changed', state: snapshot({ currentAction: STARTED }) })
+    await settle()
+    expect(board.getSnapshot().verifying).toBe(false)
   })
 
   it('goes offline while the carrier is lost and follows again once it is back', async () => {
@@ -120,6 +145,26 @@ describe('the writes the pages make', () => {
     b.learning.requestComplete.mockResolvedValueOnce(refused('learning/no-goal', 'There is no goal to work on.'))
     await expect(b.model.complete()).resolves.toBeNull()
     expect(b.model.getSnapshot().notice).toEqual({ message: 'There is no goal to work on.' })
+  })
+
+  it('open the conversation of a step started at one of its other sizes', async () => {
+    const b = bench()
+    await b.face.chooseStep('small')
+    expect(b.learning.chooseStep).toHaveBeenCalledExactlyOnceWith('small')
+    expect(b.navigation.openSession).toHaveBeenCalledWith('session-step-chosen')
+    // A size the backend does not hold opens nothing, and says why.
+    b.learning.chooseStep.mockResolvedValueOnce(refused('learning/no-offer', 'The waiting next step does not come in that size.'))
+    await b.face.chooseStep('large')
+    expect(b.navigation.openSession).toHaveBeenCalledOnce()
+    expect(b.model.getSnapshot().notice).toEqual({ message: 'The waiting next step does not come in that size.' })
+  })
+
+  it('send a card’s reply as the learner read it, without the marks the model wrote around it', async () => {
+    const b = bench()
+    const session = SessionId('session-cards')
+    await b.model.replyCard(session, 'call-1', ' **继续**\n- 先讲讲 ')
+    expect(b.navigation.send).toHaveBeenCalledExactlyOnceWith(session, '继续 - 先讲讲')
+    expect(b.model.cards(session).getSnapshot().sent.get('call-1')).toBe('继续 - 先讲讲')
   })
 
   it.each(WRITES)('%s reports whether the backend took it', async (page, remote, args) => {

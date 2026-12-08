@@ -15,23 +15,32 @@
   en: 76368b6b1da79c80
   zh: 52384aee991ac542
 /deepseek-ai-dsh-client-ui-learning/use-this-package:
-  en: 0d47dfc0919fbe7c
-  zh: 0bf8aac323786c81
+  en: 3d0015c251898a86
+  zh: 8eff72f9f900fca7
 /deepseek-ai-dsh-client-ui-learning/use-this-package/the-today-page:
-  en: 14c7a7339bfc4fee
-  zh: 6e81b6159fce0433
+  en: 25a8292f72927b49
+  zh: 58f1cdbf5ad48b31
 /deepseek-ai-dsh-client-ui-learning/use-this-package/the-status-column:
-  en: 8e530206bd073adb
-  zh: 757705f6b8324d5d
+  en: d297655f8bf64243
+  zh: 097fc707369c9386
+/deepseek-ai-dsh-client-ui-learning/use-this-package/the-recent-learning-region:
+  en: 481ad4655d2a60a6
+  zh: b44ce31946d22b4a
 /deepseek-ai-dsh-client-ui-learning/use-this-package/what-a-learning-conversation-keeps:
-  en: e7873cfa75d72837
-  zh: 66f93133f3721c1f
+  en: 88cb5e31d66822ed
+  zh: 94eb1548cb1997c9
 /deepseek-ai-dsh-client-ui-learning/use-this-package/the-cards-of-a-conversation:
-  en: 4ac357d1035795ab
-  zh: 2048febc4ff0bfff
+  en: 6d33eb2fd01ab748
+  zh: bf5a6e5634f8399d
+/deepseek-ai-dsh-client-ui-learning/use-this-package/the-text-the-model-wrote:
+  en: 7637e14777b17853
+  zh: 928853a15da7a095
+/deepseek-ai-dsh-client-ui-learning/use-this-package/a-step-and-its-sizes:
+  en: 33fdc2754af46710
+  zh: 13de95eddf80009a
 /deepseek-ai-dsh-client-ui-learning/use-this-package/the-label-colors:
-  en: 50baba08befb6cd5
-  zh: 74f9e79e60a692d9
+  en: efcf29f3ff37841e
+  zh: f262908db0c8d0ae
 /deepseek-ai-dsh-client-ui-learning/use-this-package/the-model-in-use:
   en: 1a42f90397052e46
   zh: c968541a544d1947
@@ -39,8 +48,8 @@
   en: 1c416fe9164a0f2e
   zh: 5c52b54609b0f6c0
 /deepseek-ai-dsh-client-ui-learning/understand-the-implementation:
-  en: 0d84eb572910a9a7
-  zh: cc9fd666dc85902f
+  en: 282bd071f2a21407
+  zh: 1895fd9121998953
 /deepseek-ai-dsh-client-ui-learning/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -57,8 +66,8 @@
   en: ca75c51c89c2c9b0
   zh: bc18dcaf8e5986ea
 /deepseek-ai-dsh-client-ui-learning/known-limitations-and-deferred-work:
-  en: 5758f2fbbd1796bf
-  zh: 8f58929a38f7bd88
+  en: ae5f6a4e09341442
+  zh: 70cd12846c0d0245
 /deepseek-ai-dsh-client-ui-learning/known-limitations-and-deferred-work/dev-note:
-  en: 1b6563dc23378e66
-  zh: a5582d0fc095d1dd
+  en: 39a8c6cb61f43134
+  zh: 1603c104ae8aa923

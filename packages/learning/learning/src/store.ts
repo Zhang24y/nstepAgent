@@ -31,8 +31,10 @@ import type {
   LearningGoalEvent,
   LearningGoalProposal,
   LearningKnowledgeItem,
+  LearningPreferences,
   LearningProfileText,
   LearningSessionMode,
+  LearningStepOffer,
 } from './types.ts'
 
 type Row = Record<string, SQLOutputValue>
@@ -163,6 +165,26 @@ function goalEventOf(row: Row): LearningGoalEvent {
   }
 }
 
+/** Whether a decoded value is one size of a step, as a record holds it. */
+function isSize(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && 'size' in value
+    && typeof value.size === 'string' && ['small', 'standard', 'large'].includes(value.size)
+}
+
+/**
+ * The other sizes a waiting step came in, as the decision that made it stored them.
+ * @param row - the step's row.
+ * @returns the offers, smallest or largest first as the decision wrote them.
+ */
+function alternativesOf(row: Row): LearningStepOffer[] {
+  const stored = parseJson(text(row, 'alternatives_json'), 'alternatives_json')
+  // A record written by hand may hold anything here: a size that is no size would reach the page as one.
+  if (!Array.isArray(stored) || !stored.every(isSize)) {
+    throw new HarnessError('learning record field "alternatives_json" does not hold sizes of the step', 'LEARNING_STORAGE')
+  }
+  return stored as LearningStepOffer[]
+}
+
 function actionOf(row: Row): LearningAction {
   const session = optionalText(row, 'session_id')
   return {
@@ -171,11 +193,17 @@ function actionOf(row: Row): LearningAction {
     branchId: optionalBrand<BranchId>(row, 'branch_id'),
     actionType: text(row, 'action_type') as LearningAction['actionType'],
     title: text(row, 'title'),
+    summary: text(row, 'summary'),
+    tasks: stringList(row, 'tasks_json'),
     description: text(row, 'description'),
     rationale: text(row, 'rationale'),
     successCriteria: stringList(row, 'success_criteria_json'),
     estimatedMinutes: optionalInteger(row, 'estimated_minutes'),
     toolTier: text(row, 'tool_tier') as LearningAction['toolTier'],
+    // A step decided before steps came in sizes carries neither column.
+    size: optionalText(row, 'size') as LearningAction['size'],
+    difficulty: optionalText(row, 'difficulty') as LearningAction['difficulty'],
+    alternatives: alternativesOf(row),
     status: text(row, 'status') as LearningAction['status'],
     verifyFailedCount: integer(row, 'verify_failed_count'),
     sequence: integer(row, 'sequence'),
@@ -304,6 +332,36 @@ function profileOf(row: Row): LearningProfileText {
   }
 }
 
+const PREFERENCE_COLUMNS = 'time_budget, goal_shape, stuck_style, guidance, feedback'
+
+function preferencesOf(row: Row): LearningPreferences {
+  return {
+    timeBudget: text(row, 'time_budget') as LearningPreferences['timeBudget'],
+    goalShape: text(row, 'goal_shape') as LearningPreferences['goalShape'],
+    stuckStyle: text(row, 'stuck_style') as LearningPreferences['stuckStyle'],
+    guidance: text(row, 'guidance') as LearningPreferences['guidance'],
+    feedback: text(row, 'feedback') as LearningPreferences['feedback'],
+  }
+}
+
+/**
+ * A step of a backup, with the fields a step carries since steps came in sizes. A backup reaches the store as
+ * loose values: the parameter type says what this build writes, not what the file holds.
+ * @param action - the step as the backup holds it.
+ * @returns the step with its summary, its tasks, its size, and its other sizes set.
+ */
+function stepFieldsOf(action: LearningAction): LearningAction {
+  const stored: Partial<Pick<LearningAction, 'summary' | 'tasks' | 'size' | 'difficulty' | 'alternatives'>> = action
+  return {
+    ...action,
+    summary: stored.summary ?? '',
+    tasks: stored.tasks ?? [],
+    size: stored.size ?? null,
+    difficulty: stored.difficulty ?? null,
+    alternatives: stored.alternatives ?? [],
+  }
+}
+
 /** Decode the proposal attached to a goal change, when it carries one. */
 function proposalOf(row: Row): LearningGoalProposal | null {
   const raw = optionalText(row, 'proposal_json')
@@ -312,7 +370,10 @@ function proposalOf(row: Row): LearningGoalProposal | null {
   if (typeof parsed !== 'object' || parsed === null) {
     throw new HarnessError('learning goal change proposal is not an object', 'LEARNING_STORAGE')
   }
-  return parsed as LearningGoalProposal
+  const proposal = parsed as LearningGoalProposal
+  // A proposal stored before the scope and the limits existed carries neither.
+  const earlier: Partial<Pick<LearningGoalProposal, 'scope' | 'limits'>> = proposal
+  return { ...proposal, scope: earlier.scope ?? [], limits: earlier.limits ?? [] }
 }
 
 /** Columns of one stored goal, in {@link goalOf} order. */
@@ -370,6 +431,32 @@ export class LearningStore {
       + 'ON CONFLICT(id) DO UPDATE SET baseline = excluded.baseline, expectations = excluded.expectations, '
       + 'time_constraint = excluded.time_constraint, updated_at = excluded.updated_at',
     ).run(profile.baseline, profile.expectations, profile.timeConstraint, now)
+  }
+
+  /**
+   * The welcome questionnaire's answers.
+   * @returns the stored answers, or null before the learner answered the questionnaire.
+   */
+  getPreferences(): LearningPreferences | null {
+    const row = one(this.db, `SELECT ${PREFERENCE_COLUMNS} FROM learner_preferences WHERE id = 1`)
+    return row === undefined ? null : preferencesOf(row)
+  }
+
+  /**
+   * Replace the welcome questionnaire's answers.
+   * @param preferences - the answers the learner chose
+   * @param now - the time of the change, in ISO form
+   */
+  setPreferences(preferences: LearningPreferences, now: string): void {
+    this.db.prepare(
+      `INSERT INTO learner_preferences (id, ${PREFERENCE_COLUMNS}, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?) `
+      + 'ON CONFLICT(id) DO UPDATE SET time_budget = excluded.time_budget, goal_shape = excluded.goal_shape, '
+      + 'stuck_style = excluded.stuck_style, guidance = excluded.guidance, feedback = excluded.feedback, '
+      + 'updated_at = excluded.updated_at',
+    ).run(
+      preferences.timeBudget, preferences.goalShape, preferences.stuckStyle,
+      preferences.guidance, preferences.feedback, now,
+    )
   }
 
   /**
@@ -470,12 +557,16 @@ export class LearningStore {
    */
   insertAction(action: LearningAction): void {
     this.db.prepare(
-      'INSERT INTO actions (id, goal_id, branch_id, action_type, title, description, rationale, success_criteria_json, estimated_minutes, '
-      + 'tool_tier, status, verify_failed_count, sequence, session_id, created_at, started_at, completed_at) '
-      + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(action.id, action.goalId, action.branchId, action.actionType, action.title, action.description, action.rationale,
-      JSON.stringify(action.successCriteria), action.estimatedMinutes, action.toolTier, action.status, action.verifyFailedCount,
-      action.sequence, action.sessionId, action.createdAt, action.startedAt, action.completedAt)
+      'INSERT INTO actions (id, goal_id, branch_id, action_type, title, summary, tasks_json, description, rationale, '
+      + 'success_criteria_json, estimated_minutes, tool_tier, size, difficulty, alternatives_json, '
+      + 'status, verify_failed_count, sequence, session_id, created_at, started_at, completed_at) '
+      + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      action.id, action.goalId, action.branchId, action.actionType, action.title, action.summary, JSON.stringify(action.tasks),
+      action.description, action.rationale, JSON.stringify(action.successCriteria), action.estimatedMinutes, action.toolTier,
+      action.size, action.difficulty, JSON.stringify(action.alternatives), action.status, action.verifyFailedCount,
+      action.sequence, action.sessionId, action.createdAt, action.startedAt, action.completedAt,
+    )
   }
 
   /**
@@ -483,9 +574,32 @@ export class LearningStore {
    * @param action - the action
    */
   updateAction(action: LearningAction): void {
+    // The other sizes are written as given: a step that started comes in none, so pass the step as it is to stand.
     this.db.prepare(
-      'UPDATE actions SET branch_id = ?, status = ?, verify_failed_count = ?, session_id = ?, started_at = ?, completed_at = ? WHERE id = ?',
-    ).run(action.branchId, action.status, action.verifyFailedCount, action.sessionId, action.startedAt, action.completedAt, action.id)
+      'UPDATE actions SET branch_id = ?, status = ?, verify_failed_count = ?, session_id = ?, started_at = ?, completed_at = ?, '
+      + 'alternatives_json = ? WHERE id = ?',
+    ).run(
+      action.branchId, action.status, action.verifyFailedCount, action.sessionId, action.startedAt, action.completedAt,
+      JSON.stringify(action.alternatives), action.id,
+    )
+  }
+
+  /**
+   * Change what a waiting step has the learner do to one of its other sizes. The step keeps its id and its
+   * place in the goal, and comes without other sizes afterwards.
+   * @param action - the waiting step
+   * @param offer - the size the step takes: one of its other sizes, or its own to put it back
+   * @param alternatives - the other sizes it comes in afterwards; none once one of them was taken
+   */
+  offerWith(action: LearningAction, offer: LearningStepOffer, alternatives: readonly LearningStepOffer[] = []): void {
+    this.db.prepare(
+      'UPDATE actions SET action_type = ?, title = ?, summary = ?, tasks_json = ?, description = ?, rationale = ?, '
+      + 'success_criteria_json = ?, estimated_minutes = ?, tool_tier = ?, size = ?, difficulty = ?, alternatives_json = ? WHERE id = ?',
+    ).run(
+      offer.actionType, offer.title, offer.summary, JSON.stringify(offer.tasks), offer.description, offer.rationale,
+      JSON.stringify(offer.successCriteria), offer.estimatedMinutes, offer.toolTier, offer.size, offer.difficulty,
+      JSON.stringify(alternatives), action.id,
+    )
   }
 
   /**
@@ -880,6 +994,7 @@ export class LearningStore {
       version: 1,
       exportedAt,
       profile: this.getProfile(),
+      preferences: this.getPreferences(),
       goals: this.listGoals(),
       goalEvents: all(this.db,
         `SELECT ${GOAL_EVENT_COLUMNS}, before_json, after_json, proposal_json FROM goal_events ORDER BY rowid`).map(goalChangeOf),
@@ -898,7 +1013,7 @@ export class LearningStore {
    */
   deleteAll(): void {
     this.db.exec('PRAGMA defer_foreign_keys = ON')
-    for (const table of ['learning_cards', 'learning_evidence', 'gap_flags', 'learning_sessions', 'actions', 'branches', 'knowledge_items', 'goal_events', 'goals', 'user_profile']) {
+    for (const table of ['learning_cards', 'learning_evidence', 'gap_flags', 'learning_sessions', 'actions', 'branches', 'knowledge_items', 'goal_events', 'goals', 'user_profile', 'learner_preferences']) {
       this.db.exec(`DELETE FROM ${table}`)
     }
   }
@@ -913,10 +1028,16 @@ export class LearningStore {
       this.db.prepare('INSERT INTO user_profile (id, baseline, expectations, time_constraint, updated_at) VALUES (1, ?, ?, ?, ?)')
         .run(data.profile.baseline, data.profile.expectations, data.profile.timeConstraint, data.exportedAt)
     }
+    // A backup written before the welcome questionnaire carries no answers: the file, not this build's
+    // parameter type, decides what it holds.
+    const restoredPreferences = (data as { preferences?: LearningPreferences | null }).preferences
+    if (restoredPreferences !== null && restoredPreferences !== undefined) {
+      this.setPreferences(restoredPreferences, data.exportedAt)
+    }
     for (const goal of data.goals) this.insertGoal(goal)
     for (const event of data.goalEvents) this.insertGoalEvent(event)
     // Actions reference branches and branches reference actions: load actions detached, then branches, then reattach.
-    for (const action of data.actions) this.insertAction({ ...action, branchId: null })
+    for (const action of data.actions) this.insertAction({ ...stepFieldsOf(action), branchId: null })
     for (const branch of data.branches) this.insertBranch(branch)
     for (const action of data.actions) {
       if (action.branchId !== null) {

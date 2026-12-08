@@ -9,8 +9,8 @@
   en: e4680f69cf953598
   zh: a26c68a5f39e8b6d
 /deepseek-ai-dsh-learning/summary:
-  en: 13a23a76951b0122
-  zh: e0a853c7e6e77e7a
+  en: 01285823545213d1
+  zh: 100f6b0ef7471170
 /deepseek-ai-dsh-learning/table-of-contents:
   en: 76368b6b1da79c80
   zh: 52384aee991ac542
@@ -18,14 +18,14 @@
   en: c8dfbdfcfe8c3011
   zh: 1345023f87788989
 /deepseek-ai-dsh-learning/use-this-package/minimal-configuration:
-  en: dc4be5c8731b6e7e
-  zh: fe28c97c8baed45e
+  en: bd7195c99d38eed1
+  zh: 85b0b7ed3d843f11
 /deepseek-ai-dsh-learning/use-this-package/the-conversations:
-  en: c34c80788e36f462
-  zh: 8ab0e9f01a94d126
+  en: 7d2e88491fd6ce2f
+  zh: cfa05aa3be97a150
 /deepseek-ai-dsh-learning/understand-the-implementation:
-  en: aa6ceae4f5578bf3
-  zh: 367f15ead9050e3c
+  en: 747f9fcdcac36329
+  zh: ab24bc4fb73a72dc
 /deepseek-ai-dsh-learning/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -33,11 +33,11 @@
   en: cd8530c72534ee6b
   zh: 16dbf6046e7e51fd
 /deepseek-ai-dsh-learning/model-experience/request-context-and-condition/what-the-model-sees:
-  en: 4cc313c9e0f68e48
-  zh: b84ed7e0593692e5
+  en: 6e4ed1cb13e2a47a
+  zh: 4f15647f8763fb2b
 /deepseek-ai-dsh-learning/model-experience/request-context-and-condition/token-effect:
-  en: 2a53ec293e2b91e0
-  zh: 94af8146c356fc2d
+  en: 24b14698bf0b7a71
+  zh: 0a767bc2b0d97605
 /deepseek-ai-dsh-learning/model-experience/request-context-and-condition/kv-cache-effect:
   en: 3f495accbc83fe41
   zh: d9887b862d06c972

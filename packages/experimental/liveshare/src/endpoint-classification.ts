@@ -253,6 +253,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'learning/adjustAction': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/answerCard': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/cardAnswers': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/chooseStep': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/clearData': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/completeGoal': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/confirmGoal': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
@@ -270,6 +271,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'learning/resumeGoal': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/retryDecision': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/returnToMainline': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
+  'learning/savePreferences': 'owner-only', // the learner's own teaching preferences: a share viewer may neither read nor change them
   'learning/sayToGoal': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'learning/startAction': 'owner-only', // the learner's own goal, steps, and evidence: a share viewer may neither read nor change them
   'subagents/interruptByUser': 'owner-only', // owner subagents

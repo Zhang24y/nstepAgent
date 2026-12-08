@@ -96,6 +96,19 @@ describe('Desktop Host quit inspection', () => {
     } finally { await empty.fiber.dispose() }
   })
 
+  it('reads the loaded agents alone in a profile that provides no job registry', async () => {
+    // The learning product switches the jobs plugin off, so nothing there can run as a background job.
+    const withoutJobs = new Context()
+    withoutJobs.provide('agents', { list: () => agents } as never)
+    const inspectWithoutJobs = installDesktopQuitInspection(withoutJobs)
+    try {
+      agents.push(agent('busy'))
+      expect(await inspectWithoutJobs()).toEqual({ activeTasks: false, scheduledTasks: false })
+      agents[0]!.status = 'running'
+      expect(await inspectWithoutJobs()).toEqual({ activeTasks: true, scheduledTasks: false })
+    } finally { await withoutJobs.fiber.dispose() }
+  })
+
   it('refuses inspection after disposal', async () => {
     expect(await inspect()).toEqual({ activeTasks: false, scheduledTasks: false })
     await ctx.fiber.dispose()

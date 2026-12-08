@@ -78,7 +78,7 @@ export interface VerificationPort {
 export function createVerificationTool(port: VerificationPort): ToolDefinition {
   return defineTool({
     name: 'submit_verification',
-    description: '用户作答之后提交验证结果。用户还没有回答时不要调用。',
+    description: '用户回答了一道验证题之后提交判定；这个回答会随判定记成证据。用户还没有回答时不要调用。',
     parameters: VERIFICATION_PARAMETERS,
     output: VERIFICATION_OUTPUT,
     async execute(args) {

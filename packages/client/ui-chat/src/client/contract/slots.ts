@@ -63,6 +63,12 @@ export interface TurnTailOwnerProps {
   openFile: (path: string) => void
 }
 
+/** Owner currency of one entry of a completed Turn's tail. */
+export interface TurnTailEntryOwnerProps extends TurnTailOwnerProps {
+  /** Whether no later Turn is on show: an entry that speaks for the conversation as it stands says it under the last Turn alone. */
+  last: boolean
+}
+
 /** Owner currency of finalized-assistant actions. */
 export interface AssistantActionOwnerProps {
   messageId: MessageId
@@ -511,7 +517,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * entry receives the Turn, closing sequence, and file opener. A fresh `id`
      * adds an entry; entries without content return null.
      */
-    'conversation.chat.turnTail': { kind: 'list'; scope: 'session'; owner: TurnTailOwnerProps }
+    'conversation.chat.turnTail': { kind: 'list'; scope: 'session'; owner: TurnTailEntryOwnerProps }
     /**
      * Ordered actions for one finalized assistant message. Each entry receives
      * the durable message id; a fresh `id` adds an action and reusing one replaces

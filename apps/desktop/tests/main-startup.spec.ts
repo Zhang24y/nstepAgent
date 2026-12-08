@@ -1,5 +1,6 @@
 import { parsePluginOperationRecord } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
 import type { DesktopHostProcessOptions } from '../src/host-process.ts'
+import type { Product } from '../src/product.ts'
 import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -23,7 +24,9 @@ import { runOperationReportJob } from '../src/operation-report-job.ts'
  * flow leave them out. Their behavior is specified here with the capability switched on.
  * @param capabilities - the flags to turn on.
  */
-function productWith(capabilities: { updates?: boolean; signIn?: boolean; terminalCommand?: boolean }): void {
+/** A capability of the product definition that a test switches on; each belongs to the one test that asked for it. */
+type SwitchableCapability = Pick<Product, 'updates' | 'signIn' | 'terminalCommand' | 'translucentSidebar' | 'quitConfirmation'>
+function productWith(capabilities: Partial<SwitchableCapability>): void {
   vi.doMock('../src/product.ts', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../src/product.ts')>()
     return { ...actual, PRODUCT: { ...actual.PRODUCT, ...capabilities } }
@@ -1234,7 +1237,8 @@ describe('desktop main startup', () => {
     const window = harness.windows[0]!
     expect(window.urls).toEqual(['dsh-app://app/'])
     if (platform === 'darwin') {
-      expect(window.options).toMatchObject({ titleBarStyle: 'hiddenInset', vibrancy: 'sidebar', backgroundColor: '#00000000' })
+      expect(window.options).toMatchObject({ titleBarStyle: 'hiddenInset', backgroundColor: '#f9fafb' })
+      expect(window.options).not.toHaveProperty('vibrancy')
     } else if (platform === 'win32') {
       expect(window.options).toMatchObject({ titleBarStyle: 'hidden', titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT } })
       expect(window.options).not.toHaveProperty('vibrancy')
@@ -1248,6 +1252,17 @@ describe('desktop main startup', () => {
       expect(window.options).not.toHaveProperty('vibrancy')
     }
     expect(harness.hosts).toHaveLength(0)
+  })
+
+  it('gives the macOS window a translucent sidebar over the desktop for a product that declares one', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+    productWith({ translucentSidebar: true })
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    const window = harness.windows[0]!
+    expect(window.options).toMatchObject({
+      titleBarStyle: 'hiddenInset', vibrancy: 'sidebar', visualEffectState: 'active', backgroundColor: '#00000000',
+    })
   })
 
   it.each([[false, '#f9fafb'], [true, '#1b1b1c']] as const)('paints the Windows workspace in its startup palette (dark=%s)', async (dark, color) => {
@@ -1275,14 +1290,35 @@ describe('desktop main startup', () => {
       host.fetch.mockResolvedValue(Response.json({ hasApiKey: true, localePreference: null, themePreference: source }))
       window.show.mockImplementation(() => {
         expect(harness.nativeTheme.themeSource).toBe(source)
-        if (platform === 'win32') expect(window.setBackgroundColor).toHaveBeenLastCalledWith(color)
-        else expect(window.options).toMatchObject({ backgroundColor: '#00000000', vibrancy: 'sidebar' })
+        // The window fill is opaque on both platforms and follows the theme applied before the workspace is revealed.
+        expect(window.setBackgroundColor).toHaveBeenLastCalledWith(color)
       })
       host.ready.resolve()
       await Promise.resolve(invoke(DESKTOP_IPC.boot))
       await vi.waitFor(() => { expect(window.show).toHaveBeenCalledOnce() })
       expect(host.fetch).toHaveBeenCalledOnce()
     })
+  })
+
+  it('keeps the macOS glass window transparent through the theme applied before revealing the workspace', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+    productWith({ translucentSidebar: true })
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    const window = harness.windows[0]!
+    expect(window.show).not.toHaveBeenCalled()
+    harness.prepared.resolve()
+    await harness.hostStarted.promise
+    const host = harness.hosts[0]!
+    host.fetch.mockResolvedValue(Response.json({ hasApiKey: true, localePreference: null, themePreference: 'dark' }))
+    window.show.mockImplementation(() => {
+      expect(harness.nativeTheme.themeSource).toBe('dark')
+      expect(window.setBackgroundColor).not.toHaveBeenCalled()
+    })
+    host.ready.resolve()
+    await Promise.resolve(invoke(DESKTOP_IPC.boot))
+    await vi.waitFor(() => { expect(window.show).toHaveBeenCalledOnce() })
+    expect(window.options).toMatchObject({ backgroundColor: '#00000000', vibrancy: 'sidebar' })
   })
 
   it('tracks effective appearance changes and removes the listener when closed', async () => {
@@ -1361,6 +1397,7 @@ describe('desktop main startup', () => {
 
   it('covers the macOS vibrancy reattach gap with an opaque base while minimized or hidden', async () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+    productWith({ translucentSidebar: true })
     await import('../src/main.ts')
     await harness.preparing.promise
     const window = harness.windows[0]!
@@ -1399,6 +1436,28 @@ describe('desktop main startup', () => {
     window.emit('minimize')
     expect(window.setVibrancy).not.toHaveBeenCalled()
     expect(window.setBackgroundColor).not.toHaveBeenCalled()
+  })
+
+  it('keeps the solid macOS sidebar on the window fill through minimize, hide, and theme changes', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    const window = harness.windows[0]!
+    expect(window.options).not.toHaveProperty('vibrancy')
+    window.minimized = true
+    window.emit('minimize')
+    window.emit('restore')
+    window.visible = false
+    window.emit('hide')
+    window.emit('show')
+    // No glass to swap for: the window keeps the fill it was created with until the color scheme changes.
+    expect(window.setVibrancy).not.toHaveBeenCalled()
+    expect(window.setBackgroundColor).not.toHaveBeenCalled()
+    harness.nativeTheme.shouldUseDarkColors = true
+    harness.nativeTheme.emit('updated')
+    expect(window.setBackgroundColor).toHaveBeenLastCalledWith('#1b1b1c')
+    window.emit('closed')
+    expect(harness.nativeTheme.listenerCount('updated')).toBe(0)
   })
 
   it('follows confirmed language and primary document palette without trusting other frames', async () => {
@@ -1830,9 +1889,9 @@ describe('desktop main startup', () => {
     window.show.mockClear()
     window.focus.mockClear()
     harness.app.quit()
-    // The quit inspects the Host before hiding; nothing to interrupt means no dialog.
+    // The product quits without asking the Host, so nothing delays the hide.
     await vi.advanceTimersByTimeAsync(0)
-    expect(host.inspectQuit).toHaveBeenCalledOnce()
+    expect(host.inspectQuit).not.toHaveBeenCalled()
     expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
     expect(window.hide).toHaveBeenCalledOnce()
     await host.stopping.promise
@@ -1929,7 +1988,23 @@ describe('desktop main startup', () => {
     expect(window.show).toHaveBeenCalledOnce()
   })
 
+  it('quits without asking the Host, even while it would report work in progress', async () => {
+    const host = await readyWorkspace()
+    const window = harness.windows[0]!
+    // An inspection that never answered would otherwise hold the quit until its deadline and then ask.
+    host.inspectQuit.mockReturnValue(new Promise(() => {}))
+    harness.app.quit()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(host.inspectQuit).not.toHaveBeenCalled()
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(window.hide).toHaveBeenCalledOnce()
+    await host.stopping.promise
+    host.exited.resolve()
+    await harness.quitCompleted.promise
+  })
+
   it('skips the confirmation during a macOS shutdown but asks again once a cancelled shutdown returns focus', async () => {
+    productWith({ quitConfirmation: true })
     vi.stubGlobal('process', { ...process, platform: 'darwin', arch: 'arm64', resourcesPath: 'desktop-test-resources' })
     const host = await readyWorkspace()
     const window = harness.windows[0]!
@@ -1954,6 +2029,7 @@ describe('desktop main startup', () => {
   })
 
   it('drops a pending confirmation when a bypassing quit starts first', async () => {
+    productWith({ quitConfirmation: true })
     harness.app.isPackaged = false
     const host = await readyWorkspace()
     const inspected = Promise.withResolvers<{ activeTasks: boolean; scheduledTasks: boolean }>()
@@ -1972,6 +2048,7 @@ describe('desktop main startup', () => {
   })
 
   it('asks before quitting when the Host reports interruptible work and cancels without stopping anything', async () => {
+    productWith({ quitConfirmation: true })
     const host = await readyWorkspace()
     const window = harness.windows[0]!
     host.inspectQuit.mockResolvedValue({ activeTasks: true, scheduledTasks: true })
@@ -2002,6 +2079,7 @@ describe('desktop main startup', () => {
   })
 
   it('warns about running tasks when the inspection fails and quits directly on session end or a development restart', async () => {
+    productWith({ quitConfirmation: true })
     harness.app.isPackaged = false
     const host = await readyWorkspace()
     host.inspectQuit.mockRejectedValue(new Error('desktop quit: inspection timed out'))
@@ -2664,6 +2742,7 @@ describe('desktop main startup', () => {
   }
 
   it.each(['inspection', 'dialog'] as const)('closes the main window and cancels the pending quit %s when the installer quits Electron', async (pendingPhase) => {
+    productWith({ quitConfirmation: true })
     harness.embeddedPolicy = { origin: 'https://policy.example.com', allowedPageOrigins: ['https://downloads.example.com'] }
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 40005, data: {
       show_content: { title: 'Update required', detail: 'Please update' }, desktop_app_link: 'https://downloads.example.com/',

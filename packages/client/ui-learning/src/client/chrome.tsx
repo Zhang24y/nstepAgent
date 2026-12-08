@@ -3,21 +3,27 @@
  * preset and no model per conversation, reads no token statistics, and sets no display preference
  * for tool calls, so each of those controls gives way to an entry that renders nothing: a list
  * entry by its id, a single seat by priority, the lowest one rendering. What the product adds is
- * the composer's placeholder, which names what to write in the kind of conversation on screen, and the
- * caption that marks a message the product itself sent.
+ * the composer's placeholder, which names what to write in the kind of conversation on screen, the
+ * caption that marks a message the product itself sent, the row above a finished turn, which a turn
+ * that ended well does not need, and the note under the conversation of a step that is over.
  */
 import type { ReactNode } from 'react'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
-// Type-only: declares the caption chain above a user message bubble in the chat transcript.
-import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+// Type-only: the node of the row above a finished turn, the caption chain above a user message bubble, and
+// the entries under a finished turn.
+import type { ChatNodeViewProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 // Type-only: the composer's seats, the placeholder chain, and the chain's owner props.
 import type { InputPlaceholderOwnerProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
+// Type-only: the Session root standard-props merge, which names the conversation on screen.
+import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { LearningSnapshot } from '@deepseek-ai/dsh-learning/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 // Type-only: the settings shell's item lists.
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { LearningInjected } from './face.ts'
 import type { LearningKey } from './locales.ts'
+import { Working, coveredIndexes, type LearningT } from './parts.tsx'
 import shared from './shared.module.css'
 
 /**
@@ -44,7 +50,7 @@ export type LearningPlaceholderProps = PropsLocale<'learning'> & InjectFace<Lear
  * Copy key of the placeholder for one conversation.
  * @param snapshot - the learning state; null before the first frame arrives.
  * @param sessionId - the conversation on screen.
- * @returns which of the four conversations it is.
+ * @returns which of the five conversations it is.
  */
 export function placeholderKey(snapshot: LearningSnapshot | null, sessionId: SessionId): LearningKey {
   if (snapshot === null) return 'composer.step'
@@ -52,6 +58,8 @@ export function placeholderKey(snapshot: LearningSnapshot | null, sessionId: Ses
   if (snapshot.currentAction?.sessionId === sessionId) {
     return snapshot.state === 'awaiting_verification' ? 'composer.verify' : 'composer.step'
   }
+  // The conversation of a step a branch set aside: it is not over, it waits for the branch.
+  if (snapshot.recentActions.some(action => action.sessionId === sessionId && action.status === 'paused')) return 'composer.setAside'
   // A conversation of a step that is over: the learner came back to read or to ask.
   return 'composer.revisit'
 }
@@ -89,4 +97,130 @@ export type InstructionCaptionProps = PropsLocale<'learning'> & {
  */
 export function InstructionCaption({ t }: InstructionCaptionProps): ReactNode {
   return <p className={shared.instruction}>{t('composer.instructionSent')}</p>
+}
+
+/** The node of the row above a finished turn. */
+type TurnProcessNode = ChatNodeViewProps<'turn-process'>['node']
+
+/** Why a turn ended, as the conversation records it; undefined while the turn is still open. */
+function turnEndReason(node: TurnProcessNode): string | undefined {
+  if (node.location.kind !== 'turn' && node.location.kind !== 'step') return undefined
+  const turn = node.location.turn
+  return turn.status === 'closed' ? turn.end?.data.reason.kind : undefined
+}
+
+/**
+ * The row above a finished turn. A turn's process is the agent's own work, not something a learner opens,
+ * so a turn that ended well leaves no row and is only announced. A turn that was stopped says so, and one
+ * that ended any other way says that it did not finish: the reasons a turn can end are the harness's to add.
+ * @param props - the turn's node and copy.
+ * @returns nothing to see for a turn that ended well; a line for one that did not.
+ */
+export function LearningTurnProcess({ node, t }: { node: TurnProcessNode; t: LearningT }): ReactNode {
+  const reason = turnEndReason(node)
+  // A turn still running has no row yet.
+  if (reason === undefined) return null
+  if (reason === 'aborted' || reason === 'interrupted') return <p className={shared.turnEnd} role="status">{t('turn.stopped')}</p>
+  // One that ended well is announced to a screen reader and nothing more.
+  if (reason === 'completed') return <span className={shared.srOnly} role="status">{t('turn.done')}</span>
+  return <p className={shared.turnEnd} role="status">{t('turn.failed')}</p>
+}
+
+/**
+ * Where the learner stands in the conversation of a step: its standards are all met, its next step is being
+ * decided, one waits to be started, or the goal ended with it.
+ */
+export type StepTailState =
+  'ready' | 'deciding' | 'waiting' | 'over' | 'set-aside' | 'replaced' | 'branch-ended' | 'failed'
+
+/** What the note says of the step for each state it speaks of. */
+const STEP_TAIL_WORD: Record<StepTailState, LearningKey> = {
+  ready: 'turn.stepReady', deciding: 'turn.stepDone', waiting: 'turn.stepDone', over: 'turn.goalDone',
+  'set-aside': 'turn.stepSetAside', replaced: 'turn.stepReplaced', 'branch-ended': 'turn.branchEnded', failed: 'turn.nextFailed',
+}
+
+/**
+ * What the conversation of a step says about where the learner stands. While the step is in progress, it
+ * says something only once passing evidence covers every standard: the step can be finished now. Once the
+ * step is over, its last card still ends with the step itself, and what comes next waits elsewhere on the page.
+ * The note stays from the moment the step is over until its next step is on show, through the frames in which
+ * no decision runs yet: a note that left and came back would leave the conversation scrolled off its end.
+ * @param snapshot - the learning state.
+ * @param sessionId - the conversation on screen.
+ * @returns the state of the conversation's step, or null for any other conversation, for a step that is being
+ *   verified, for a step with a standard no passing evidence covers, and once the goal rests any other way.
+ *   A step a branch set aside, a step another replaced, and a step that ended with its branch each say what
+ *   became of them; a next step that was not decided says so, as on a narrow screen the column that reports it
+ *   is out of sight. A decision the learner makes on what an agent proposed is the status column's to show.
+ */
+export function stepTailState(snapshot: LearningSnapshot | null, sessionId: SessionId): StepTailState | null {
+  if (snapshot === null) return null
+  const current = snapshot.currentAction
+  if (current?.sessionId === sessionId) {
+    if (current.status !== 'in_progress') return null
+    const covered = coveredIndexes(snapshot.evidence)
+    return current.successCriteria.some((_criterion, index) => !covered.has(index)) ? null : 'ready'
+  }
+  // A step a branch set aside comes back once the branch is done, while the goal goes on; a step another
+  // replaced does not. Neither is finished, and each conversation says which it is, whatever step is on hand.
+  const earlier = snapshot.recentActions.find(action => action.sessionId === sessionId)
+  if (earlier?.status === 'paused' && snapshot.branchStack.length > 0 && snapshot.goal?.status === 'active') return 'set-aside'
+  if (earlier?.status === 'replaced') {
+    // A step of a branch that is no longer on the go ended with that branch; no step took its place.
+    const ended = earlier.branchId !== null && !snapshot.branchStack.some(branch => branch.id === earlier.branchId)
+    return ended ? 'branch-ended' : 'replaced'
+  }
+  const finished = snapshot.lastCompleted
+  if (finished === null) return null
+  const step = snapshot.recentActions.find(action => action.id === finished.actionId)
+  if (step?.sessionId !== sessionId) return null
+  if (snapshot.state === 'goal_completed') return 'over'
+  if (snapshot.decision.phase === 'failed') return 'failed'
+  if (snapshot.state === 'waiting_for_action') return snapshot.recommendedAction === null ? null : 'waiting'
+  if (snapshot.state !== 'awaiting_decision') return null
+  // A decision the learner makes on a proposal is no decision being made.
+  const proposed = snapshot.pauseProposal || snapshot.goalProposal !== null || snapshot.gapFlags.some(flag => flag.status === 'open')
+  return proposed ? null : 'deciding'
+}
+
+/**
+ * What the note under a step's conversation changes: the way to finish the step, to decide the next step
+ * again, to the Today page, and to the goal's.
+ */
+export type StepTailInjected = Pick<LearningInjected, 'hooks' | 'complete' | 'retryDecision' | 'showToday' | 'showGoal'>
+
+/** Full props of the note under the last turn of a step's conversation. */
+export type StepTailNoteProps = PropsLocale<'learning'> & PropsRuntime<'conversation.chat.turnTail'> & InjectFace<StepTailInjected>
+
+/**
+ * Say under a step's conversation where the learner stands, and give the way on: the step's standards are all
+ * met and it can be finished here; the step is over and its next step is on its way, was not decided and can
+ * be asked for again, waits on the Today page, or the goal is over. The note stands under the last turn
+ * alone, so that a learner who reads on finds it once.
+ * @param props - whether the turn is the conversation's last, the conversation on screen, the learning hook, copy,
+ *   and the ways on.
+ * @returns the note, or nothing.
+ */
+export function StepTailNote(props: StepTailNoteProps): ReactNode {
+  // Only the conversation's last turn carries the note. Every other turn's reads no learning state, so that a
+  // long conversation does not re-render a note under each of its turns on every learning frame.
+  return props.last ? <StepTailOf {...props} /> : null
+}
+
+/** The note itself, for the turn it belongs to. */
+function StepTailOf({ sessionId, useLearning, complete, retryDecision, showToday, showGoal, t }: StepTailNoteProps): ReactNode {
+  const snapshot = useLearning(view => view.snapshot)
+  const busy = useLearning(view => view.pending > 0)
+  const state = stepTailState(snapshot, sessionId)
+  if (state === null) return null
+  return (
+    <div className={shared.stepOver} data-step-tail={state}>
+      <p className={shared.stepDone} role="status">{t(STEP_TAIL_WORD[state])}</p>
+      {state === 'ready' && <Button variant="primary" size="sm" disabled={busy} onClick={() => { void complete() }}>{t('panel.complete')}</Button>}
+      {state === 'deciding' && <Working text={t('turn.nextDeciding')} />}
+      {state === 'failed' && <Button variant="primary" size="sm" disabled={busy} onClick={() => { void retryDecision() }}>{t('blocked.retry')}</Button>}
+      {(state === 'waiting' || state === 'set-aside') && <Button variant="primary" size="sm" onClick={showToday}>{t('turn.nextChoose')}</Button>}
+      {state === 'over' && <Button variant="outline" size="sm" onClick={showGoal}>{t('done.viewGoal')}</Button>}
+    </div>
+  )
 }

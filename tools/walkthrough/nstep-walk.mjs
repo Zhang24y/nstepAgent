@@ -2,34 +2,103 @@
 //   node nstep-walk.mjs <outDir> [fromStep]
 // Run nstep-up.sh first: the page URL (with its access token) is read from the server's log and is
 // never printed. Screenshots go to <outDir>; the last line is WALK_OK or WALK_FAILED.
+// The same steps in the window of a desktop shell, started by nstep-up-desktop.sh instead: NSTEP_WALK_ATTACH
+// is that shell's renderer debugging port and NSTEP_WALK_MAIN its main process's inspector port, and the
+// walkthrough runs with the NSTEP_WALK_HOME that shell was started with.
 import { mkdirSync } from 'node:fs'
-import { launch, pageUrl } from './lib.mjs'
+import { resolve } from 'node:path'
+import { answerQuestionnaire, browserFrame, desktopFrame } from './lib.mjs'
 
-const [, , outDir = 'walk-shots', fromArg = '0'] = process.argv
+const [, , outArg = 'walk-shots', fromArg = '0'] = process.argv
+// Absolute: a desktop shell writes a download from its own working directory, not this one's.
+const outDir = resolve(outArg)
 mkdirSync(outDir, { recursive: true })
 const fromStep = Number(fromArg)
-const url = pageUrl()
-if (!url) {
-  console.log('WALK_FAILED: no server log with a ready line; run nstep-up.sh first')
+if (process.env.NSTEP_WALK_ATTACH !== undefined && process.env.NSTEP_WALK_MAIN === undefined) {
+  console.log('WALK_FAILED: NSTEP_WALK_MAIN is the port of the desktop shell\'s main-process inspector')
   process.exit(1)
 }
-
-const browser = await launch()
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'zh-CN', acceptDownloads: true })
-const page = await context.newPage()
+let frame
+try {
+  frame = process.env.NSTEP_WALK_ATTACH === undefined
+    ? await browserFrame()
+    : await desktopFrame(process.env.NSTEP_WALK_ATTACH, process.env.NSTEP_WALK_MAIN, outDir)
+} catch (error) {
+  console.log(`WALK_FAILED: ${String(error?.message ?? error).split('\n')[0]}`)
+  process.exit(1)
+}
+const { page } = frame
 const logs = []
-page.on('console', (message) => {
-  if (message.type() === 'error' || message.type() === 'warning') logs.push(`[console.${message.type()}] ${message.text()}`)
-})
+// In a desktop shell the page loaded before this script could listen; its console is in the shell's log instead.
+if (!frame.shell) {
+  page.on('console', (message) => {
+    if (message.type() === 'error' || message.type() === 'warning') logs.push(`[console.${message.type()}] ${message.text()}`)
+  })
+}
 page.on('pageerror', (error) => { logs.push(`[pageerror] ${error.message}`) })
 page.on('requestfailed', (request) => {
   logs.push(`[requestfailed] ${request.method()} ${new URL(request.url()).pathname} ${request.failure()?.errorText}`)
 })
 
 const shot = (name) => page.screenshot({ path: `${outDir}/${name}.png` })
-const see = (text, timeout = Number(process.env.WALK_SEE ?? 45000)) => page.getByText(text, { exact: false }).first().waitFor({ timeout })
+/**
+ * Wait until a text is in sight. When it is on the page but never comes into sight, say where it sits hidden:
+ * that is a surface that shows what another surface owns.
+ */
+const see = async (text, timeout = Number(process.env.WALK_SEE ?? 45000)) => {
+  const found = page.getByText(text, { exact: false })
+  await found.first().waitFor({ timeout }).catch(async (error) => {
+    const hidden = await found.evaluateAll((nodes) => nodes.slice(0, 4).map((node) => {
+      const holders = []
+      for (let holder = node; holder !== null && holders.length < 6; holder = holder.parentElement) {
+        const marks = ['data-learning-today', 'data-learning-column', 'data-learning-recent', 'data-slot', 'hidden', 'aria-hidden', 'data-nstep-card']
+          .map(mark => (holder.hasAttribute(mark) ? `[${mark}${holder.getAttribute(mark) === '' ? '' : `=${holder.getAttribute(mark)}`}]` : '')).join('')
+        holders.push(`${holder.tagName.toLowerCase()}${marks}`)
+      }
+      return `${Math.round(node.getBoundingClientRect().height)}px tall, in ${holders.join(' < ')}`
+    }))
+    console.log(`     "${text}" is on the page ${hidden.length === 0 ? 'nowhere' : `but out of sight: ${hidden.join(' | ')}`}`)
+    console.log(`     the column shows: ${(await column().innerText().catch(() => '(no column)')).replace(/\s+/g, ' ').slice(0, 400)}`)
+    throw error
+  })
+}
 const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
 const button = (name) => page.getByRole('button', { name, exact: true }).first()
+/**
+ * The toggle of the sidebar that a pointer reaches. A sidebar that a narrow width hides keeps its own toggle,
+ * off the frame and under the one the page shows in its place.
+ * @param name - accessible name of the toggle.
+ * @returns that one button, or a locator that matches nothing.
+ */
+const sidebarToggle = async (name) => {
+  const toggles = page.getByRole('button', { name, exact: true }).filter({ visible: true })
+  const reached = await toggles.evaluateAll((buttons) => buttons.findIndex((button) => {
+    const box = button.getBoundingClientRect()
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    return hit !== null && button.contains(hit)
+  }))
+  return reached === -1 ? page.getByRole('button', { name: 'no such toggle', exact: true }) : toggles.nth(reached)
+}
+/**
+ * Open the sidebar where a narrow width hides it; where it is in view, or shows its rail, there is nothing to
+ * open.
+ * @returns whether it was opened.
+ */
+const openSidebar = async () => {
+  const opener = await sidebarToggle('打开侧边栏')
+  if (!(await opener.count())) return false
+  await opener.click()
+  return true
+}
+/**
+ * Close a sidebar that `openSidebar()` opened, where it stays open until it is closed.
+ * @param opened - what `openSidebar()` answered.
+ */
+const closeSidebar = async (opened) => {
+  if (!opened) return
+  const closer = await sidebarToggle('收起侧边栏')
+  if (await closer.count()) await closer.click()
+}
 const send = async (text) => {
   const input = page.locator('[data-composer-input]').first()
   await input.click()
@@ -40,15 +109,42 @@ const settle = (ms = 900) => page.waitForTimeout(ms)
 const column = () => page.locator('[data-learning-column]').first()
 /** The one card of the conversation that takes input right now. */
 const openCard = () => page.locator('[data-nstep-card][data-open]').first()
+/** Start the recommended size of the step the Today page offers in its sizes: the middle card, the one primary action. */
+const startRecommended = () => page.locator('[data-learning-today] article').nth(1).getByRole('button', { name: '从这一步开始', exact: true }).click()
+/** Wait until the status column offers the next step in its sizes, and count them. */
+const sizedInColumn = async () => {
+  const rows = column().getByRole('region', { name: '下一步', exact: true }).getByRole('button')
+  await rows.first().waitFor({ timeout: 45000 })
+  await settle(500)
+  const count = await rows.count()
+  if (count !== 3) throw new Error(`the column offers ${count} sizes of the next step, not three`)
+}
+/** Wait until the Today page offers the next step in its sizes, and count them. */
+const sizedOnToday = async () => {
+  const cards = page.locator('[data-learning-today] article')
+  await cards.first().waitFor({ timeout: 45000 })
+  await settle(500)
+  const count = await cards.count()
+  if (count !== 3) throw new Error(`the Today page offers ${count} sizes of the next step, not three`)
+  if (await page.locator('[data-learning-today] article[data-recommended]').count() !== 1) throw new Error('more than one size is marked as recommended')
+}
 /** Wait until a card of the conversation took the learner's answer, and was judged as given. */
 const judged = (correct) => page.locator(`[data-nstep-card] [data-correct="${correct}"]`).last().waitFor({ timeout: 45000 })
+/** Take one screenshot as a system set to dark paints the page, then let a system set to light paint it again. */
+const dark = async (name) => {
+  await frame.paint('dark')
+  await settle(600)
+  await shot(name)
+  await frame.paint('light')
+  await settle(300)
+}
 /**
  * Work through the cards of a tutoring conversation the way the scripted model lays them out: read, ask
  * for the exercise, pick the right option, until every standard of the step has evidence.
  */
 const learnThrough = async () => {
   for (let round = 0; round < 16; round += 1) {
-    if (await page.getByText('想收尾的话').count()) return
+    if (await page.getByText('这就是这一步学到的').count()) return
     if (await openCard().count() === 0) {
       await settle(500)
       continue
@@ -61,12 +157,23 @@ const learnThrough = async () => {
   throw new Error('the tutoring cards never reached the end of the step')
 }
 
-await page.goto(url, { waitUntil: 'load' })
-await page.waitForSelector('[data-slot]', { timeout: 30000 }).catch(() => {})
-await page.waitForTimeout(1500)
+try {
+  await frame.open()
+  await page.waitForSelector('[data-slot]', { timeout: 30000 }).catch(() => {})
+  await page.waitForTimeout(1500)
+} catch (error) {
+  console.log(`WALK_FAILED: ${String(error?.message ?? error).split('\n')[0]}`)
+  await frame.finish()
+  process.exit(1)
+}
 
 const steps = [
   ['onboarding', async () => {
+    // A fresh installation asks its five questions first, each answered by picking one card; the last pick submits.
+    await see('共 5 步')
+    await settle(600)
+    await shot('10a-questionnaire')
+    await answerQuestionnaire(page)
     await see('你想学什么？')
     await settle(600)
     await shot('10-onboarding')
@@ -85,14 +192,25 @@ const steps = [
     await settle(800)
     await shot('12-goal-proposal')
   }],
-  ['confirming the goal decides the first step', async () => {
+  ['confirming the goal lands on the Today page with the first step decided', async () => {
     await column().getByRole('button', { name: '对，开始学' }).click()
+    await sizedOnToday()
     await see('弄懂 AI 助手的基本循环')
     await settle(700)
-    await shot('13-first-step')
+    await shot('13-first-step-today')
   }],
-  ['starting the step opens its conversation on a card', async () => {
-    await click('开始')
+  ['the Today page offers the step in its three sizes, and the recommended one starts it', async () => {
+    // A step that waits is not a step walked: the column lists the path only once a step was started.
+    if (await column().getByText('走过的路', { exact: true }).count()) throw new Error('the column lists a path before any step was started')
+    // Smallest first; each size says its title, its one sentence, and how long and hard it is.
+    await see('下一步怎么走，挑一种步子')
+    await see('感知、记忆、行动各做什么')
+    await see('今天时间零碎')
+    await settle(700)
+    await shot('13b-first-step-today')
+    // The same choice as a system set to dark paints it.
+    await dark('13c-first-step-today-dark')
+    await startRecommended()
     await see('一个助手的三步循环')
     await settle(800)
     await shot('14a-explain-card')
@@ -121,12 +239,13 @@ const steps = [
     await openCard().getByRole('button', { name: '继续', exact: true }).click()
     await see('下面哪一个更像你工作里可以用上这个循环的例子')
     await openCard().getByRole('button').first().click()
-    await see('两条完成标准都有你的原话作证据了')
+    await see('这两条你都能凭自己的话讲出来了')
     await settle(800)
     await shot('14-teaching')
   }],
   ['a code card runs the learner’s code on the page, and hands it in', async () => {
-    await openCard().getByRole('button', { name: '写一段代码', exact: true }).click()
+    // The card that ends a step offers no reply: the way on is the page's own. The learner asks for code in their own words.
+    await send('写一段代码')
     await see('写一行 Python 代码')
     const card = openCard()
     const editor = card.getByRole('textbox', { name: '代码' })
@@ -163,19 +282,34 @@ const steps = [
     await shot('14b-text-only')
   }],
   ['completing decides the next step', async () => {
-    await column().getByRole('button', { name: '完成这一步' }).click()
-    await see('写一个记录每天工作时段的小脚本')
+    // Every standard has evidence: the conversation ends with the way to finish the step, where its last card says so.
+    const tail = page.locator('[data-step-tail="ready"]')
+    await tail.waitFor({ timeout: 15000 })
+    if ((await tail.getByRole('button', { name: '完成这一步', exact: true }).count()) !== 1) throw new Error('the conversation does not offer to complete the step at its end')
+    await tail.getByRole('button', { name: '完成这一步', exact: true }).click()
+    await see('写一个记录工作时段的小脚本')
     await settle(700)
     await shot('15-after-complete')
   }],
-  ['back to Today shows the second step', async () => {
-    await column().getByRole('button', { name: '回到今天' }).click()
-    await see('这一步可以在对话里运行代码')
+  ['the next step is offered in its sizes right where the learner sits, and the size picked starts it', async () => {
+    await sizedInColumn()
+    // The end of the conversation says the step is over, and the way to the next one.
+    await page.locator('[data-step-tail="waiting"]').waitFor({ timeout: 15000 })
     await settle(500)
-    await shot('16-second-step')
+    await shot('16-second-step-column')
+    await dark('16c-second-step-column-dark')
+    // The largest size: the step keeps its number and takes that size's content.
+    await column().getByRole('region', { name: '下一步', exact: true }).getByRole('button', { name: /整段/ }).click()
+    await page.waitForSelector('[data-composer-input]', { timeout: 30000 })
+    // The step keeps its number and takes that size's content: the one sentence only the largest size has.
+    await column().getByText('进行中', { exact: true }).waitFor({ timeout: 30000 })
+    const started = await column().innerText()
+    if (!started.includes('第 2 步')) throw new Error(`the size picked did not keep the step's number: ${started.slice(0, 200)}`)
+    if (!started.includes('再多走一步')) throw new Error(`the step did not take the size picked: ${started.slice(0, 200)}`)
+    await settle(900)
+    await shot('16b-second-step-large')
   }],
   ['completing with a criterion uncovered starts a verification', async () => {
-    await click('开始')
     await learnThrough()
     await column().getByRole('button', { name: '完成这一步' }).click()
     await see('先验证一下')
@@ -185,8 +319,8 @@ const steps = [
   ['answering the verification on its card completes the step', async () => {
     await openCard().getByRole('textbox').fill('脚本能记录，也能按天汇总。')
     await openCard().getByRole('button', { name: '提交', exact: true }).click()
-    // The card has no answer of its own to compare with, so it says the agent will judge it.
-    await see('由智能体判断')
+    // The card has no answer of its own to compare with, so it only says the answer was submitted.
+    await see('已提交')
     await settle(700)
     await shot('18a-fill-answered')
     await see('下一步已经定好')
@@ -194,16 +328,18 @@ const steps = [
     await shot('18-verified')
   }],
   ['asking for another step redecides, and so does declining a proposed pause', async () => {
-    await click('回到今天')
+    await column().getByRole('button', { name: '去今天页细看' }).click()
+    await sizedOnToday()
     await see('读一篇')
-    await click('换一步')
+    await click('都不合适？换一步')
     await page.locator('[data-learning-today] textarea').fill('这部分我已经会了')
     await click('重新定')
+    await sizedOnToday()
     await see('换一步：速览')
     await settle(600)
     await shot('19-adjusted')
     // A learner who says the week is busy is offered a pause instead of a step.
-    await click('换一步')
+    await click('都不合适？换一步')
     await page.locator('[data-learning-today] textarea').fill('这周很忙')
     await click('重新定')
     await see('建议先暂停这个目标')
@@ -223,8 +359,9 @@ const steps = [
   }],
   ['a reported gap waits for a decision', async () => {
     await page.locator('nav').getByRole('button', { name: '今天' }).click()
+    await sizedOnToday()
     await see('换一步：速览')
-    await click('开始')
+    await startRecommended()
     await learnThrough()
     await send('我对循环我不懂。')
     await see('发现一个前置缺口')
@@ -238,14 +375,26 @@ const steps = [
     await shot('22-branch-decided')
   }],
   ['the branch step runs beside its branch card', async () => {
-    await column().getByRole('button', { name: '回到今天' }).click()
-    await see('支线 · 第 1 层')
+    await sizedInColumn()
+    await column().getByRole('button', { name: '去今天页细看' }).click()
+    await sizedOnToday()
+    await see('支线')
     await settle(400)
     await shot('23-branch-today')
-    await click('开始')
+    await startRecommended()
     await see('补到这个程度就回主线')
     await settle(900)
     await shot('24-branch-teaching')
+    // The conversation of the step the branch set aside says what became of it, and the way on.
+    await page.locator('[data-learning-recent] li button').filter({ hasText: '搁置' }).first().click()
+    await page.locator('[data-step-tail="set-aside"]').waitFor({ timeout: 15000 })
+    await settle(600)
+    await shot('24b-set-aside')
+    // The way on leads to the Today page, and from there back into the branch's conversation.
+    await page.locator('[data-step-tail="set-aside"]').getByRole('button', { name: '看下一步', exact: true }).click()
+    await page.locator('[data-learning-today]').getByRole('button', { name: '继续', exact: true }).click()
+    await column().getByRole('button', { name: '回主线', exact: true }).waitFor({ timeout: 30000 })
+    await settle(600)
   }],
   ['returning to the mainline asks first', async () => {
     await column().getByRole('button', { name: '回主线' }).click()
@@ -253,20 +402,30 @@ const steps = [
     await settle(400)
     await shot('25-return-confirm')
     await page.getByRole('dialog').getByRole('button', { name: '回主线' }).click()
-    // The branch step reads as skipped and the step it interrupted is back as the next one.
-    await column().locator('p').getByText('下一步', { exact: true }).waitFor({ timeout: 30000 })
+    // The branch step reads as skipped and the step it interrupted is back as the next one, in the size it was started at.
+    await column().getByRole('button', { name: '回到今天', exact: true }).waitFor({ timeout: 30000 })
     await see('跳过')
+    // The branch's step ended with the branch, and the column names the step that is back.
+    await page.locator('[data-step-tail="branch-ended"]').waitFor({ timeout: 15000 })
+    await column().getByRole('heading', { level: 3, name: '换一步：速览 Agent 循环的一页总结', exact: true }).waitFor({ timeout: 15000 })
     await settle(600)
     await shot('26-returned')
   }],
   ['starting the returned step resumes its conversation', async () => {
-    // The step the branch interrupted is back as the next one and keeps its conversation.
-    await click('回到今天')
+    // The step the branch interrupted is back as the next one, in the size it was started at, and keeps its
+    // conversation: one that was started is not offered in other sizes.
+    if (await column().getByRole('region', { name: '下一步', exact: true }).count()) throw new Error('a step that was started is offered in other sizes')
+    await column().getByRole('button', { name: '回到今天', exact: true }).click()
+    const returned = page.locator('[data-learning-today]')
+    await returned.getByRole('button', { name: '开始', exact: true }).waitFor({ timeout: 45000 })
+    if ((await returned.locator('article').count()) !== 0) throw new Error('a step that was started is offered in several sizes')
     await see('换一步：速览')
-    await click('开始')
+    await settle(700)
+    await shot('26a-returned-today')
+    await returned.getByRole('button', { name: '开始', exact: true }).click()
     await page.waitForSelector('[data-composer-input]', { timeout: 30000 })
     // The conversation picks up where it stood: on the card that ended it.
-    await see('想收尾的话')
+    await see('这就是这一步学到的')
     await settle(900)
     await shot('26b-resumed')
   }],
@@ -286,11 +445,12 @@ const steps = [
     await settle(600)
     await shot('28-settings-data')
   }],
-  ['export downloads a backup', async () => {
-    const waiting = page.waitForEvent('download', { timeout: 15000 })
-    await page.getByRole('button', { name: '导出备份', exact: true }).click()
-    const download = await waiting
-    console.log(`     downloaded: ${download.suggestedFilename()}`)
+  ['export saves a backup', async () => {
+    // A browser starts a download; a desktop shell writes the file without asking where.
+    const saved = await frame.saved(() => click('导出备份'))
+    if (saved.state !== undefined && saved.state !== 'completed') throw new Error(`the desktop shell's download ended as ${saved.state}`)
+    if (!/^nstep-learning-\d{8}-\d{6}\.json$/.test(saved.name)) throw new Error(`the backup is offered as "${saved.name}"`)
+    console.log(`     saved: ${saved.name}`)
     await settle(600)
     await shot('29-settings-exported')
   }],
@@ -312,35 +472,41 @@ const steps = [
       () => document.querySelector('select[aria-busy]')?.value === JSON.stringify(['nstep-mock', 'nstep-mock-model']),
       undefined, { timeout: 15000 })
   }],
-  ['narrow frame: Today at 768 and 375', async () => {
+  [`narrow frame: Today at ${frame.narrow.join(' and ')}`, async () => {
     await page.keyboard.press('Escape')
-    await page.setViewportSize({ width: 768, height: 900 })
-    await page.locator('nav').getByRole('button', { name: '今天' }).click().catch(() => {})
+    // To the Today page through the sidebar, open where a width before this one hid it.
+    const opened = await openSidebar()
+    await page.locator('nav').getByRole('button', { name: '今天' }).click()
+    await closeSidebar(opened)
+    await frame.resize(frame.narrow[0], 900)
     await settle(800)
     if (await column().count()) throw new Error('the status column docks at 768 and squeezes Today')
     await shot('30-today-768')
-    await page.setViewportSize({ width: 375, height: 760 })
+    await frame.resize(frame.narrow[1], 760)
     await settle(800)
-    await shot('31-today-375')
+    await shot(`31-today-${frame.narrow[1]}`)
   }],
   ['narrow frame: the status column covers a conversation on request', async () => {
-    // At 375 the sidebar is a drawer: open it, then pick the third conversation.
-    await page.getByRole('button', { name: '打开侧边栏' }).first().click()
+    // Where a narrow width hides the sidebar — every width below 768, and on the Mac desktop every width below
+    // 1024, which has no icon rail — open it first, then pick the third conversation.
+    await openSidebar()
     await page.locator('[data-learning-recent] li button').nth(2).click()
     await settle(1200)
-    await shot('32-conversation-375')
+    await shot(`32-conversation-${frame.narrow[1]}`)
     await page.getByRole('button', { name: '学习状态', exact: true }).first().click()
     await column().waitFor({ timeout: 10000 })
     await settle(500)
-    await shot('33-overlay-375')
-    // A column opened at 375 stays open when the frame grows to 768: 768 is still too narrow to dock.
-    await page.setViewportSize({ width: 768, height: 900 })
+    await shot(`33-overlay-${frame.narrow[1]}`)
+    // A column opened at the narrowest width stays open when the frame grows to 768: 768 is still too narrow to dock.
+    await frame.resize(frame.narrow[0], 900)
     await settle(900)
     await shot('34-overlay-768')
     await column().getByRole('button', { name: '关闭学习状态' }).click()
     await column().waitFor({ state: 'detached', timeout: 10000 })
+    const reopened = await openSidebar()
     await page.locator('[data-learning-recent] li button').nth(2).click()
     await settle(1200)
+    await closeSidebar(reopened)
     await shot('35-conversation-768')
     await page.getByRole('button', { name: '学习状态', exact: true }).first().click()
     await column().waitFor({ timeout: 10000 })
@@ -364,6 +530,7 @@ for (const [index, [name, run]] of steps.entries()) {
   }
 }
 const clean = (line) => line.replace(/\(http:[^)]*\)/g, '(bundle)').split('\n')[0].slice(0, 300)
+logs.push(...frame.consoleLines())
 console.log(logs.length === 0 ? 'CONSOLE_CLEAN' : `LOGS (${logs.length}):\n${[...new Set(logs.map(clean))].slice(0, 40).join('\n')}`)
 console.log(failed ? 'WALK_FAILED' : 'WALK_OK')
-await browser.close()
+await frame.finish()

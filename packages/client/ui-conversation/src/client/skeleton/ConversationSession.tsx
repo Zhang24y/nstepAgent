@@ -165,7 +165,8 @@ export function ConversationSessionHeader({
                   // base.css) and leave the title inert for dragging too.
                   const title = last
                     ? (
-                      <span className={clsx(css.crumb, css.crumbCurrent)}>
+                      // A long title is cut to the header's width; the whole of it is read on hover.
+                      <span className={clsx(css.crumb, css.crumbCurrent)} title={summary.displayTitle}>
                         {summary.displayTitle}
                       </span>
                     )

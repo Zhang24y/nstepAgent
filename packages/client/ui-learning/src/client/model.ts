@@ -19,11 +19,12 @@ import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {
   CardId, CompleteResult, GapFlagId, LearningBaselineFrame, LearningCardAnswer, LearningChangedFrame, LearningExport, LearningFrame,
-  LearningSnapshot,
+  LearningPreferences, LearningSnapshot, LearningStepSize,
 } from '@deepseek-ai/dsh-learning/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { CardBoard } from './card-board.ts'
 import { GOAL_PANEL, TODAY_PANEL } from './panels.ts'
+import { line } from './present.ts'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 
 /** Whether the learning state on screen follows the backend. */
@@ -47,6 +48,8 @@ export interface LearningView {
   readonly dockable: boolean
   /** Whether the status column is open over the conversation, for frames too narrow to dock it. */
   readonly overlayOpen: boolean
+  /** Whether a conversation fills the main column, as against the Today page and the Goal page. */
+  readonly onConversation: boolean
 }
 
 /** How the frame shows the learning status column. */
@@ -82,6 +85,7 @@ const CARRIER_LOST: RemoteStreamCarrierFailure['code'] = 'gateway/carrier-lost'
 export class LearningModel implements HostObservable<LearningView> {
   private view: LearningView = {
     connection: 'connecting', snapshot: null, pending: 0, notice: null, dockable: true, overlayOpen: false,
+    onConversation: false,
   }
   private readonly listeners = new Set<() => void>()
   private control: RemoteSnapshotStream<LearningBaselineFrame, LearningChangedFrame> | null = null
@@ -194,6 +198,15 @@ export class LearningModel implements HostObservable<LearningView> {
    */
   readonly isOverlayOpen = (): boolean => this.view.overlayOpen
 
+  /**
+   * Report whether a conversation fills the main column. The sidebar marks a conversation as the one on
+   * screen only while it is on screen: Today and the Goal page cover it without closing it.
+   * @param onConversation - whether a conversation, and neither page, fills the main column.
+   */
+  readonly reportConversation = (onConversation: boolean): void => {
+    if (onConversation !== this.view.onConversation) this.publish({ onConversation })
+  }
+
   /** Clear the last failure. */
   readonly dismissNotice = (): void => { this.publish({ notice: null }) }
 
@@ -249,6 +262,15 @@ export class LearningModel implements HostObservable<LearningView> {
   /** Start the recommended step, or return to the one in progress, and show its conversation. */
   async start(): Promise<void> {
     const sessionId = await this.call(() => this.ctx.remote.learning.startAction())
+    if (sessionId !== null) this.open(sessionId)
+  }
+
+  /**
+   * Start the waiting next step at one of its other sizes, and show its conversation.
+   * @param size - the size to start the step at.
+   */
+  async chooseStep(size: LearningStepSize): Promise<void> {
+    const sessionId = await this.call(() => this.ctx.remote.learning.chooseStep(size))
     if (sessionId !== null) this.open(sessionId)
   }
 
@@ -314,6 +336,15 @@ export class LearningModel implements HostObservable<LearningView> {
   }
 
   /**
+   * Store the welcome questionnaire's answers.
+   * @param preferences - the answer chosen at each step.
+   * @returns whether the request succeeded.
+   */
+  savePreferences(preferences: LearningPreferences): Promise<boolean> {
+    return this.run(() => this.ctx.remote.learning.savePreferences(preferences))
+  }
+
+  /**
    * Mark the goal completed.
    * @returns whether the request succeeded.
    */
@@ -369,17 +400,19 @@ export class LearningModel implements HostObservable<LearningView> {
   }
 
   /**
-   * Send what one of a card's replies says, as the learner's own message.
+   * Send what one of a card's replies says, as the learner's own message. The reply goes out as the page
+   * shows it: the words the model wrote, without the Markdown marks it may have put around them.
    * @param sessionId - the conversation.
    * @param callId - the card.
-   * @param text - the reply.
+   * @param text - the reply as the model wrote it.
    */
   async replyCard(sessionId: SessionId, callId: string, text: string): Promise<void> {
     const board = this.cards(sessionId)
+    const reply = line(text)
     board.enter(callId)
     try {
-      await this.navigation.send(sessionId, text)
-      board.settle(callId, { sent: text })
+      await this.navigation.send(sessionId, reply)
+      board.settle(callId, { sent: reply })
     } catch (error: unknown) {
       console.error('[learning] The reply could not be sent:', error)
       board.fail(callId)
@@ -528,6 +561,19 @@ export class LearningModel implements HostObservable<LearningView> {
   }
 
   private accept(state: LearningSnapshot): void {
+    // The cards of a step that is over take no more input, whatever their position: a reply or an answer would
+    // go into a step that no longer takes them. A step set aside by a branch and back on hand takes them again.
+    const steps: [SessionId, boolean][] = []
+    if (state.currentAction?.sessionId != null) steps.push([state.currentAction.sessionId, false])
+    for (const action of state.recentActions) {
+      if (action.sessionId !== null) steps.push([action.sessionId, true])
+    }
+    for (const [sessionId, closed] of steps) this.boards.get(sessionId)?.setClosed(closed)
+    // A question shown while a verification of the step in progress waits is one the verification asks: it
+    // comes without replies.
+    if (state.currentAction?.sessionId != null) {
+      this.boards.get(state.currentAction.sessionId)?.setVerifying(state.verification !== null)
+    }
     this.publish({ connection: 'live', snapshot: state })
   }
 

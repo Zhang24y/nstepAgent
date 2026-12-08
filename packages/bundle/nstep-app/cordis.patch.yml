@@ -241,12 +241,11 @@
 - id: terminal-controller
   disabled: true
 
-# Open-with and file-action surfaces.
+# Open-with surfaces. File saving stays: the learning data page keeps a backup through it, and on Desktop
+# that asks where.
 - id: open-in-app
   disabled: true
 - id: ui-open-in-app
-  disabled: true
-- id: ui-file-actions
   disabled: true
 - id: deliverable-file-references
   disabled: true

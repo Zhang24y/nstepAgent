@@ -7,6 +7,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import type { Harness, Reply } from './harness.ts'
 import { callsTool, held, learnerSays, rawRecords, says, startLearning, wire } from './harness.ts'
+import { DECISION_NUDGE } from '../src/prompts.ts'
 import { confirmGoal, coverCriteria, decideRequests, failureOf, proposeGoal, settleDecision, signal, step, toFirstStep, tutorCalls } from './scenarios.ts'
 
 /** A reply that ends when its request is cancelled, as a provider that never answers does. */
@@ -69,6 +70,8 @@ describe('the next-step decision', () => {
       await settleDecision(h)
       expect(h.service.read()).toMatchObject({ state: 'blocked', decision: { phase: 'failed', trigger: 'goal_confirmed' } })
       expect(h.service.read().decision).toMatchObject({ error: 'the model ended the decision without submitting a next step' })
+      // It was asked once more in the same decision before that was said.
+      expect(decideRequests(h)).toHaveLength(2)
       // The private conversation is recorded as having decided nothing.
       expect(await summaries(h)).toContainEqual(['decide', '模型没有提交下一步。'])
       h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('start_learning', '读懂一张表'))))
@@ -79,6 +82,49 @@ describe('the next-step decision', () => {
       })
       // The retry told the model why it was asked again.
       expect(JSON.stringify(decideRequests(h).at(-1)?.messages)).toContain('上一次没能定出下一步，用户要求重试')
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('asks the model again when its turn ends without a next step, before the learner is told', async () => {
+    const h = await startLearning()
+    try {
+      await toProposal(h)
+      // The model's first answer is a thought and no call; asked again in the same decision, it submits.
+      h.model.replies.decide.push(() => says('我先看一下目标。'), () => callsTool('submit_next_step', wire(step('start_learning', '读懂一张表'))))
+      await h.service.confirmGoal(signal())
+      await settleDecision(h)
+      expect(h.service.read()).toMatchObject({
+        state: 'waiting_for_action', recommendedAction: { title: '读懂一张表' }, decision: { phase: 'idle' },
+      })
+      // The second request said what was missing; no failure reached the learner.
+      expect(decideRequests(h)).toHaveLength(2)
+      expect(JSON.stringify(decideRequests(h)[1]?.messages)).toContain(DECISION_NUDGE)
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('refuses a next step that does not come in three sizes, and takes it once the model sends the other two', async () => {
+    const h = await startLearning()
+    try {
+      await toProposal(h)
+      const complete = step('start_learning', '读懂一张表')
+      h.model.replies.decide.push(
+        () => callsTool('submit_next_step', wire({ ...complete, alternativeActions: [] })),
+        () => callsTool('submit_next_step', wire({ ...complete, alternativeActions: complete.alternativeActions.slice(0, 1) })),
+        () => callsTool('submit_next_step', wire(complete)),
+      )
+      await h.service.confirmGoal(signal())
+      await settleDecision(h)
+      // Each refusal named what was missing, and the model was asked again; the third submission decided the step.
+      expect(h.service.read()).toMatchObject({
+        state: 'waiting_for_action', recommendedAction: { title: '读懂一张表', alternatives: [{ size: 'small' }, { size: 'large' }] },
+      })
+      expect(decideRequests(h)).toHaveLength(3)
+      expect(JSON.stringify(decideRequests(h).at(-1)?.messages))
+        .toContain('alternativeActions needs exactly 2 entries: the next step comes in three sizes')
     } finally {
       await h.close()
     }

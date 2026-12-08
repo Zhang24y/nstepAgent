@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { openLearningDatabase } from '../src/schema.ts'
+import { LEARNING_MIGRATIONS, LEARNING_SCHEMA_VERSION, openLearningDatabase } from '../src/schema.ts'
 
 describe('opening the learning database', () => {
   let root: string
@@ -44,5 +44,37 @@ describe('opening the learning database', () => {
     after.close()
     expect(tables).toEqual([{ name: 'goals' }])
     expect(version).toEqual({ user_version: 0 })
+  })
+
+  it('brings a database of the previous version up to date, keeping the steps it holds', async () => {
+    const path = join(root, 'learning.sqlite')
+    // A database as the previous release left it: every migration but the last, with a finished step stored in it.
+    const earlier = new DatabaseSync(path)
+    for (const sql of LEARNING_MIGRATIONS.slice(0, LEARNING_SCHEMA_VERSION - 1)) earlier.exec(sql)
+    earlier.exec(`PRAGMA user_version = ${LEARNING_SCHEMA_VERSION - 1}`)
+    earlier.exec(
+      'INSERT INTO goals (id, title, description, ai_understanding, status, current_version, created_at, updated_at) '
+      + 'VALUES (\'goal-1\', \'学会编程\', \'\', \'\', \'active\', 1, \'2026-12-01T00:00:00.000Z\', \'2026-12-01T00:00:00.000Z\')',
+    )
+    earlier.exec(
+      'INSERT INTO actions (id, goal_id, branch_id, action_type, title, description, rationale, success_criteria_json, estimated_minutes, '
+      + 'tool_tier, status, verify_failed_count, sequence, session_id, created_at, started_at, completed_at) '
+      + "VALUES ('action-1', 'goal-1', NULL, 'learn', '第 1 步', '读一节', '', '[]', 20, 'none', 'completed', 0, 1, NULL, "
+      + "'2026-12-01T00:00:00.000Z', NULL, '2026-12-01T01:00:00.000Z')",
+    )
+    earlier.close()
+    const db = await openLearningDatabase(path)
+    try {
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: LEARNING_SCHEMA_VERSION })
+      // The step stays as it was, with what this build adds to a step empty.
+      expect(db.prepare('SELECT title, summary, tasks_json, size, difficulty, alternatives_json FROM actions').all()).toEqual([
+        { title: '第 1 步', summary: '', tasks_json: '[]', size: null, difficulty: null, alternatives_json: '[]' },
+      ])
+      // The columns this build added take one size and one difficulty, or none.
+      expect(() => db.prepare("UPDATE actions SET size = 'huge'").run()).toThrow('CHECK constraint failed')
+      expect(() => db.prepare("UPDATE actions SET difficulty = 'hard'").run()).toThrow('CHECK constraint failed')
+    } finally {
+      db.close()
+    }
   })
 })

@@ -11,11 +11,13 @@ import { render } from '@testing-library/react'
 import { createElement, type ComponentType, type FunctionComponent } from 'react'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import type { ToolResultNode } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { BrowserFileActions } from '@deepseek-ai/dsh-client-ui-file-actions/src/client/files.ts'
+import type { DesktopFileActions } from '@deepseek-ai/dsh-client-ui-file-actions/types'
 import type {
   ActionId, BranchId, CardId, CompleteResult, EvidenceId, GapFlagId, GoalId, KnowledgeId,
   LearningAction, LearningBranch, LearningCard, LearningCardAnswer, LearningCodeRun, LearningEvidence, LearningExport, LearningFrame,
   LearningGapFlag,
-  LearningGoal, LearningGoalChange, LearningGoalProposal, LearningKnowledgeItem, LearningPathItem, LearningSnapshot,
+  LearningGoal, LearningGoalChange, LearningGoalProposal, LearningKnowledgeItem, LearningPathItem, LearningSnapshot, LearningStepOffer,
 } from '@deepseek-ai/dsh-learning/types'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
@@ -129,6 +131,7 @@ export function learningRemote() {
     confirmGoal: vi.fn(async () => ok(undefined)),
     declineGoal: vi.fn(async () => ok(undefined)),
     startAction: vi.fn(async () => ok(SessionId('session-step'))),
+    chooseStep: vi.fn(async () => ok(SessionId('session-step-chosen'))),
     adjustAction: vi.fn(async () => ok(undefined)),
     requestComplete: vi.fn(async () => ok<CompleteResult>({ kind: 'completed' })),
     returnToMainline: vi.fn(async () => ok(undefined)),
@@ -141,6 +144,7 @@ export function learningRemote() {
     retryDecision: vi.fn(async () => ok(undefined)),
     exportData: vi.fn(async () => ok<LearningExport>(EMPTY_EXPORT)),
     restoreData: vi.fn(async () => ok(undefined)),
+    savePreferences: vi.fn(async () => ok(undefined)),
     clearData: vi.fn(async () => ok(undefined)),
     // The backend judges every answer right, unless a spec scripts what it keeps.
     answerCard: vi.fn(async (callId: CardId, answer: string) => ok<LearningCardAnswer>({ callId, answer, correct: true })),
@@ -191,7 +195,7 @@ export function settled(callId: string, card: LearningCard, patch: Partial<ToolR
 
 /** An export of an empty store, as a backup file holds it. */
 export const EMPTY_EXPORT: LearningExport = {
-  format: 'nstep-learning-backup', version: 1, exportedAt: TIME, profile: null,
+  format: 'nstep-learning-backup', version: 1, exportedAt: TIME, profile: null, preferences: null,
   goals: [], goalEvents: [], actions: [], knowledge: [], evidence: [], branches: [], gapFlags: [],
 }
 
@@ -204,15 +208,33 @@ export const GOAL: LearningGoal = {
 /** The first step of the goal. */
 export const ACTION: LearningAction = {
   id: brandString<ActionId>('action-1'), goalId: GOAL.id, branchId: null, sequence: 1, actionType: 'learn', title: '读懂一张表',
+  summary: '先看懂一张表有几行几列。', tasks: ['数出行数和列数', '指出某个值在哪一格'],
   description: '读表之前，先看懂一张表有几行几列。', rationale: '后面的练习都要读表。', successCriteria: ['能说出一张表有几行几列', '能指出某个值在哪一格'],
-  estimatedMinutes: 30, toolTier: 'none', status: 'recommended', verifyFailedCount: 0, sessionId: null,
-  createdAt: TIME, startedAt: null, completedAt: null,
+  estimatedMinutes: 30, toolTier: 'none', size: 'standard', difficulty: 'moderate', alternatives: [],
+  status: 'recommended', verifyFailedCount: 0, sessionId: null, createdAt: TIME, startedAt: null, completedAt: null,
 }
+
+/** The same step as the decision proposed it in its other two sizes. */
+export const OTHER_SIZES: LearningStepOffer[] = [
+  {
+    actionType: 'learn', title: '读懂一张表（小步）', summary: '只数出行数。', tasks: ['数出行数'], description: '只数出行数，然后停下。',
+    rationale: '想先走一小步的时候选它。', successCriteria: ['能说出一张表有几行'], estimatedMinutes: 15, relatedKnowledge: [], toolTier: 'none',
+    size: 'small', difficulty: 'gentle',
+  },
+  {
+    actionType: 'learn', title: '读懂一张表（整段）', summary: '看懂一张表，再读懂两张。', tasks: ['数出行数和列数', '指出值在哪一格', '比较两张表'],
+    description: '看懂一张表，再比较两张表。', rationale: '想一次走远一点的时候选它。', successCriteria: ['能说出一张表有几行几列', '能比较两张表'],
+    estimatedMinutes: 60, relatedKnowledge: [], toolTier: 'none', size: 'large', difficulty: 'stretch',
+  },
+]
+
+/** The first step of the goal as the decision proposed it: in three sizes, the standard one recommended. */
+export const SIZED: LearningAction = { ...ACTION, alternatives: OTHER_SIZES }
 
 /** A complete learning state, as the backend publishes it; a fixture changes what its test is about. */
 export function snapshot(patch: Partial<LearningSnapshot> = {}): LearningSnapshot {
   return {
-    revision: 1, state: 'onboarding', modelConfigured: true, profile: null, goal: null, goalProposal: null, pauseProposal: false,
+    revision: 1, state: 'onboarding', modelConfigured: true, profile: null, preferences: null, goal: null, goalProposal: null, pauseProposal: false,
     goalDialogue: null, recommendedAction: null, currentAction: null, verification: null, branchStack: [], path: [], knowledge: [],
     recentActions: [], evidence: [], gapFlags: [], decision: { phase: 'idle' }, lastCompleted: null, goalEvents: [], ...patch,
   }
@@ -229,6 +251,8 @@ export interface Bench {
   readonly remote: TestRemote
   /** The callbacks the pages receive, over the model. */
   readonly face: LearningInjected
+  /** The frame's file saving the callbacks keep a backup through, as a browser or as the scripted shell. */
+  readonly fileActions: BrowserFileActions
   /** The learning hook the pages read, bound to the model. */
   readonly useLearning: InjectFace<LearningInjected>['useLearning']
   /** Start following the learning state; each call to the backend's stream takes the next feed. */
@@ -249,9 +273,10 @@ export async function settle(): Promise<void> {
 
 /**
  * Mount a learning model over a scripted backend.
+ * @param options - a Desktop shell's answer to a save, when the spec scripts one; a browser's download otherwise.
  * @returns the bench.
  */
-export function bench(): Bench {
+export function bench(options: { readonly save?: DesktopFileActions['save'] } = {}): Bench {
   const ctx = new Context()
   const learning = learningRemote()
   const modelCatalog = vi.fn(async () => ({ default: { provider: 'learn', model: 'learn-model' }, routableProviders: [], groups: [], failures: [] }))
@@ -263,7 +288,11 @@ export function bench(): Bench {
     openSession: vi.fn(), send: vi.fn(), selectPanel: vi.fn(), showColumn: vi.fn(), hideColumn: vi.fn(),
   }
   const model = new LearningModel(ctx, navigation)
-  const face: LearningInjected = { ...learningFace(model), hooks: { learning: model } }
+  const desktop: DesktopFileActions | undefined = options.save === undefined
+    ? undefined
+    : { save: options.save, readClipboardImage: vi.fn() }
+  const fileActions = new BrowserFileActions(desktop)
+  const face: LearningInjected = { ...learningFace(model, fileActions), hooks: { learning: model } }
   return {
     ctx,
     remote,
@@ -272,6 +301,7 @@ export function bench(): Bench {
     navigation,
     model,
     face,
+    fileActions,
     useLearning: bindSnapshotSelector(model),
     follow: (<F extends readonly Feed[]>(...feeds: F): F => {
       for (const feed of feeds) learning.follow.mockImplementationOnce((signal: AbortSignal) => feed.over(signal))
@@ -326,7 +356,8 @@ export const GAP: LearningGapFlag = {
 /** What the goal dialogue submitted for the goal. */
 export const PROPOSAL: LearningGoalProposal = {
   id: 'change-1', kind: 'create', title: GOAL.title, description: GOAL.description, aiUnderstanding: GOAL.aiUnderstanding, baseline: '会一点 Python',
-  expectations: '能自己写出脚本', timeConstraint: '每周五小时', changeReason: '', createdAt: TIME,
+  expectations: '能自己写出脚本', timeConstraint: '每周五小时', changeReason: '', scope: ['读写表格', '整理成想要的格式'], limits: ['不做网页'],
+  createdAt: TIME,
 }
 
 /** The goal's first recorded change: its creation, as the goal dialogue proposed it. */

@@ -227,7 +227,7 @@ describe('records, stream, and model route', () => {
       // What nothing says is filled in: the records under the Harness home, and every limit at its default.
       expect(resolveConfig({})).toEqual({
         databasePath: join(home, 'data', 'learning', 'learning.sqlite'), workspaceDirectory: join(home, 'data', 'learning', 'workspace'),
-        reviewIntervalDays: 7, maxDecisionRetries: 2, decisionTimeoutMs: 180_000, codeTimeoutSeconds: 30,
+        reviewIntervalDays: 7, maxDecisionRetries: 2, decisionTimeoutMs: 300_000, codeTimeoutSeconds: 30,
         codeMaxTimeoutSeconds: 120, codeMaxOutputChars: 8000,
       })
       expect(resolveConfig({ databasePath: 'elsewhere.sqlite', reviewIntervalDays: 3 })).toMatchObject({

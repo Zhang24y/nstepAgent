@@ -151,6 +151,7 @@ describe('the goal-dialogue and tutoring tools', () => {
       for (const [world, name, args] of CALLS) await (await toolOf(scopeOf(m, world), name)).execute(args, exec)
       expect(m.learning.submitGoalProposal).toHaveBeenCalledWith('session-42', {
         kind: 'create', title: '学会编程', description: '从零开始', understanding: '能写小程序', baseline: '', expectations: '能写脚本', timeConstraint: '', changeReason: '',
+        scope: [], limits: [],
       })
       expect(m.learning.recordEvidence).toHaveBeenCalledWith('session-42', CALLS[1][2])
       expect(m.learning.flagGap).toHaveBeenCalledWith('session-42', CALLS[2][2])

@@ -24,9 +24,11 @@ export type DataSettingsProps = PropsRuntime<'settings.section'> & PropsLocale<'
 /** Which destructive action waits for its acknowledgement. */
 type Confirmation = 'restore' | 'clear'
 
-/** What the backup file is named after. */
+/** What the backup file is named after: the date and time the learner's clock shows. */
 function stamp(): string {
-  return new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+  const now = new Date()
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
 }
 
 /**
@@ -46,7 +48,9 @@ function isBackup(value: unknown): value is LearningExport {
  * @param props - the settings runtime share, copy, and the injected learning callbacks.
  * @returns the page.
  */
-export function DataSettings({ useLearning, t, dismissNotice, exportData, restoreData, clearData }: DataSettingsProps): ReactNode {
+export function DataSettings(
+  { useLearning, t, dismissNotice, exportData, saveBackup, restoreData, clearData }: DataSettingsProps,
+): ReactNode {
   const titleId = useId()
   const notice = useLearning(view => view.notice)
   const busy = useLearning(view => view.pending > 0)
@@ -66,13 +70,13 @@ export function DataSettings({ useLearning, t, dismissNotice, exportData, restor
     setFeedback(null)
     const data = await exportData()
     if (data === null) return
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `nstep-learning-${stamp()}.json`
-    anchor.click()
-    window.setTimeout(() => { URL.revokeObjectURL(url) }, 1000)
-    setFeedback(t('data.exported'))
+    try {
+      const outcome = await saveBackup(`nstep-learning-${stamp()}.json`, data)
+      // A save the learner dismissed kept nothing: the page says so by saying nothing.
+      if (outcome !== 'cancelled') setFeedback(t(outcome === 'saved' ? 'data.saved' : 'data.exported'))
+    } catch (_error: unknown) {
+      setFileError(t('data.notSaved'))
+    }
   }
   const onFile = async (input: HTMLInputElement): Promise<void> => {
     const file = input.files?.[0]

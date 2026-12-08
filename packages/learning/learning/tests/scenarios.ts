@@ -8,7 +8,10 @@ import { join } from 'node:path'
  */
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import type { LearningAction, LearningDecision, LearningToolTier, NextActionProposal, NextStepSubmission } from '../src/types.ts'
+import type {
+  AlternativeActionProposal, GoalProposalSubmission, LearningAction, LearningDecision, LearningToolTier, NextActionProposal,
+  NextStepSubmission,
+} from '../src/types.ts'
 import type { Harness, HarnessOptions, Reply } from './harness.ts'
 import { callsTool, learnerSays, says, startLearning, wire } from './harness.ts'
 
@@ -17,15 +20,17 @@ export const signal = (): AbortSignal => new AbortController().signal
 
 /** What the goal-dialogue agent submits for a new goal. */
 export const GOAL = {
-  kind: 'create',
+  kind: 'create' as const,
   title: '学会写自动化脚本',
   description: '用 Python 处理每天的记录。',
   understanding: '你想用 Python 自动整理每天的记录。',
+  scope: ['读写表格', '整理成想要的格式'],
+  limits: ['不做网页'],
   baseline: '会一点 Python',
   expectations: '能自己写出脚本',
   timeConstraint: '每周五小时',
   changeReason: '',
-} as const
+} satisfies GoalProposalSubmission
 
 /** The action type each decision that names an action expects. */
 const ACTION_TYPE = {
@@ -35,11 +40,33 @@ const ACTION_TYPE = {
 /** Two success criteria, as the scripts' steps use. */
 export const CRITERIA = ['能不看资料说出这一步的要点', '能自己做出这一步的练习']
 
+/** How long a step of each size takes in the scripts. */
+const SIZE_MINUTES = { small: 15, standard: 30, large: 60 } as const
+
+/** How a step of each size is titled in the scripts. */
+const SIZE_WORD = { small: '小步', standard: '标准', large: '整段' } as const
+
 /**
- * A decision as the model submits it: one step on the mainline, with two success criteria.
+ * The two other sizes of a step, as the decision writes them for a step it recommends at `size`.
+ * @param step - the recommended size of the step.
+ * @returns the same step at each of the other two sizes.
+ */
+function otherSizes(step: NextActionProposal): AlternativeActionProposal[] {
+  return (['small', 'standard', 'large'] as const).filter(size => size !== step.size).map(size => ({
+    ...step,
+    title: `${step.title}（${SIZE_WORD[size]}）`,
+    summary: `换一种步子：${step.title}。`,
+    estimatedMinutes: SIZE_MINUTES[size],
+    size,
+    rationale: `想${size === 'small' ? '先走一小步' : '一次走远一点'}的时候选它。`,
+  }))
+}
+
+/**
+ * A decision as the model submits it: one step on the mainline, with two success criteria, in three sizes.
  * @param decision - the decision; its step takes the matching action type.
  * @param title - the step's title.
- * @param fields - overrides of the step.
+ * @param fields - overrides of the step the decision recommends.
  * @returns the submission.
  */
 export function step(
@@ -47,20 +74,27 @@ export function step(
   title: string,
   fields: Partial<NextActionProposal> = {},
 ): NextStepSubmission {
+  const next: NextActionProposal = {
+    actionType: ACTION_TYPE[decision],
+    title,
+    summary: `先${title}。`,
+    tasks: ['读一遍材料'],
+    description: `做法：${title}。`,
+    estimatedMinutes: SIZE_MINUTES.standard,
+    successCriteria: [...CRITERIA],
+    relatedKnowledge: [],
+    toolTier: 'none',
+    size: 'standard',
+    difficulty: 'moderate',
+    ...fields,
+  }
   return {
     decision,
     rationale: `先做「${title}」。`,
     confidence: 0.8,
-    nextAction: {
-      actionType: ACTION_TYPE[decision],
-      title,
-      description: `做法：${title}。`,
-      estimatedMinutes: 30,
-      successCriteria: [...CRITERIA],
-      relatedKnowledge: [],
-      toolTier: 'none',
-      ...fields,
-    },
+    nextAction: next,
+    // A step that asks a question comes in one size; every other step comes in three.
+    alternativeActions: decision === 'clarify_goal' ? [] : otherSizes(next),
     branchProposal: null,
     sessionSummary: '',
     knowledgeUpdates: [],
@@ -84,14 +118,19 @@ export function failureOf(h: Harness): string {
 export const GAP = { gap: '不知道 DataFrame 是什么', whyItBlocks: '读表之前要先懂它', minimumNeeded: '能说出它是什么' }
 
 /** The decision that leaves the mainline for a branch, with the branch's first step. */
+const BRANCH_FIRST: NextActionProposal = {
+  actionType: 'learn', title: '补课：DataFrame 是什么', summary: '先弄懂 DataFrame。', tasks: ['用例子认清 DataFrame'], description: '用例子讲清 DataFrame。',
+  estimatedMinutes: 20, successCriteria: ['能用自己的话说出 DataFrame 是什么'], relatedKnowledge: [], toolTier: 'none',
+  size: 'standard', difficulty: 'gentle',
+}
+
+/** The decision that leaves the mainline for a branch, with the branch's first step. */
 export const BRANCH: NextStepSubmission = {
   decision: 'start_branch',
   rationale: '先补上缺的前置知识。',
   confidence: 0.7,
-  nextAction: {
-    actionType: 'learn', title: '补课：DataFrame 是什么', description: '用例子讲清 DataFrame。', estimatedMinutes: 20,
-    successCriteria: ['能用自己的话说出 DataFrame 是什么'], relatedKnowledge: [], toolTier: 'none',
-  },
+  nextAction: BRANCH_FIRST,
+  alternativeActions: otherSizes(BRANCH_FIRST),
   branchProposal: {
     knowledgeGap: GAP.gap, whyRequired: GAP.whyItBlocks, minimumScope: GAP.minimumNeeded,
     successCriteria: ['能用自己的话说出 DataFrame 是什么'], exitCondition: '能说出 DataFrame 是什么', returnPoint: '回到「读懂一张表」',
@@ -103,7 +142,7 @@ export const BRANCH: NextStepSubmission = {
 /** The decision that closes the innermost branch and returns to the mainline. */
 export const MAINLINE: NextStepSubmission = {
   decision: 'resume_mainline', rationale: '支线的最低要求已经达到。', confidence: 0.9,
-  nextAction: null, branchProposal: null, sessionSummary: '', knowledgeUpdates: [],
+  nextAction: null, alternativeActions: [], branchProposal: null, sessionSummary: '', knowledgeUpdates: [],
 }
 
 /** Passing evidence for the first criterion, as the branch scripts record it. */

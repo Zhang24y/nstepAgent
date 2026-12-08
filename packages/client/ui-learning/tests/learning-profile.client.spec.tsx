@@ -22,7 +22,8 @@ describe('the learning profile in a browser', () => {
     expect(labels).toContain(en['nav.today'])
     expect(labels).toContain(en['nav.goal'])
     const recent = client.container!.querySelector('[data-learning-recent]')
-    expect(recent?.textContent).toContain(en['recent.title'])
-    expect(recent?.textContent).toContain(en['recent.empty'])
+    // With no conversation to return to, the region names no list and does not say it is empty.
+    expect(recent?.textContent).not.toContain(en['recent.title'])
+    expect(recent?.querySelector('ul')).toBeNull()
   })
 })

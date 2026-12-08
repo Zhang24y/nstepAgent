@@ -105,7 +105,7 @@
 .facts {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   margin: 0;
 }
 
@@ -113,6 +113,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .factGroup > dt {
@@ -129,15 +130,86 @@
   white-space: pre-wrap;
 }
 
-.factLead {
-  display: block;
+/* A goal proposal: the goal in one line, then what the agent understood of it. */
+.proposalTitle {
+  margin: 0;
+  font: var(--dsw-font-m-18);
   font-weight: 500;
+  line-height: 24px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
-.factBody {
-  display: block;
-  margin-top: 4px;
-  color: var(--dsw-alias-label-secondary);
+.proposalUnderstanding {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The few facts a goal goes by, and what it covers and leaves out: two columns on a page, one in the column. */
+.factsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 16px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.factsGrid > .factWide {
+  grid-column: 1 / -1;
+}
+
+.factsGrid > .factGroup > dt {
+  margin-bottom: 4px;
+}
+
+.factText {
+  font: var(--dsw-font-xs-13);
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font: var(--dsw-font-xs-13);
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.point {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.pointDot {
+  flex: none;
+  box-sizing: border-box;
+  width: 4px;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-label-secondary);
+}
+
+.card[data-size='compact'] .proposalTitle {
+  font: var(--dsw-font-base-16);
+  line-height: 22px;
+}
+
+.card[data-size='compact'] .factsGrid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 16px;
 }
 
 /* The small line above a title: a kind, a step number, a state. */
@@ -171,6 +243,79 @@
   font: var(--dsw-font-xs-13);
   color: var(--dsw-alias-label-secondary);
   overflow-wrap: anywhere;
+}
+
+/* The step that just finished: said once, with the mark of what is done. */
+.done {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 0 4px;
+  font: var(--dsw-font-xs-13);
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.done::before {
+  content: '';
+  flex: none;
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-state-success-primary);
+}
+
+/* The note under the conversation of a step that is over: what is done, and the way to what comes next. */
+.stepOver {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.stepDone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: var(--dsh-font-s-strong-14);
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.stepDone::before {
+  content: '';
+  flex: none;
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-state-success-primary);
+}
+
+/* The dot is green for a step that is done. A step set aside, replaced, or ended with its branch, and a
+   decision that waits, are at rest; a next step that was not decided went wrong. */
+.stepOver[data-step-tail='set-aside'] .stepDone::before,
+.stepOver[data-step-tail='replaced'] .stepDone::before,
+.stepOver[data-step-tail='branch-ended'] .stepDone::before,
+.stepOver[data-step-tail='decision'] .stepDone::before {
+  background: var(--dsw-alias-label-tertiary);
+}
+
+.stepOver[data-step-tail='failed'] .stepDone::before {
+  background: var(--dsw-alias-state-error-primary);
 }
 
 /* Sits first in the chat's user row, above the bubble it qualifies. */
@@ -262,6 +407,15 @@
   height: 12px;
 }
 
+/* A turn that was stopped, or failed, says so in one quiet line where it ended. */
+.turnEnd {
+  margin: 0;
+  padding: 0 4px;
+  font: var(--dsw-font-xs-13);
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .srOnly {
   position: absolute;
   width: 1px;
@@ -272,6 +426,16 @@
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+/* The smaller type of the status column. */
+.list[data-density='panel'] .criterion {
+  font: var(--dsw-font-xs-13);
+  line-height: 20px;
+}
+
+.list[data-density='panel'] .mark {
+  margin-top: 2px;
 }
 
 /* The learning path: one row per step, indented by branch depth. */
@@ -351,6 +515,7 @@
 
 .factName {
   min-width: 0;
+  flex: 1 1 auto;
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
 }
@@ -386,6 +551,31 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* A text the model wrote as a list, with emphasis or code, or over several lines: laid out as Markdown.
+   Its children carry the theme's Markdown type; the wrapper sets the color of the surface. */
+.prose {
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose > :last-child {
+  margin-bottom: 0;
+}
+
+/* The same text when it is one plain sentence. */
+.plain {
+  margin: 0;
+  font: var(--dsw-font-s-14);
+  line-height: 24px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
 /* A textarea the learner writes a sentence or two into. */
 .field {
   box-sizing: border-box;
@@ -406,6 +596,10 @@
 
 .field:focus-visible {
   border-color: var(--dsw-alias-state-business-primary);
+}
+
+.field:disabled {
+  opacity: 0.6;
 }
 
 @media (pointer: coarse) {

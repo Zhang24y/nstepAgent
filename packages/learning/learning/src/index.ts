@@ -36,6 +36,7 @@ import {
   coveredCriteria,
   dueForReview,
   fillVerdict,
+  goalProposalViolations,
   masteryAfterEvidence,
   mergeReportedMastery,
   pendingCriteria,
@@ -43,7 +44,10 @@ import {
 } from './domain.ts'
 import type { NextStepFacts } from './domain.ts'
 import { runLearningCode } from './code-run.ts'
-import { DECISION_PROMPT, GOAL_PROMPT, renderDecisionInput, teachContext, teachPrompt, verificationInstruction } from './prompts.ts'
+import {
+  DECISION_NUDGE, DECISION_PROMPT, GOAL_PROMPT, STANDARDS_MET_NOTE, VERIFICATION_PASSED_NOTE, cardVerdictNote, renderDecisionInput,
+  teachContext, teachPrompt, verificationInstruction,
+} from './prompts.ts'
 import { createNextStepTool, createRunSnippetTool, createVerificationTool } from './runtime-tools.ts'
 import { openLearningDatabase } from './schema.ts'
 import { LearningStore } from './store.ts'
@@ -80,9 +84,12 @@ import type {
   LearningKnowledgeItem,
   LearningMastery,
   LearningModelChoice,
+  LearningPreferences,
   LearningProfileText,
   LearningSessionMode,
   LearningSnapshot,
+  LearningStepOffer,
+  LearningStepSize,
   LearningTrigger,
   NextStepSubmission,
   VerificationVerdict,
@@ -122,7 +129,7 @@ const START_REQUEST = '开始这一步。'
 /** The learner's turn that returns to a paused action's conversation. */
 const RESUME_REQUEST = '继续这一步。'
 /** The learner's turn that asks to complete an action. */
-const COMPLETE_REQUEST = '我想把这一步标记为完成。'
+const COMPLETE_REQUEST = '我觉得这一步做到了。'
 /** Name of the system-prompt section holding a learning agent's complete persona. */
 const PERSONA_SECTION = 'nstep:persona'
 /** Every branch status; used when the path needs all branches. */
@@ -130,7 +137,10 @@ const ALL_BRANCH_STATUSES = ['in_progress', 'awaiting_verification', 'finished',
 
 /** One open verification of an action. */
 interface VerificationRun {
-  readonly pending: number[]
+  /** Indexes of the standards still waiting to be judged; one leaves as it is judged. */
+  pending: number[]
+  /** Indexes of the standards judged failed that no passing evidence covers yet; the agent judges their next attempt. */
+  failed: number[]
   /** Unregisters the verification tool and stops counting the learner's answers. */
   dispose(): void
 }
@@ -220,7 +230,7 @@ export class LearningService extends TypertRemoteService {
     workspaceDirectory: z.string(),
     reviewIntervalDays: z.number().step(1).min(1).default(7),
     maxDecisionRetries: z.number().step(1).min(0).default(2),
-    decisionTimeoutMs: z.number().step(1).min(1000).default(180_000),
+    decisionTimeoutMs: z.number().step(1).min(1000).default(300_000),
     codeTimeoutSeconds: z.number().step(1).min(1).default(30),
     codeMaxTimeoutSeconds: z.number().step(1).min(1).default(120),
     codeMaxOutputChars: z.number().step(1).min(200).default(8000),
@@ -282,11 +292,12 @@ export class LearningService extends TypertRemoteService {
     const store = this.requireStore()
     const goal = store.currentGoal()
     const dialogue = store.openDialogue()
-    type Blank = Pick<LearningSnapshot, 'modelConfigured' | 'profile' | 'goalProposal' | 'pauseProposal' | 'currentAction' | 'verification'
+    type Blank = Pick<LearningSnapshot, 'modelConfigured' | 'profile' | 'preferences' | 'goalProposal' | 'pauseProposal' | 'currentAction' | 'verification'
       | 'branchStack' | 'path' | 'knowledge' | 'recentActions' | 'evidence' | 'gapFlags' | 'lastCompleted' | 'goalEvents'>
     const blank: Blank = {
       modelConfigured: this.modelConfigured(),
       profile: store.getProfile(),
+      preferences: store.getPreferences(),
       goalProposal: null,
       pauseProposal: false,
       currentAction: null,
@@ -325,6 +336,7 @@ export class LearningService extends TypertRemoteService {
       state: this.stateOf(goal, goalProposal, recommended, current),
       modelConfigured: this.modelConfigured(),
       profile: store.getProfile(),
+      preferences: store.getPreferences(),
       goal,
       goalProposal,
       pauseProposal: proposed?.kind === 'pause',
@@ -527,6 +539,55 @@ export class LearningService extends TypertRemoteService {
     const current = this.currentAction(goal.id)
     const action = current ?? store.actionsWithStatus(goal.id, ['recommended']).at(-1) ?? null
     if (action === null) throw new RemoteError('learning/no-action', 'There is no action to start.', {})
+    // A paused goal starts nothing new; the step in progress, if there is one, can still be returned to.
+    if (current === null && goal.status === 'paused') throw new RemoteError('learning/paused', 'The goal is paused.', {})
+    return this.beginStep(goal, action, signal)
+  }
+
+  /**
+   * Start the waiting next step at one of its other sizes. The step takes that size's content and keeps
+   * its id and its place in the goal.
+   * @param size - the size to start the step at.
+   * @param signal - request cancellation.
+   * @returns the conversation session that carries the action.
+   */
+  @Remote
+  async chooseStep(size: LearningStepSize, signal: AbortSignal): Promise<SessionId> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    const goal = this.requireActiveGoal()
+    if (goal.status === 'paused') throw new RemoteError('learning/paused', 'The goal is paused.', {})
+    const recommended = store.actionsWithStatus(goal.id, ['recommended']).at(-1) ?? null
+    const offer = recommended?.alternatives.find(candidate => candidate.size === size) ?? null
+    if (recommended === null || offer === null) {
+      throw new RemoteError('learning/no-offer', 'The waiting next step does not come in that size.', {})
+    }
+    // The step takes the size's content before its conversation opens, so that conversation is told the content it tutors.
+    store.offerWith(recommended, offer)
+    for (const concept of offer.relatedKnowledge) this.knowledgeItem(goal.id, concept, this.now())
+    try {
+      return await this.beginStep(goal, { ...recommended, ...offer, alternatives: [] }, signal)
+    } catch (error) {
+      // Nothing started, because its conversation could not open: the step waits again in all its sizes. A step
+      // that waits in sizes has no conversation to resume, so its status was not moved before the failure.
+      /* v8 ignore next -- only a resumed step has its status moved before its conversation opens, and such a step comes in no sizes */
+      if (store.action(recommended.id)?.status === 'recommended') {
+        store.offerWith(recommended, offerOf(recommended), recommended.alternatives)
+        this.publish()
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Start a recommended action, or return to the one in progress.
+   * @param goal - the goal the action belongs to.
+   * @param action - the recommended action, or the one in progress.
+   * @param signal - request cancellation.
+   * @returns the conversation session that carries the action.
+   */
+  private async beginStep(goal: LearningGoal, action: LearningAction, signal: AbortSignal): Promise<SessionId> {
+    const store = this.requireStore()
     const preset = this.presetFor(action)
     if (action.sessionId !== null) {
       const resuming = action.status === 'recommended'
@@ -541,7 +602,9 @@ export class LearningService extends TypertRemoteService {
     const now = this.now()
     const handle = await this.openAgent({ mode: 'teach', goalId: goal.id, actionId: action.id, preset, title: action.title })
     const sessionId = handle.agent.session.id
-    store.updateAction({ ...action, status: 'in_progress', startedAt: now, sessionId })
+    // A step that started comes in the size it was started at. One put back after a branch resumes this
+    // conversation, whose tasks and standards are those of that size, so it offers no other.
+    store.updateAction({ ...action, status: 'in_progress', startedAt: now, sessionId, alternatives: [] })
     handle.agent.followup(this.userTurn(START_REQUEST))
     this.publish()
     return sessionId
@@ -775,6 +838,33 @@ export class LearningService extends TypertRemoteService {
   }
 
   /**
+   * Store the welcome questionnaire's answers. They shape how the learner is taught, never what they learn,
+   * so this is stored before any goal exists.
+   * @param preferences - the answer chosen at each step of the questionnaire.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async savePreferences(preferences: LearningPreferences, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    // The page can send only the option sets the questionnaire offers.
+    const allowed: { readonly [K in keyof LearningPreferences]: readonly LearningPreferences[K][] } = {
+      timeBudget: ['fragments', 'weekly_sessions', 'weekend', 'variable', 'unsure'],
+      goalShape: ['concrete', 'systematic', 'curious', 'required', 'habit'],
+      stuckStyle: ['try', 'example', 'ask', 'pause', 'frustrated'],
+      guidance: ['direct', 'choice', 'map', 'explore', 'ask'],
+      feedback: ['blunt', 'sandwich', 'sample', 'explain', 'action'],
+    }
+    for (const field of Object.keys(allowed) as (keyof LearningPreferences)[]) {
+      const value = preferences[field]
+      if (!(allowed[field] as readonly string[]).includes(value)) {
+        throw new RemoteError('learning/bad-preferences', `"${field}" is not one of the questionnaire's answers.`, {})
+      }
+    }
+    this.requireStore().setPreferences(preferences, this.now())
+    this.publish()
+  }
+
+  /**
    * Replace every learning record with a backup's contents. The database as it
    * was is copied beside itself first.
    * @param data - a backup produced by `exportData`.
@@ -833,12 +923,9 @@ export class LearningService extends TypertRemoteService {
     if (record === null || record.mode !== 'onboarding') {
       throw new HarnessError('submit_goal_proposal runs only inside a goal dialogue', 'LEARNING_NOT_TEACHING')
     }
-    const required: readonly (readonly [string, string])[] = [
-      ['title', submission.title], ['description', submission.description], ['understanding', submission.understanding],
-    ]
-    for (const [field, value] of required) {
-      if (value.trim() === '') throw new ToolArgsError([`${field} must not be blank`])
-    }
+    // The page lays the proposal out as it is written: a blank field, or one longer than its place, is refused by name.
+    const violations = goalProposalViolations(submission)
+    if (violations.length > 0) throw new ToolArgsError(violations)
     const now = this.now()
     const eventId = randomUUID()
     const current = store.currentGoal()
@@ -862,9 +949,12 @@ export class LearningService extends TypertRemoteService {
         store.rejectProposedGoalEvents(goal.id, eventId, now)
         store.insertGoalEvent({
           id: eventId, goalId: goal.id, kind: 'create', fromVersion: 0, toVersion: 1, changeReason: '', before: null, after,
-          proposal: { id: eventId, kind: 'create', title: submission.title, description: submission.description,
+          proposal: {
+            id: eventId, kind: 'create', title: submission.title, description: submission.description,
             aiUnderstanding: submission.understanding, baseline: submission.baseline, expectations: submission.expectations,
-            timeConstraint: submission.timeConstraint, changeReason: '', createdAt: now },
+            timeConstraint: submission.timeConstraint, scope: [...submission.scope], limits: [...submission.limits],
+            changeReason: '', createdAt: now,
+          },
           status: 'proposed', createdAt: now, confirmedAt: null,
         })
       })
@@ -880,9 +970,12 @@ export class LearningService extends TypertRemoteService {
         store.insertGoalEvent({
           id: eventId, goalId: goal.id, kind: 'revise', fromVersion: goal.version, toVersion: after.version,
           changeReason: submission.changeReason, before: goal, after,
-          proposal: { id: eventId, kind: 'revise', title: submission.title, description: submission.description,
+          proposal: {
+            id: eventId, kind: 'revise', title: submission.title, description: submission.description,
             aiUnderstanding: submission.understanding, baseline: submission.baseline, expectations: submission.expectations,
-            timeConstraint: submission.timeConstraint, changeReason: submission.changeReason, createdAt: now },
+            timeConstraint: submission.timeConstraint, scope: [...submission.scope], limits: [...submission.limits],
+            changeReason: submission.changeReason, createdAt: now,
+          },
           status: 'proposed', createdAt: now, confirmedAt: null,
         })
       })
@@ -915,18 +1008,35 @@ export class LearningService extends TypertRemoteService {
     }
     const now = this.now()
     let result: EvidenceResult = { coveredCriteria: [], pendingCriteria: [], allCovered: false }
+    // Written inside the transaction; a holder keeps the value visible after it.
+    const recorded = { verified: false }
     store.transaction(() => {
-      const item = this.knowledgeItem(action.goalId, submission.concept, now)
-      const mastery = masteryAfterEvidence(item.mastery, submission.outcome)
-      if (mastery !== item.mastery) store.updateKnowledge({ ...item, mastery, updatedAt: now })
+      const item = this.knowledgeAfterEvidence(action.goalId, submission.concept, submission.outcome, now)
       store.insertEvidence({
-        id: brandString<EvidenceId>(randomUUID()), actionId: action.id, knowledgeId: item.id, concept: submission.concept,
+        id: brandString<EvidenceId>(randomUUID()), actionId: action.id, knowledgeId: item.id, concept: item.concept,
         evidenceType: submission.evidenceType, content: submission.content, outcome: submission.outcome,
         criterionIndexes: [...submission.criteria], createdAt: now,
       })
       result = coverageOf(action, store.evidenceForAction(action.id))
+      // A verification open on the action is over once passing evidence covers every standard.
+      recorded.verified = result.allCovered && this.verifications.has(action.id)
     })
-    this.publish()
+    const run = this.verifications.get(action.id)
+    if (run === undefined) {
+      // The tutoring agent is told in its own turn that the step is taught, so that it closes the step instead of asking on.
+      if (result.allCovered) this.ctx.agents.get(sessionId)?.inject(this.learningNote(STANDARDS_MET_NOTE))
+      this.publish()
+    } else if (recorded.verified) {
+      run.dispose()
+      this.verifications.delete(action.id)
+      // The tutoring agent is told in its own turn, so that it does not go on asking or teaching.
+      this.ctx.agents.get(sessionId)?.inject(this.learningNote(VERIFICATION_PASSED_NOTE))
+      this.complete(action, 'action_completed', `验证通过：行动「${action.title}」已完成。`)
+    } else {
+      // A standard this evidence covered leaves the verification: no question is asked for it again.
+      run.pending = run.pending.filter(index => result.pendingCriteria.includes(index))
+      this.publish()
+    }
     return result
   }
 
@@ -984,7 +1094,9 @@ export class LearningService extends TypertRemoteService {
         proposal: {
           id: eventId, kind: 'revise', title: submission.title, description: submission.description,
           aiUnderstanding: goal.aiUnderstanding, baseline: profile?.baseline ?? '', expectations: profile?.expectations ?? '',
-          timeConstraint: profile?.timeConstraint ?? '', changeReason, createdAt: now,
+          timeConstraint: profile?.timeConstraint ?? '', changeReason,
+          // The tutoring agent restates the goal in one description; the page reads the scope and the limits from it.
+          scope: [], limits: [], createdAt: now,
         },
         status: 'proposed', createdAt: now, confirmedAt: null,
       })
@@ -1006,8 +1118,13 @@ export class LearningService extends TypertRemoteService {
     }
     // A goal dialogue has no action; a tutoring conversation's preset follows its action's tool tier.
     const preset = record.actionId === null ? PRESET_GOAL : this.presetFor(this.tutoringAction(sessionId))
+    // A question a verification asks comes without replies: the learner answers it in their own words, and a
+    // reply would be an answer the agent wrote.
+    const verifying = record.actionId !== null && this.verifications.has(record.actionId)
+    const asked = verifying && (card.kind === 'fill' || card.kind === 'choice')
     store.insertCard({
-      callId, actionId: record.actionId, sessionId: record.id, dshSessionId: sessionId, preset, card, createdAt: this.now(),
+      callId, actionId: record.actionId, sessionId: record.id, dshSessionId: sessionId, preset,
+      card: asked ? { ...card, chips: [] } : card, createdAt: this.now(),
     })
   }
 
@@ -1032,8 +1149,10 @@ export class LearningService extends TypertRemoteService {
       throw new RemoteError('learning/bad-answer', 'This is not an answer the card takes.', {})
     }
     store.storeCardAnswer(callId, answer, verdict, this.now())
-    // The learner's answer reaches the agent as their own turn, as though they had typed it.
+    // The learner's answer reaches the agent as their own turn, as though they had typed it. The verdict the page
+    // shows on it reaches the agent ahead of it, so that the agent's reply and its evidence say the same.
     const agent = await this.ensureAgent(card.dshSessionId, card.preset, signal)
+    if (verdict !== null) agent.inject(this.learningNote(cardVerdictNote(card.card.kind === 'choice', verdict)))
     agent.followup(this.userTurn(answer))
     return { callId, answer, correct: verdict }
   }
@@ -1158,6 +1277,7 @@ export class LearningService extends TypertRemoteService {
       goalTitle: goal?.title ?? '',
       goalDescription: goal?.description ?? '',
       baseline: store.getProfile()?.baseline ?? '',
+      preferences: store.getPreferences(),
       action,
       knowledge: store.knowledgeForGoal(action.goalId),
       branch: branch === null
@@ -1310,8 +1430,12 @@ export class LearningService extends TypertRemoteService {
     if (sessionId === null) throw new HarnessError('this action has no conversation to verify in', 'LEARNING_NOT_TEACHING')
     const agent = await this.ensureAgent(sessionId, this.presetFor(action), signal)
     let userAnswers = 0
+    // The product's own request below reaches the conversation as the learner's words; it is no answer to verify.
     const stopCounting = agent.ctx.on('session/event', (session, event) => {
-      if (session === agent.session && event.type === 'user/message' && event.data.source.kind === 'user') userAnswers += 1
+      if (session === agent.session && event.type === 'user/message' && event.data.source.kind === 'user'
+        && extractTextContent(event.data.content) !== COMPLETE_REQUEST) {
+        userAnswers += 1
+      }
     })
     const unregister = agent.ctx.tools.register(createVerificationTool({
       userAnswers: () => userAnswers,
@@ -1319,6 +1443,7 @@ export class LearningService extends TypertRemoteService {
     }))
     this.verifications.set(action.id, {
       pending: [...pending],
+      failed: [],
       dispose: () => {
         unregister()
         stopCounting()
@@ -1341,33 +1466,57 @@ export class LearningService extends TypertRemoteService {
     const run = this.verifications.get(actionId)
     const action = store.action(actionId)
     if (run === undefined || action === null) throw new HarnessError('no verification is open for this action', 'LEARNING_NOT_VERIFYING')
-    for (const verdict of verdicts) {
-      if (!run.pending.includes(verdict.index)) {
+    // A verdict on a standard that passing evidence already covers says nothing the page does not show, so it
+    // is dropped: an agent that files the evidence of its own question and then judges every standard would
+    // otherwise wait out a refusal.
+    const covered = new Set(coveredCriteria(action, store.evidenceForAction(action.id)))
+    const fresh = verdicts.filter(verdict => !covered.has(verdict.index))
+    for (const verdict of fresh) {
+      // A standard the verification judged failed is taught again while the others wait for their question: the
+      // agent judges the learner's next attempt as it judged the first.
+      if (!run.pending.includes(verdict.index) && !run.failed.includes(verdict.index)) {
         throw new ToolArgsError([`criterion ${verdict.index} is not waiting for verification; verify only ${run.pending.join(', ')}`])
       }
     }
+    const judged = fresh.map(verdict => verdict.index)
+    // The agent asks one question at a time. A standard leaves the verification as it is judged and as passing
+    // evidence covers it; the rest still wait for their question.
+    const asking = (uncovered: number[]): number[] => run.pending.filter(index => uncovered.includes(index) && !judged.includes(index))
     const now = this.now()
     let remaining: number[] = []
+    let waiting: number[] = []
     // Written inside the transaction; a holder keeps the declared type visible after it.
-    const outcome = { completed: false, failed: false }
+    const outcome = { completed: false, failed: false, open: false }
     store.transaction(() => {
-      for (const verdict of verdicts) {
-        const item = this.knowledgeItem(action.goalId, verdict.concept, now)
+      for (const verdict of fresh) {
+        const item = this.knowledgeAfterEvidence(action.goalId, verdict.concept, verdict.passed ? 'pass' : 'fail', now)
         store.insertEvidence({
-          id: brandString<EvidenceId>(randomUUID()), actionId: action.id, knowledgeId: item.id, concept: verdict.concept,
+          id: brandString<EvidenceId>(randomUUID()), actionId: action.id, knowledgeId: item.id, concept: item.concept,
           evidenceType: action.toolTier === 'none' ? 'recall' : 'code', content: userAnswer,
           outcome: verdict.passed ? 'pass' : 'fail', criterionIndexes: [verdict.index], createdAt: now,
         })
       }
       remaining = pendingCriteria(action, store.evidenceForAction(action.id))
+      waiting = asking(remaining)
       if (remaining.length === 0) {
         outcome.completed = true
+      } else if (waiting.length > 0) {
+        outcome.open = true
       } else if (action.verifyFailedCount + 1 >= MAX_VERIFY_FAILURES) {
         outcome.failed = true
       } else {
         store.updateAction({ ...action, status: 'in_progress', verifyFailedCount: action.verifyFailedCount + 1 })
       }
     })
+    if (outcome.open) {
+      // The verification goes on with the standards still waiting. A standard judged failed has left it: the
+      // tutoring agent teaches it again meanwhile, and its next verdict on the standard is taken.
+      run.pending = waiting
+      run.failed = [...run.failed, ...fresh.filter(verdict => !verdict.passed).map(verdict => verdict.index)]
+        .filter((index, position, all) => all.indexOf(index) === position && remaining.includes(index))
+      this.publish()
+      return { completed: false, pendingCriteria: waiting }
+    }
     run.dispose()
     this.verifications.delete(action.id)
     if (outcome.completed) {
@@ -1377,7 +1526,8 @@ export class LearningService extends TypertRemoteService {
     } else {
       this.publish()
     }
-    return { completed: outcome.completed, pendingCriteria: remaining }
+    // The verification is over: nothing in it waits for a question any more.
+    return { completed: outcome.completed, pendingCriteria: [] }
   }
 
   // ---- finishing an action -----------------------------------------------------
@@ -1391,9 +1541,11 @@ export class LearningService extends TypertRemoteService {
       for (const record of store.evidenceForAction(action.id)) {
         if (record.outcome !== 'pass' || record.knowledgeId === null) continue
         const item = store.knowledge(record.knowledgeId)
-        if (item !== null && item.mastery !== 'demonstrated') {
-          store.updateKnowledge({ ...item, mastery: 'demonstrated', lastAssessedAt: now, updatedAt: now })
-        }
+        /* v8 ignore next -- every evidence record names a knowledge item the goal keeps */
+        if (item === null) continue
+        // Whatever note the last decision wrote about the item predates what the learner showed in this step;
+        // the next decision writes the item again from the evidence.
+        store.updateKnowledge({ ...item, description: '', mastery: 'demonstrated', lastAssessedAt: now, updatedAt: now })
       }
       this.rememberDialogueTail(action, now)
     })
@@ -1514,6 +1666,7 @@ export class LearningService extends TypertRemoteService {
       triggerDetail: request.detail,
       goal,
       profile: store.getProfile() ?? emptyProfile,
+      preferences: store.getPreferences(),
       knowledge: store.knowledgeForGoal(goal.id),
       evidence: store.recentEvidence(goal.id, 200),
       actions: store.actionsForGoal(goal.id),
@@ -1573,6 +1726,12 @@ export class LearningService extends TypertRemoteService {
     try {
       agent.followup(this.userTurn(renderDecisionInput(context)))
       await agent.whenIdle()
+      // A turn that ended with nothing submitted and nothing wrong is the model's own slip, a thought and no call:
+      // it is asked once more, under the same time limit, before the learner is told the step was not decided.
+      if (staged.length === 0 && !clock.timedOut && rejections.length === 0 && failures.length === 0) {
+        agent.followup(this.userTurn(DECISION_NUDGE))
+        await agent.whenIdle()
+      }
     } finally {
       clearTimeout(timer)
       stopErrors()
@@ -1659,6 +1818,9 @@ export class LearningService extends TypertRemoteService {
         returnPoint: proposal.returnPoint, returnActionId: source.id, status: 'in_progress', createdAt: now, closedAt: null,
       }
       if (source.status === 'in_progress' || source.status === 'awaiting_verification') {
+        // A verification open on the step set aside ends with it; the step comes back to its tutoring when it returns.
+        this.verifications.get(source.id)?.dispose()
+        this.verifications.delete(source.id)
         store.updateAction({ ...source, status: 'paused' })
         this.rememberDialogueTail(source, now)
       }
@@ -1690,8 +1852,10 @@ export class LearningService extends TypertRemoteService {
     for (const concept of next.relatedKnowledge) this.knowledgeItem(goalId, concept, now)
     store.insertAction({
       id: brandString<ActionId>(randomUUID()), goalId, branchId, actionType: next.actionType, title: next.title,
-      description: next.description, rationale: submission.rationale, successCriteria: [...next.successCriteria],
-      estimatedMinutes: next.estimatedMinutes, toolTier: next.toolTier, status: 'recommended', verifyFailedCount: 0,
+      summary: next.summary, tasks: [...next.tasks], description: next.description, rationale: submission.rationale,
+      successCriteria: [...next.successCriteria], estimatedMinutes: next.estimatedMinutes, toolTier: next.toolTier,
+      size: next.size, difficulty: next.difficulty, alternatives: submission.alternativeActions.map(offer => ({ ...offer })),
+      status: 'recommended', verifyFailedCount: 0,
       sequence: store.nextSequence(goalId), sessionId: null, createdAt: now, startedAt: null, completedAt: null,
     })
   }
@@ -1700,7 +1864,7 @@ export class LearningService extends TypertRemoteService {
     store: LearningStore, goalId: GoalId,
     update: { concept: string; description: string; mastery: LearningMastery }, now: string,
   ): void {
-    const existing = store.knowledgeByConcept(goalId, update.concept)
+    const existing = store.knowledgeByConcept(goalId, update.concept) ?? this.itemNamed(store, goalId, update.concept)
     if (existing === null) {
       store.insertKnowledge({
         id: brandString<KnowledgeId>(randomUUID()), goalId, concept: update.concept, description: update.description,
@@ -1716,16 +1880,48 @@ export class LearningService extends TypertRemoteService {
     })
   }
 
+  /**
+   * The knowledge item one piece of evidence is filed under, moved on by that evidence as {@link masteryAfterEvidence}
+   * says.
+   * @param goalId - the goal.
+   * @param concept - the concept as the model wrote it.
+   * @param outcome - whether the evidence passed.
+   * @param now - the time of the change, in ISO form.
+   * @returns the item as it stood before this evidence moved it.
+   */
+  private knowledgeAfterEvidence(goalId: GoalId, concept: string, outcome: 'pass' | 'fail', now: string): LearningKnowledgeItem {
+    const store = this.requireStore()
+    const item = this.knowledgeItem(goalId, concept, now)
+    const mastery = masteryAfterEvidence(item.mastery, outcome)
+    if (mastery !== item.mastery) store.updateKnowledge({ ...item, mastery, updatedAt: now })
+    return item
+  }
+
   /** Find or create the knowledge item of one concept; a new item starts unknown. */
   private knowledgeItem(goalId: GoalId, concept: string, now: string): LearningKnowledgeItem {
     const store = this.requireStore()
-    const existing = store.knowledgeByConcept(goalId, concept)
+    const existing = store.knowledgeByConcept(goalId, concept) ?? this.itemNamed(store, goalId, concept)
     if (existing !== null) return existing
     const item: LearningKnowledgeItem = {
       id: brandString<KnowledgeId>(randomUUID()), goalId, concept, description: '', mastery: 'unknown', lastAssessedAt: null, updatedAt: now,
     }
     store.insertKnowledge(item)
     return item
+  }
+
+  /**
+   * The knowledge item a concept names by its own name with a note added: an explanation behind a colon
+   * ("DataFrame：内存里的二维表格") or a bracketed aside at its end ("医疗险与重疾险的区别（具体情形判断）").
+   * Such a concept files under the item the goal keeps, not under a second one beside it. A concept that
+   * names no item of the goal files under itself.
+   * @param store - the goal's store.
+   * @param goalId - the goal.
+   * @param concept - the concept as the model wrote it.
+   * @returns the item whose name the concept starts with, or null when none does.
+   */
+  private itemNamed(store: LearningStore, goalId: GoalId, concept: string): LearningKnowledgeItem | null {
+    const name = /^([^：:（）()\s][^：:（）()]{0,39}?)\s*(?:[：:]\s*\S|[（(][^（）()]*[）)]\s*$)/.exec(concept)?.[1]?.trim()
+    return name === undefined ? null : store.knowledgeByConcept(goalId, name)
   }
 
   /** Put a finished or abandoned branch's saved action back as the next step. */
@@ -1883,6 +2079,17 @@ export class LearningService extends TypertRemoteService {
 }
 
 /** A failure as an Error, so that rethrowing and reporting it keep its message. */
+/** The content of a step as the size it comes in: what `store.offerWith` writes back for it. */
+function offerOf(action: LearningAction): LearningStepOffer {
+  const { actionType, title, summary, tasks, description, rationale, successCriteria, estimatedMinutes, toolTier } = action
+  // Only what the step shows is written back; its knowledge is kept by concept, not on the step.
+  /* v8 ignore next -- a step that comes in sizes was decided with a size and a difficulty; the fallbacks satisfy its types */
+  return {
+    actionType, title, summary, tasks, description, rationale, successCriteria, estimatedMinutes, relatedKnowledge: [], toolTier,
+    size: action.size ?? 'standard', difficulty: action.difficulty ?? 'moderate',
+  }
+}
+
 function toError(error: unknown): Error {
   /* v8 ignore next -- the loop reports a model route's failure as an Error, as the store does its own */
   return error instanceof Error ? error : new Error(String(error))

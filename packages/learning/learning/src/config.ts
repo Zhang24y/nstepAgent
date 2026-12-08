@@ -36,7 +36,7 @@ export function resolveConfig(config: Partial<ResolvedConfig>): ResolvedConfig {
     workspaceDirectory: config.workspaceDirectory ?? dshPath('data', 'learning', 'workspace'),
     reviewIntervalDays: config.reviewIntervalDays ?? 7,
     maxDecisionRetries: config.maxDecisionRetries ?? 2,
-    decisionTimeoutMs: config.decisionTimeoutMs ?? 180_000,
+    decisionTimeoutMs: config.decisionTimeoutMs ?? 300_000,
     codeTimeoutSeconds: config.codeTimeoutSeconds ?? 30,
     codeMaxTimeoutSeconds: config.codeMaxTimeoutSeconds ?? 120,
     codeMaxOutputChars: config.codeMaxOutputChars ?? 8000,

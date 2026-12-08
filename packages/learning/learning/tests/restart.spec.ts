@@ -187,11 +187,12 @@ describe('across a restart', () => {
       expect(h.service.read().knowledge).toEqual([expect.objectContaining({ concept: 'DataFrame', description: '内存里的二维表格', mastery: 'introduced' })])
       const session = await h.service.startAction(signal())
       await h.idle()
-      // Passing evidence established the item; a report cannot raise or lower that, and an empty description keeps the old one.
+      // Passing evidence established the item, and finishing the step cleared the note written before the learner
+      // showed it; a report cannot raise or lower that, and an empty description keeps what is there.
       await finishStep(h, session, {
         ...step('practice', '练一道题'), knowledgeUpdates: [{ concept: 'DataFrame', description: '', mastery: 'developing' }],
       })
-      expect(h.service.read().knowledge).toEqual([expect.objectContaining({ concept: 'DataFrame', description: '内存里的二维表格', mastery: 'demonstrated' })])
+      expect(h.service.read().knowledge).toEqual([expect.objectContaining({ concept: 'DataFrame', description: '', mastery: 'demonstrated' })])
       // Eight days later the item has gone unassessed for longer than the review interval.
       now += 8 * 86_400_000
       h.model.replies.decide.push(() => callsTool('submit_next_step', wire({

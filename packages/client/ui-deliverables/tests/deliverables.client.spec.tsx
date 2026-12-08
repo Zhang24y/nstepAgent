@@ -1186,6 +1186,7 @@ it('contributes file artifacts to the tail list only for turns with deliveries',
     ...standardProps,
     ...openProps(),
     ...owner,
+    last: true,
     sessionId: brandString<SessionId>('session'),
     t: makeTranslate(en),
   }

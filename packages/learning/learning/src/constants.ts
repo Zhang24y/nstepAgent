@@ -41,6 +41,36 @@ export const CARD_CODE_CHARS = 4000
 /** Length cap of one accepted answer of a fill card, and of the learner's answer to a card. */
 export const CARD_ANSWER_CHARS = 500
 
+/** Length cap of a goal's title. */
+export const GOAL_TITLE_CHARS = 50
+/** Length cap of the agent's restatement of a goal. */
+export const GOAL_UNDERSTANDING_CHARS = 300
+/** Length cap of the learner's baseline, expectations, and time, as a proposal states each. */
+export const GOAL_FACT_CHARS = 120
+/** Most points a goal's scope lists. */
+export const MAX_GOAL_SCOPE = 8
+/** Most limits a goal lists. */
+export const MAX_GOAL_LIMITS = 6
+/** Length cap of one point of a goal's scope or limits. */
+export const GOAL_POINT_CHARS = 50
+
+/** Length cap of a step's title. */
+export const STEP_TITLE_CHARS = 40
+/** Length cap of the title of a step that asks the learner a question; its title is the question. */
+export const STEP_QUESTION_CHARS = 100
+/** Length cap of a step's one-sentence summary. */
+export const STEP_SUMMARY_CHARS = 60
+/** Most things one step has the learner do. */
+export const MAX_STEP_TASKS = 4
+/** Length cap of one thing a step has the learner do. */
+export const STEP_TASK_CHARS = 40
+/** Length cap of one of a step's success criteria. */
+export const STEP_CRITERION_CHARS = 60
+/** Most standards a step is held to. */
+export const MAX_STEP_CRITERIA = 4
+/** Length cap of why one size of a step suits the learner. */
+export const STEP_OFFER_RATIONALE_CHARS = 120
+
 /** Agent preset ids of the four conversation worlds. */
 export const PRESET_GOAL = 'nstep-goal'
 /** Agent preset of a step's conversation: the tutoring tools and compaction. */

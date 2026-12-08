@@ -9,7 +9,9 @@ import type {
   ActionId,
   DecisionContext,
   DecisionGapFlag,
+  GoalProposalSubmission,
   LearningAction,
+  LearningActionType,
   LearningAppState,
   LearningBranch,
   LearningDecisionStatus,
@@ -20,13 +22,18 @@ import type {
   LearningGoal,
   LearningKnowledgeItem,
   LearningMastery,
+  LearningPreferences,
   LearningProfileText,
+  LearningStepSize,
   LearningTrigger,
+  NextActionProposal,
   NextStepSubmission,
 } from './types.ts'
 import {
   CARD_ANSWER_CHARS, CARD_BODY_CHARS, CARD_CHIP_CHARS, CARD_EXPLANATION_CHARS, CARD_OPTION_CHARS, CARD_QUESTION_CHARS,
-  CARD_STARTER_CHARS, CARD_TITLE_CHARS, MAX_BRANCH_DEPTH, MAX_CARD_CHIPS, MAX_CARD_OPTIONS,
+  CARD_STARTER_CHARS, CARD_TITLE_CHARS, GOAL_FACT_CHARS, GOAL_POINT_CHARS, GOAL_TITLE_CHARS, GOAL_UNDERSTANDING_CHARS,
+  MAX_BRANCH_DEPTH, MAX_CARD_CHIPS, MAX_CARD_OPTIONS, MAX_GOAL_LIMITS, MAX_GOAL_SCOPE, MAX_STEP_CRITERIA, MAX_STEP_TASKS,
+  STEP_CRITERION_CHARS, STEP_OFFER_RATIONALE_CHARS, STEP_QUESTION_CHARS, STEP_SUMMARY_CHARS, STEP_TASK_CHARS, STEP_TITLE_CHARS,
 } from './constants.ts'
 
 /**
@@ -161,6 +168,7 @@ export interface DecisionInput {
   triggerDetail: string
   goal: LearningGoal
   profile: LearningProfileText
+  preferences: LearningPreferences | null
   knowledge: readonly LearningKnowledgeItem[]
   evidence: readonly LearningEvidence[]
   actions: readonly LearningAction[]
@@ -186,6 +194,7 @@ export function buildDecisionContext(input: DecisionInput): DecisionContext {
       status: input.goal.status,
     },
     profile: input.profile,
+    preferences: input.preferences,
     knowledge: input.knowledge.map(item => ({
       concept: item.concept, description: item.description, mastery: item.mastery, lastAssessedAt: item.lastAssessedAt,
     })),
@@ -230,20 +239,131 @@ function nonBlank(value: string): boolean {
   return value.trim().length > 0
 }
 
+/** Every size a step comes in. */
+const STEP_SIZES: readonly LearningStepSize[] = ['small', 'standard', 'large']
+
+/** Characters that take room and show nothing. */
+const INVISIBLE = /[\u200B-\u200F\u2060\uFEFF]/g
+
+/** A list marker, an ordinal, or a heading mark in front of a line. */
+const MARKER = /^(?:(?:#{1,6}|[-*+>]|[•·▪◦■●►▶›»])\s+|[•·▪◦■●►▶›»①-⑳㉑-㉟ⅠⅡⅢ]|[（(]\d{1,2}[)）]|\d{1,2}[.、)）](?!\d))/
+
+/**
+ * Read a line of a card as the page shows it: its words without the Markdown marks, and without a list marker
+ * or an ordinal in front. The page shows an option as this line and sends the one the learner picked as this
+ * line, so the words of an option are told apart as this line.
+ * @param text - the line as the model wrote it.
+ * @returns the line as the learner reads it.
+ */
+export function plainLine(text: string): string {
+  const words = text.replace(INVISIBLE, '')
+    .replace(/```[^\n`]*\n?([\s\S]*?)```/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\*\*(?=\S)([^*\n]+?\S)\*\*/g, '$1')
+    .replace(/~~(?=\S)([^~\n]+?\S)~~/g, '$1')
+    // A single star emphasizes only where no word or number touches it: `2*3*4` and `a*b` are arithmetic.
+    .replace(/(?<![\w*])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![\w*])/g, '$1')
+    .replace(/!?\[([^\]]*)\]\([^)\n]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\[[^\]\n]*\]/g, '$1')
+    .replace(/\[\^[^\]\n]*\]/g, '')
+    .replace(/<br\s*\/?>\s*/gi, ' ')
+    .replace(/\*\*/g, '')
+  let shown = words.replace(/\s+/g, ' ').trim()
+  // A line may carry a few marks in front, as a numbered item of a bold label does.
+  for (let marks = 0; marks < 3 && MARKER.test(shown); marks += 1) shown = shown.replace(MARKER, '').trim()
+  return shown.replace(/\s+/g, ' ')
+}
+
+/**
+ * Check one step's fields, whichever size it is.
+ * @param step - the step as the model wrote it.
+ * @param label - how the error names the step.
+ * @param expected - the action type its decision takes; undefined when the decision takes any.
+ * @returns violations in reading order.
+ */
+function stepViolations(step: NextActionProposal, label: string, expected: LearningActionType | undefined): string[] {
+  const violations: string[] = []
+  // A step that asks a question carries the question in its title, so its title may be a sentence.
+  const titleChars = expected === 'clarify' ? STEP_QUESTION_CHARS : STEP_TITLE_CHARS
+  if (!nonBlank(step.title)) violations.push(`${label}.title must not be blank`)
+  if (step.title.length > titleChars) violations.push(`${label}.title is longer than ${titleChars} characters`)
+  if (!nonBlank(step.summary)) violations.push(`${label}.summary must not be blank`)
+  if (step.summary.length > STEP_SUMMARY_CHARS) violations.push(`${label}.summary is longer than ${STEP_SUMMARY_CHARS} characters`)
+  if (!nonBlank(step.description)) violations.push(`${label}.description must not be blank`)
+  // A question is no step to do: it has nothing to have the learner do.
+  if (expected !== 'clarify' && step.tasks.length === 0) violations.push(`${label}.tasks needs at least one thing the learner does`)
+  if (step.tasks.length > MAX_STEP_TASKS) violations.push(`${label}.tasks needs at most ${MAX_STEP_TASKS} entries`)
+  step.tasks.forEach((task, index) => {
+    if (!nonBlank(task)) violations.push(`${label}.tasks[${index}] must not be blank`)
+    if (task.length > STEP_TASK_CHARS) violations.push(`${label}.tasks[${index}] is longer than ${STEP_TASK_CHARS} characters`)
+  })
+  if (step.successCriteria.length === 0) violations.push(`${label}.successCriteria needs at least one verifiable criterion`)
+  if (step.successCriteria.length > MAX_STEP_CRITERIA) violations.push(`${label}.successCriteria needs at most ${MAX_STEP_CRITERIA} entries`)
+  step.successCriteria.forEach((criterion, index) => {
+    if (!nonBlank(criterion)) violations.push(`${label}.successCriteria[${index}] must not be blank`)
+    if (criterion.length > STEP_CRITERION_CHARS) {
+      violations.push(`${label}.successCriteria[${index}] is longer than ${STEP_CRITERION_CHARS} characters`)
+    }
+  })
+  if (step.estimatedMinutes !== null && (!Number.isSafeInteger(step.estimatedMinutes) || step.estimatedMinutes <= 0)) {
+    violations.push(`${label}.estimatedMinutes must be a positive whole number of minutes or null`)
+  }
+  if (expected !== undefined && step.actionType !== expected) {
+    violations.push(`${label}.actionType must be "${expected}" for this decision`)
+  }
+  return violations
+}
+
 function nextActionViolations(submission: NextStepSubmission): string[] {
   const next = submission.nextAction
   if (next === null) return ['nextAction is required for this decision']
-  const violations: string[] = []
-  if (!nonBlank(next.title)) violations.push('nextAction.title must not be blank')
-  if (!nonBlank(next.description)) violations.push('nextAction.description must not be blank')
-  if (next.successCriteria.length === 0) violations.push('nextAction.successCriteria needs at least one verifiable criterion')
-  if (next.successCriteria.some(criterion => !nonBlank(criterion))) violations.push('nextAction.successCriteria entries must not be blank')
-  if (next.estimatedMinutes !== null && (!Number.isSafeInteger(next.estimatedMinutes) || next.estimatedMinutes <= 0)) {
-    violations.push('nextAction.estimatedMinutes must be a positive whole number of minutes or null')
+  return stepViolations(next, 'nextAction', DECISION_ACTION_TYPE[submission.decision])
+}
+
+/**
+ * Check that the next step comes in its three sizes: the recommended one and two more, one of each size.
+ * @param submission - the model's output, already schema-valid.
+ * @returns violations in reading order.
+ */
+function alternativeActionsViolations(submission: NextStepSubmission): string[] {
+  const next = submission.nextAction
+  if (next === null) return []
+  const others = submission.alternativeActions
+  // A step that asks the learner a question is one question; it comes in no other size.
+  if (submission.decision === 'clarify_goal') {
+    return others.length === 0 ? [] : ['alternativeActions must be empty for clarify_goal: a question comes in one size only']
   }
-  const expected = DECISION_ACTION_TYPE[submission.decision]
-  if (expected !== undefined && next.actionType !== expected) {
-    violations.push(`nextAction.actionType must be "${expected}" for decision ${submission.decision}`)
+  if (others.length !== STEP_SIZES.length - 1) {
+    return [`alternativeActions needs exactly ${STEP_SIZES.length - 1} entries: the next step comes in three sizes`]
+  }
+  const violations = others.flatMap((other, index) => {
+    const label = `alternativeActions[${index}]`
+    // A larger bite of a step can be practice where the recommended size is a lesson: each size takes the
+    // kind of work that suits it.
+    const own = stepViolations(other, label, undefined)
+    if (other.actionType === 'clarify') own.push(`${label}.actionType cannot be "clarify": a question comes in one size only`)
+    if (!nonBlank(other.rationale)) own.push(`${label}.rationale must not be blank`)
+    if (other.rationale.length > STEP_OFFER_RATIONALE_CHARS) {
+      own.push(`${label}.rationale is longer than ${STEP_OFFER_RATIONALE_CHARS} characters`)
+    }
+    return own
+  })
+  if (new Set([next.size, ...others.map(other => other.size)]).size !== STEP_SIZES.length) {
+    violations.push('nextAction and alternativeActions must have three different sizes: one small, one standard, one large')
+    return violations
+  }
+  // The sizes are told apart by how much each takes on: when every size says a usable time, a larger one takes
+  // no less. A time that is no usable time is said so where that size is checked.
+  const timed = ([next, ...others] as const)
+    .map(step => ({ rank: STEP_SIZES.indexOf(step.size), minutes: step.estimatedMinutes }))
+    .filter((size): size is { rank: number; minutes: number } => size.minutes !== null && size.minutes > 0)
+    .sort((left, right) => left.rank - right.rank)
+  const shrinks = timed.slice(1).some((size, index) => {
+    const smaller = timed[index]
+    return smaller !== undefined && size.minutes < smaller.minutes
+  })
+  if (shrinks) {
+    violations.push('estimatedMinutes must not be shorter for a larger size: a small step takes the least time, a large one the most')
   }
   return violations
 }
@@ -281,7 +401,9 @@ export function validateNextStep(submission: NextStepSubmission, facts: NextStep
   }
   switch (submission.decision) {
     case 'start_branch':
-      violations.push(...branchProposalViolations(submission), ...nextActionViolations(submission))
+      violations.push(
+        ...branchProposalViolations(submission), ...nextActionViolations(submission), ...alternativeActionsViolations(submission),
+      )
       if (facts.nextBranchDepth > MAX_BRANCH_DEPTH) {
         violations.push(`branches nest at most ${MAX_BRANCH_DEPTH} deep; choose another decision`)
       }
@@ -298,7 +420,7 @@ export function validateNextStep(submission: NextStepSubmission, facts: NextStep
     case 'pause':
       break
     default:
-      violations.push(...nextActionViolations(submission))
+      violations.push(...nextActionViolations(submission), ...alternativeActionsViolations(submission))
   }
   return violations
 }
@@ -318,7 +440,8 @@ const CARD_RULES: Record<LearningCardKind, (card: LearningCard) => string[]> = {
       ...(nonBlank(option.text) ? [] : [`options[${index}].text must not be blank`]),
       ...(option.text.length <= CARD_OPTION_CHARS ? [] : [`options[${index}].text is longer than ${CARD_OPTION_CHARS} characters`]),
     ]),
-    ...(new Set(card.options.map(option => option.text)).size === card.options.length ? [] : ['options must not repeat an answer']),
+    // Two options are the same answer when the learner reads the same words on both.
+    ...(new Set(card.options.map(option => plainLine(option.text))).size === card.options.length ? [] : ['options must not repeat an answer']),
     ...(card.options.filter(option => option.correct).length === 1 ? [] : ['exactly one option must have correct true']),
   ],
   fill: card => [
@@ -327,9 +450,6 @@ const CARD_RULES: Record<LearningCardKind, (card: LearningCard) => string[]> = {
       ...(nonBlank(accepted) ? [] : [`accepted[${index}] must not be blank`]),
       ...(accepted.length <= CARD_ANSWER_CHARS ? [] : [`accepted[${index}] is longer than ${CARD_ANSWER_CHARS} characters`]),
     ]),
-    ...(new Set(card.accepted.map(normalizeCardAnswer)).size === card.accepted.length
-      ? []
-      : ['accepted must not list one answer twice']),
   ],
   // The question stands in the title or in the body: a model new to the card puts it in either.
   replies: card => [
@@ -345,6 +465,8 @@ const CARD_RULES: Record<LearningCardKind, (card: LearningCard) => string[]> = {
 
 /**
  * The learner's turn that carries what they wrote on a code card, and what its run printed, to the agent.
+ * The conversation shows a learner's turn as it is written, so the code and what it printed are indented
+ * rather than fenced: a fence would reach the page as three backticks.
  * @param run - the run the learner handed in.
  * @returns the text the agent reads as the learner's own message.
  */
@@ -352,11 +474,14 @@ export function codeRunTurn(run: LearningCodeRun): string {
   const outcome = run.timedOut
     ? '运行超时，被终止了。'
     : run.exitCode === null ? '代码没能运行。' : `退出码 ${run.exitCode}，用时 ${(run.durationMs / 1000).toFixed(1)} 秒。`
+  // Four spaces in front of every line set the code, and what it printed, apart from the learner's words.
+  const quoted = (text: string): string[] => text.replace(/\n$/, '').split('\n').map(line => `    ${line}`)
   return [
     '我在卡片里写了代码，运行结果如下。',
-    '', `\`\`\`${run.language}`, run.code, '\`\`\`', '', outcome, '',
-    '标准输出：', '\`\`\`', run.stdout === '' ? '（没有输出）' : run.stdout, '\`\`\`',
-    ...(run.stderr === '' ? [] : ['', '标准错误：', '\`\`\`', run.stderr, '\`\`\`']),
+    '', `我写的代码（${run.language}）：`, ...quoted(run.code),
+    '', outcome, '',
+    '标准输出：', ...(run.stdout === '' ? ['（没有输出）'] : quoted(run.stdout)),
+    ...(run.stderr === '' ? [] : ['', '标准错误：', ...quoted(run.stderr)]),
   ].join('\n')
 }
 
@@ -383,12 +508,54 @@ export function cardViolations(card: LearningCard): string[] {
 }
 
 /**
- * The text of an answer as cards compare it: one case, single spaces, no ending punctuation.
+ * Check a goal proposal's text against the lengths the page is laid out for. The tool schema already
+ * fixed the types of its fields.
+ * @param proposal - what the goal-dialogue agent submitted.
+ * @returns violations in reading order; empty means the proposal waits for the learner.
+ */
+export function goalProposalViolations(proposal: GoalProposalSubmission): string[] {
+  const violations: string[] = []
+  const named = (field: 'title' | 'understanding', cap: number): void => {
+    if (!nonBlank(proposal[field])) violations.push(`${field} must not be blank`)
+    if (proposal[field].length > cap) violations.push(`${field} is longer than ${cap} characters`)
+  }
+  named('title', GOAL_TITLE_CHARS)
+  // The description is read by the next-step decision, not laid out on a page: it may be as long as it takes.
+  if (!nonBlank(proposal.description)) violations.push('description must not be blank')
+  named('understanding', GOAL_UNDERSTANDING_CHARS)
+  const facts: readonly (readonly [key: 'baseline' | 'expectations' | 'timeConstraint' | 'changeReason', value: string])[] = [
+    ['baseline', proposal.baseline], ['expectations', proposal.expectations],
+    ['timeConstraint', proposal.timeConstraint], ['changeReason', proposal.changeReason],
+  ]
+  for (const [field, value] of facts) {
+    if (value.length > GOAL_FACT_CHARS) violations.push(`${field} is longer than ${GOAL_FACT_CHARS} characters`)
+  }
+  const points: readonly (readonly [field: 'scope' | 'limits', items: readonly string[], most: number])[] = [
+    ['scope', proposal.scope, MAX_GOAL_SCOPE], ['limits', proposal.limits, MAX_GOAL_LIMITS],
+  ]
+  for (const [field, items, most] of points) {
+    if (items.length > most) violations.push(`${field} needs at most ${most} entries`)
+    items.forEach((point, index) => {
+      if (!nonBlank(point)) violations.push(`${field}[${index}] must not be blank`)
+      if (point.length > GOAL_POINT_CHARS) violations.push(`${field}[${index}] is longer than ${GOAL_POINT_CHARS} characters`)
+    })
+  }
+  return violations
+}
+
+/**
+ * The text of an answer as cards compare it: one case, with the spaces and pause marks it was written with
+ * taken out and no ending punctuation. An ellipsis is the same in its one-character and three-dot
+ * spellings, and a dot between two digits stays: it is part of a number.
  * @param text - the answer as it was written.
  * @returns the answer as a fill compares it with the answers it accepts.
  */
 export function normalizeCardAnswer(text: string): string {
-  return text.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.。!！?？、,，;；:：]+$/u, '')
+  return text.normalize('NFKC').toLowerCase()
+    .replace(/\.{3,}/g, '…')
+    .replace(/[\s,，、;；:：!！?？'"“”‘’。．]+/gu, '')
+    .replace(/(?<!\d)\.|\.(?!\d)/g, '')
+    .replace(/[…。]+$/u, '')
 }
 
 /**
@@ -398,7 +565,10 @@ export function normalizeCardAnswer(text: string): string {
  * @returns whether that option is the right one; null when the answer is no option of the card.
  */
 export function choiceVerdict(card: LearningCard, answer: string): boolean | null {
-  const option = card.options.find(item => item.text === answer.trim())
+  // The page shows an option as one line of plain words and sends that line: a mark the model wrote around
+  // an option is no part of the answer, whichever side still holds it.
+  const picked = plainLine(answer)
+  const option = card.options.find(item => plainLine(item.text) === picked)
   return option === undefined ? null : option.correct
 }
 

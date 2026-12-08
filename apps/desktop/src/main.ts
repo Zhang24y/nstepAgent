@@ -251,11 +251,21 @@ function developmentHostInspectPort(enabled: boolean): number | undefined {
  * `--dsw-static-neutral-bluish-900` / `-50` tokens). An approximation for
  * custom themes: Windows captions use the renderer's measured palette over
  * windowsAppearance IPC. The Windows workspace base stays opaque and follows
- * the effective light/dark theme; macOS uses it only while minimized or hidden.
+ * the effective light/dark theme; macOS uses it as the window fill without the
+ * translucent sidebar, and only while minimized or hidden with it.
  * @returns the sidebar fill hex for the effective application color scheme.
  */
 function chromeFallbackFill(): string {
   return nativeTheme.shouldUseDarkColors ? '#1b1b1c' : '#f9fafb'
+}
+
+/**
+ * Whether the workspace window's sidebar is translucent glass over the desktop: macOS only, and only for a
+ * product that declares it.
+ * @returns `true` when the window carries the sidebar vibrancy.
+ */
+function sidebarIsGlass(): boolean {
+  return process.platform === 'darwin' && PRODUCT.translucentSidebar
 }
 
 /**
@@ -285,16 +295,18 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
         symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115' },
     } : {}),
-    // hiddenInset places traffic lights inside the sidebar; sidebar vibrancy
-    // needs a transparent window background to show through the page.
+    // hiddenInset places traffic lights inside the sidebar. A translucent sidebar needs a transparent
+    // window background for its vibrancy to show through the page; a solid one shows the window fill instead.
     ...(process.platform === 'darwin' ? {
       titleBarStyle: 'hiddenInset' as const,
       trafficLightPosition: { x: 16, y: 18 },
-      vibrancy: 'sidebar' as const,
-      // 'active' keeps the vibrancy material stable when the window blurs;
-      // 'followWindow' washes the sidebar out behind an unfocused window.
-      visualEffectState: 'active' as const,
-      backgroundColor: '#00000000',
+      ...(sidebarIsGlass() ? {
+        vibrancy: 'sidebar' as const,
+        // 'active' keeps the vibrancy material stable when the window blurs;
+        // 'followWindow' washes the sidebar out behind an unfocused window.
+        visualEffectState: 'active' as const,
+        backgroundColor: '#00000000',
+      } : { backgroundColor: chromeFallbackFill() }),
     } : {}),
     webPreferences: {
       preload,
@@ -321,14 +333,15 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     // current state so a fullscreen reload does not fall back to windowed CSS.
     window.webContents.on('did-finish-load', sendFullscreen)
   }
-  if (process.platform === 'win32' && primary) {
+  // The opaque window fill follows the effective color scheme wherever it stays in view.
+  if ((process.platform === 'win32' && primary) || (process.platform === 'darwin' && !sidebarIsGlass())) {
     const updateBackground = (): void => {
       if (!window.isDestroyed()) window.setBackgroundColor(chromeFallbackFill())
     }
     nativeTheme.on('updated', updateBackground)
     window.once('closed', () => { nativeTheme.removeListener('updated', updateBackground) })
   }
-  if (process.platform === 'darwin') {
+  if (sidebarIsGlass()) {
     // Deminiaturize reattaches the NSVisualEffectView material late
     // (electron/electron#25368), so a transparent window shows the desktop
     // through the sidebar until then. Paint an opaque base while minimized or
@@ -1476,7 +1489,7 @@ async function main(): Promise<void> {
     const window = mainWindow ?? createMainWindow()
     await navigateMain(applicationUrl)
     if (isQuitting() || recovery.active || window.isDestroyed()) return
-    if (process.platform === 'win32') window.setBackgroundColor(chromeFallbackFill())
+    if (process.platform === 'win32' || (process.platform === 'darwin' && !sidebarIsGlass())) window.setBackgroundColor(chromeFallbackFill())
     if (activate) window.show()
     else window.showInactive()
     const wasInWorkspace = enteredWorkspace
@@ -1642,7 +1655,8 @@ async function main(): Promise<void> {
     }
     if (quitting) return
     event.preventDefault()
-    if (skipQuitConfirmation || sessionEnding) { finishQuit(); return }
+    // A product without the quit confirmation quits without asking the Host what it would interrupt.
+    if (skipQuitConfirmation || sessionEnding || !PRODUCT.quitConfirmation) { finishQuit(); return }
     void quitConfirmation.confirm().then((approved) => {
       if (quitting || shellInstallerOwnsQuit) return
       if (approved) { finishQuit(); return }

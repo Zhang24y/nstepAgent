@@ -57,6 +57,9 @@
       "path": "../ui-conversation/tsconfig.client.json"
     },
     {
+      "path": "../ui-file-actions"
+    },
+    {
       "path": "../ui-layout"
     },
     {

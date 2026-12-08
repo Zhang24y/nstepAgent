@@ -10,13 +10,19 @@ Learning 子系统由 [`@deepseek-ai/dsh-learning`](../../packages/learning/lear
 
 `ctx.learning` 是一个 Host 服务，公开方法就是 `learning` Remote 命名空间：浏览器跟随 `follow`（一份完整快照，之后是每一次变化）并调用各个写入方法，别的一概不改学习者的记录。每次写入都在一个 SQLite 事务里完成，最后给出一份新的完整 `LearningSnapshot`。
 
+`learning/startAction` 开始推荐的那一步，或者回到进行中的那一步。`learning/chooseStep` 用另外两种步子之一开始等待中的那一步：这一步换成那种步子的内容，保留自己的 id，也还是第几步，之后不再带别的步子；没有等待中的一步以那种步子出现时，调用以 `learning/no-offer` 失败。
+
 ## 定下一步
 
 `submit_next_step` 是定下一步那段会话唯一的工具。一份提交被 JSON schema 拒绝，和被领域规则拒绝一样计入 `maxDecisionRetries`；每次拒绝都点名字段，模型一次重试就能改对。
 
+定下某一步的决定把这一步交成三种步子——`small`、`standard`、`large`：写在 `nextAction` 里的是智能体推荐的那一种，写在 `alternativeActions` 里的是另外两种。三种步子各不相同，每一种都是完整的一步，预计的时间随大小不减；另外两种各有一句说明它适合谁；向学习者提问的决定只有一种。这一步连同三种步子一起保存，学习者开始推荐的那一种，或者另选一种。
+
 ## 记录与对话
 
 记录保存在产品数据目录下的一个 SQLite 数据库里；对话原文留在 Session 日志里。在学习数据设置页做的备份只包含记录。
+
+一条行动记录带着一句话说明、要让学习者做的几件事、步子大小和难度，并且在推荐的那一种旁边带着同一步的另外两种步子。开始前问卷的答案存在 `learner_preferences` 里，和 `user_profile` 分开一行：它们是学习者自己的选择，在任何目标存在之前就写进来，而画像要等目标确认之后才由目标对话写成。数据库的布局版本是 5：布局有变就追加一条迁移，已经提交的迁移不再修改。
 
 ## 使用方
 
@@ -85,6 +91,15 @@ snapshot(): LearningSnapshot
  * @returns the conversation session that carries the action.
  */
 @Remote async startAction(signal: AbortSignal): Promise<SessionId>
+
+/**
+ * Start the waiting next step at one of its other sizes. The step takes that size's content and keeps
+ * its id and its place in the goal.
+ * @param size - the size to start the step at.
+ * @param signal - request cancellation.
+ * @returns the conversation session that carries the action.
+ */
+@Remote async chooseStep(size: LearningStepSize, signal: AbortSignal): Promise<SessionId>
 
 /**
  * Replace the recommended action because the learner declined it.
@@ -160,6 +175,14 @@ snapshot(): LearningSnapshot
  * @returns every learning record, for a backup file. Conversation transcripts are not included.
  */
 @Remote exportData(): LearningExport
+
+/**
+ * Store the welcome questionnaire's answers. They shape how the learner is taught, never what they learn,
+ * so this is stored before any goal exists.
+ * @param preferences - the answer chosen at each step of the questionnaire.
+ * @param signal - request cancellation.
+ */
+@Remote async savePreferences(preferences: LearningPreferences, signal: AbortSignal): Promise<void>
 
 /**
  * Replace every learning record with a backup's contents. The database as it

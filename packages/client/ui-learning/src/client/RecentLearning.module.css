@@ -1,5 +1,5 @@
-/* The sidebar's recent-learning region: a label, then one row per learning conversation,
-   newest first. It borrows the sidebar's own row geometry so it lines up with the
+/* The sidebar's learning region: the goal the learner is on as a small card, then one row per learning
+   conversation, newest first. It borrows the sidebar's own row geometry so it lines up with the
    navigation above it. Tokens only. */
 
 .root {
@@ -10,6 +10,106 @@
   padding-bottom: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* The goal the learner is on: the one card of the column, on the column's own tinted fill. */
+.current {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  margin-top: 4px;
+  padding: 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.currentLabel {
+  margin: 0;
+  font: var(--dsw-font-xxs-strong-12);
+  letter-spacing: 0.04em;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* The goal's name takes two lines at most and opens the goal's page. */
+/* A name that wraps shares its characters between its lines: no orphan on the last one. */
+
+.currentTitle {
+  text-wrap: balance;
+  display: -webkit-box;
+  overflow: hidden;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  border: 0;
+  background: transparent;
+  font: var(--dsw-font-s-14);
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+/* A title that opens nothing is not a control. */
+.current[data-static] .currentTitle {
+  cursor: default;
+}
+
+.currentTitle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+.currentBody {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+  font: var(--dsw-font-xxs-12);
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* How far the step in hand is along its standards: one thin line, none drawn before the first evidence. */
+.currentBar {
+  height: 4px;
+  margin-top: 8px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-interactive-bg-hover);
+  overflow: hidden;
+}
+
+.currentBar[data-empty] {
+  visibility: hidden;
+}
+
+.currentBar > span {
+  display: block;
+  width: var(--step-progress, 0%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--dsw-alias-brand-primary);
+  transition: width var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .currentBar > span {
+    transition: none;
+  }
+}
+
+.currentNote {
+  margin: 0;
+  font: var(--dsw-font-xxxs-11);
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .heading {
@@ -29,13 +129,14 @@
   gap: 2px;
 }
 
-/* A conversation row: the step's title, then how it stands. */
+/* A conversation row: the step's title on the whole line, then how it stands and when under it. */
 .row {
   display: flex;
-  align-items: center;
-  gap: var(--dsh-sidebar-label-gap, 6px);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
   width: 100%;
-  min-height: 32px;
+  min-height: 46px;
   box-sizing: border-box;
   padding: 5px calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 3px));
   border: none;
@@ -77,18 +178,53 @@
   white-space: nowrap;
 }
 
+.rowMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* How the step stands, led by a dot that says it too: brand while a step runs, green once it is done. */
 .rowState {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: 4px;
   font: var(--dsw-font-xxxs-11);
   color: var(--dsw-alias-label-secondary);
 }
 
-.empty {
-  margin: 0;
-  padding: 0 calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 3px));
-  font: var(--dsw-font-xs-13);
-  line-height: 20px;
+.rowState::before {
+  content: '';
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  border: 1px dashed var(--dsw-alias-border-l4);
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.row[data-state='in_progress'] .rowState::before,
+.row[data-state='awaiting_verification'] .rowState::before {
+  border: 0;
+  background: var(--dsw-alias-brand-primary);
+}
+
+.row[data-state='completed'] .rowState::before {
+  border: 0;
+  background: var(--dsw-alias-state-success-primary);
+}
+
+.row[data-state='recommended'] .rowState::before {
+  border-style: solid;
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+.rowTime {
+  flex: none;
+  font: var(--dsw-font-xxxs-11);
   color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The collapsed rail keeps the first conversations as icons. */

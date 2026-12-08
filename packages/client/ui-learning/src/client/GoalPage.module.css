@@ -52,6 +52,11 @@
   gap: 12px;
 }
 
+/* A goal's own text and the learner's starting point, read as they were written. */
+.fact {
+  color: var(--dsw-alias-label-primary);
+}
+
 /* One recorded change of the goal. */
 .event {
   display: flex;

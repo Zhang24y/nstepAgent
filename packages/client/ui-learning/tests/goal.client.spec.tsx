@@ -36,10 +36,12 @@ describe('the Goal page', () => {
     const exploring: LearningGoal = { ...GOAL, status: 'exploring', version: 0 }
     const { view, navigation } = await arrived(GoalPage, ofGoal(exploring, { goalDialogue: { sessionId: DIALOGUE, kind: 'create' } }))
     expect(view.getByRole('heading', { level: 1 }).textContent).toBe(GOAL.title)
-    expect(view.getByText(GOAL.description)).toBeTruthy()
+    // The page shows the understanding the learner confirmed, not the agent's brief for the stages that follow.
+    expect(view.queryByText(GOAL.description)).toBeNull()
     expect(view.getByText(GOAL.aiUnderstanding)).toBeTruthy()
     expect(view.getAllByText(t('goal.status.exploring')).length).toBeGreaterThan(0)
-    expect(view.getByText(t('goal.version', { n: 0 }))).toBeTruthy()
+    // The first version is the goal itself: a version is named once there is a second.
+    expect(view.queryByText(t('goal.version', { n: 0 }))).toBeNull()
     expect(view.getByText(t('goal.since', { date: formatDate(GOAL.createdAt) }))).toBeTruthy()
     // A goal not yet written down has nothing to revise or pause.
     expect(view.queryByRole('button', { name: t('goal.revise') })).toBeNull()
@@ -91,6 +93,7 @@ describe('the Goal page', () => {
 
   it('returns to the dialogue while a goal in progress is being revised', async () => {
     const { view, navigation } = await arrived(GoalPage, ofGoal({ ...GOAL, version: 2 }, { goalDialogue: { sessionId: DIALOGUE, kind: 'revise' } }))
+    expect(view.getByText(t('goal.version', { n: 2 }))).toBeTruthy()
     expect(view.queryByRole('button', { name: t('goal.revise') })).toBeNull()
     fireEvent.click(view.getByRole('button', { name: t('explore.resume') }))
     expect(navigation.openSession).toHaveBeenCalledWith('session-dialogue')
@@ -131,6 +134,9 @@ describe('the Goal page', () => {
     expect(full.view.getByText(t('goal.profile.baseline'))).toBeTruthy()
     expect(full.view.getByText(t('goal.profile.expectations'))).toBeTruthy()
     expect(full.view.getByText(t('goal.profile.time'))).toBeTruthy()
+    // In the order the learner confirmed it: starting point, time, what they want.
+    expect(full.view.getAllByRole('term').map(term => term.textContent).slice(1, 4))
+      .toEqual([t('goal.profile.baseline'), t('goal.profile.time'), t('goal.profile.expectations')])
     expect(full.view.getByText(KNOWLEDGE.description)).toBeTruthy()
     expect(full.view.getByText(t('mastery.developing'))).toBeTruthy()
     expect(full.view.getByText(t('mastery.demonstrated'))).toBeTruthy()
@@ -150,6 +156,20 @@ describe('the Goal page', () => {
     expect(one.view.getByText(t('goal.profile.expectations'))).toBeTruthy()
     expect(one.view.queryByText(t('goal.profile.baseline'))).toBeNull()
     expect(one.view.queryByText(t('goal.profile.time'))).toBeNull()
+  })
+
+  it('lays out a goal written with Markdown as it was written, and reads its name as one line', async () => {
+    const written: LearningGoal = {
+      ...GOAL, title: '**学会写自动化脚本**：', aiUnderstanding: '范围：\n\n- 读写表格\n- 整理成想要的格式\n\n**不**做网页。',
+    }
+    const { view } = await arrived(GoalPage, ofGoal(written, { profile: { baseline: '会一点 Python', expectations: '', timeConstraint: '每周**五**小时' } }))
+    expect(view.getByRole('heading', { level: 1 }).textContent).toBe('学会写自动化脚本')
+    // What the goal covers is a list, and its emphasis is emphasis.
+    const brief = view.getByText(t('goal.understanding')).nextElementSibling!
+    expect([...brief.querySelectorAll('li')].map(item => item.textContent)).toEqual(['读写表格', '整理成想要的格式'])
+    expect([...brief.querySelectorAll('strong')].map(item => item.textContent)).toEqual(['不'])
+    // A fact the model marked up is shown by its words.
+    expect(view.getByText(t('goal.profile.time')).nextElementSibling!.textContent).toBe('每周五小时')
   })
 
   it('lists every recorded change of the goal', async () => {

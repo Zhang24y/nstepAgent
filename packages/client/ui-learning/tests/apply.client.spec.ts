@@ -5,6 +5,7 @@
  */
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { BrowserFileActions } from '@deepseek-ai/dsh-client-ui-file-actions/src/client/files.ts'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type { StoredEntry } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -13,7 +14,7 @@ import { apply as hostApply } from '../src/index.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as Learning from '../src/client/index.ts'
 import { LearningBrandMark, LearningBrandName } from '../src/client/Brand.tsx'
-import { InstructionCaption, LearningPlaceholder, Nothing, SHADOW } from '../src/client/chrome.tsx'
+import { InstructionCaption, LearningPlaceholder, LearningTurnProcess, Nothing, SHADOW, StepTailNote } from '../src/client/chrome.tsx'
 import { DataSettings } from '../src/client/DataSettings.tsx'
 import type { CardFace } from '../src/client/card-board.ts'
 import { GoalPage } from '../src/client/GoalPage.tsx'
@@ -40,7 +41,8 @@ const SEATS = {
   'conversation.input.model': { kind: 'single', scope: 'session' }, 'conversation.input.overlay': { kind: 'list', scope: 'session' },
   'conversation.composer.dock': { kind: 'list', scope: 'session' }, 'conversation.chat.user.before': { kind: 'chain', scope: 'session' },
   'conversation.input.placeholder': { kind: 'chain', scope: 'session', inline: true },
-  'tool.call.toolview': { kind: 'keyed', scope: 'session' },
+  'tool.call.toolview': { kind: 'keyed', scope: 'session' }, 'conversation.chat.node': { kind: 'keyed', scope: 'session' },
+  'conversation.chat.turnTail': { kind: 'list', scope: 'session' },
 } as const
 
 /** A mount of the plugin over a bare slot registry and a scripted backend. */
@@ -51,6 +53,11 @@ interface Mounted {
     selectPanel: ReturnType<typeof vi.fn>
     openRightbar: ReturnType<typeof vi.fn>
     closeRightbar: ReturnType<typeof vi.fn>
+    panelInfo: { getSnapshot: () => { activePanelId: string | null }; subscribe: (listener: () => void) => () => void }
+    /** Put another page in the main column, as the frame would, and tell whoever listens. */
+    show: (panelId: string | null) => void
+    /** How many listeners the frame's page state has. */
+    listenerCount: () => number
   }
   readonly uiWorkspace: { openSession: ReturnType<typeof vi.fn> }
   /** The session scopes: whether one exists, and what each resolves. */
@@ -58,6 +65,8 @@ interface Mounted {
   /** The way a card's reply goes into a conversation. */
   readonly conversation: { send: ReturnType<typeof vi.fn> }
   readonly chatTurnTools: { keepInTurn: ReturnType<typeof vi.fn> }
+  /** The frame's file saving, as a browser's. */
+  readonly fileActions: BrowserFileActions
   readonly stopped: ReturnType<typeof vi.fn>
   readonly plugin: Fiber
 }
@@ -103,7 +112,21 @@ async function mounted(): Promise<Mounted> {
     },
   })
   ctx.provide('locale', new LocaleRuntime(ctx))
-  const layout = { selectPanel: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn() }
+  // The frame's answer to which page fills the main column: Today until the test moves it.
+  let activePanelId: string | null = 'today'
+  const listeners = new Set<() => void>()
+  const layout = {
+    selectPanel: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn(),
+    panelInfo: {
+      getSnapshot: () => ({ activePanelId }),
+      subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    },
+    show: (panelId: string | null) => {
+      activePanelId = panelId
+      for (const listener of listeners) listener()
+    },
+    listenerCount: () => listeners.size,
+  }
   ctx.provide('layout', layout)
   const uiWorkspace = { openSession: vi.fn() }
   ctx.provide('uiWorkspace', uiWorkspace)
@@ -113,9 +136,11 @@ async function mounted(): Promise<Mounted> {
   ctx.provide('sessions', sessions)
   const chatTurnTools = { keepInTurn: vi.fn(() => vi.fn()) }
   ctx.provide('chatTurnTools', chatTurnTools)
+  const fileActions = new BrowserFileActions(undefined)
+  ctx.provide('fileActions', fileActions)
   const plugin = ctx.plugin({ inject: Learning.inject, apply: Learning.apply })
   await plugin.await()
-  return { slots, learning, layout, uiWorkspace, sessions, conversation, chatTurnTools, stopped, plugin }
+  return { slots, learning, layout, uiWorkspace, sessions, conversation, chatTurnTools, fileActions, stopped, plugin }
 }
 
 /**
@@ -141,7 +166,7 @@ describe('the learning surfaces plugin', () => {
   it('declares only the services it uses', () => {
     expect(Learning.inject).toEqual([
       'slots', 'layout', 'remote', 'remote.learning', 'remote.session', 'remoteAccess', 'locale', 'uiWorkspace', 'sessions', 'conversation',
-      'chatTurnTools',
+      'chatTurnTools', 'fileActions',
     ])
   })
 
@@ -150,6 +175,20 @@ describe('the learning surfaces plugin', () => {
     expect(document.body.hasAttribute('data-nstep')).toBe(true)
     await m.plugin.dispose()
     expect(document.body.hasAttribute('data-nstep')).toBe(false)
+  })
+
+  it('tells the sidebar when a conversation fills the main column, and when a page covers it again', async () => {
+    const m = await mounted()
+    const view = (): unknown => injected(m, 'sidebar.workspaces').hooks.learning.getSnapshot().onConversation
+    expect(view()).toBe(false)
+    m.layout.show(null)
+    expect(view()).toBe(true)
+    m.layout.show('goal')
+    expect(view()).toBe(false)
+    // The plugin stops listening to the frame when it is disposed.
+    expect(m.layout.listenerCount()).toBe(1)
+    await m.plugin.dispose()
+    expect(m.layout.listenerCount()).toBe(0)
   })
 
   it('opens on the Today page, and names the two pages in the sidebar', async () => {
@@ -249,6 +288,23 @@ describe('the learning surfaces plugin', () => {
     const select = caption.select as (owner: { source: unknown }) => unknown
     expect(select({ source: { kind: 'nstep-learning', form: 'instructions' } })).toBe(true)
     expect(select({ source: { kind: 'user' } })).toBeNull()
+  })
+
+  it('takes the place of the row above a finished turn', async () => {
+    const m = await mounted()
+    const row = m.slots.entries('conversation.chat.node').find(item => item.options.key === 'turn-process')
+    expect(row?.component).toBe(LearningTurnProcess)
+    expect(row?.options.priority).toBe(SHADOW)
+  })
+
+  it('adds a note under the last turn of a step’s conversation', async () => {
+    const m = await mounted()
+    const note = m.slots.entries('conversation.chat.turnTail').find(item => item.component === StepTailNote)
+    expect(note?.options.id).toBe('learning-step-tail')
+    // The note reads the learning state, finishes the step, asks for the next step again, and leads to the
+    // Today page and to the goal's.
+    const injected = note?.inject?.() as Record<string, unknown>
+    expect(Object.keys(injected).sort()).toEqual(['complete', 'hooks', 'retryDecision', 'showGoal', 'showToday'])
   })
 
   it('keeps its card in the turn for exactly as long as it runs', async () => {

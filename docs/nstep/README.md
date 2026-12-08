@@ -31,7 +31,7 @@ V1 做完了（2026-12-05）。模型默认走本机的喜鹊网关，不用密�
 | `docs/nstep/DESIGN.md` | 界面的审美标准（令牌、对比度实测、间距） | 结构性的界面改动之后回写 |
 | `docs/nstep/reference/` | 参考资料：原 Nextstep 的 PRD、技术规格、页面规格，两版原型页面 | 只读；和章程冲突时以章程为准 |
 | `docs/nstep/assets/` | 走查截图 | 界面变了就换图 |
-| `tools/walkthrough/` | 浏览器走查：不花模型钱的 26 步，和对着真实模型的冒烟 | 见那里的 README |
+| `tools/walkthrough/` | 浏览器走查：不花模型钱的 26 步和浅深两套的对比度检查，和对着真实模型、目标各异的场景跑测（`scenarios/`，学习者也由一个模型扮演） | 见那里的 README |
 | `AGENTS.md` | 给智能体看的约定，最前面一节是本项目的 | 定了新规矩写进去 |
 | `.ai-memory.toml` | 本项目在 ai-memory 里的作用域 | 不用动 |
 
@@ -53,15 +53,26 @@ pnpm run nstep                              # http://127.0.0.1:3090，数据在 
 
 ## 这台机器第一次准备桌面版时踩到的坑（2026-12-07）
 
-这台 Mac 上 GitHub 的大文件和 Python 官方源下得很慢或下不动（GitHub 发布件 60 秒 0 字节，`files.pythonhosted.org` 只有 47KB/s），小文件和目录列表是通的，所以用 `curl -I` 探测发现不了。三样东西要绕：
+这台 Mac 上 GitHub 的大文件和 Python 官方源下得很慢或下不动（GitHub 发布件 60 秒 0 字节，`files.pythonhosted.org` 只有 47KB/s），小文件和目录列表是通的，所以用 `curl -I` 探测发现不了。要绕的有五处，前四处打安装包时都会碰到：
 
 - **Electron 的二进制**（`apps/desktop/node_modules/electron` 里没有，第一次要装）：用国内镜像。
   `cd apps/desktop && ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ node node_modules/electron/install.js`
-  打安装包时它还会另下一份打包用的 Electron 压缩包（不在这份缓存里），所以要带上同一个镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`。不带的话它不报错，只是停在 `prepare:runtime` 一直等。
+  打安装包时它还会另下一份打包用的 Electron 压缩包（130MB，不在这份缓存里），所以要带上同一个镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`。不带的话它不报错，只是停在 `prepare:runtime` 一直等；带上之后约 260KB/s，要 8 分钟，下过一次就进缓存 `apps/desktop/.desktop-build/downloads/`。
+- **打包工具自己的工具包**（做安装镜像用的 `dmgbuild`，22MB，在 GitHub 上）：加 `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`。不带的话应用本体已经打出来，停在 `building target=DMG`，十分钟后报 `Timeout awaiting 'request' for 600000ms`。它自己核对校验和，下过一次进 `~/Library/Caches/electron-builder/`。
 - **外壳自带的运行环境**（`pnpm --dir apps/desktop run prepare:primary-runtime`）：它按锁文件里的校验和下载 Node、Python 和一批 Python 库。Node 从 nodejs.org 能下下来；Python 包在 GitHub，要自己从 `https://registry.npmmirror.com/-/binary/python-build-standalone/<发布号>/` 下同一个文件，Python 库从清华镜像（`https://pypi.tuna.tsinghua.edu.cn/<pythonhosted 的路径>`，有 1.8MB/s），**逐个核对校验和**后放进它的下载缓存 `apps/desktop/.desktop-build/downloads/<sha256>`，文件名就是锁文件里的 sha256。校验不对它不会用。锁文件在 `scripts/primary-runtime/lock.json`。
 - **打安装包时的生产依赖**：`registry.npmjs.org` 连不上，加 `DSH_DESKTOP_NPM_REGISTRY=https://registry.npmmirror.com`。
 - **网页图标的端到端测试**（`apps/web/tests/pwa-manifest.e2e.ts`）要 Playwright 指定版本的无头 Chromium（这台机器上没有，只有更新的一版）。不动机器上的缓存，另建一个目录放一个软链指向已装的那版，再用 `PLAYWRIGHT_BROWSERS_PATH` 指过去：
   `mkdir -p /tmp/pw && ln -s ~/Library/Caches/ms-playwright/chromium_headless_shell-1248 /tmp/pw/chromium_headless_shell-1228`
+
+三个镜像一起带上，这台机器上的打包命令是（缓存都热了之后全程约 5 分钟；第一次要二十分钟上下）：
+
+```sh
+ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ \
+ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ \
+DSH_DESKTOP_NPM_REGISTRY=https://registry.npmmirror.com pnpm run package:desktop:mac:arm64:unsigned
+```
+
+**怎么分辨「卡住了」还是「在慢慢下」**：两种都不报错。`ps` 找到停住的那一步，用 `lsof -p <进程号>` 看它有没有网络连接、有没有在写一个越来越大的临时文件（打包用的 Electron 压缩包写在 `$TMPDIR/electron-download-*/` 下）。既没有连接、也没有在写，就是在等一个下不动的地址：停掉重来，别干等。
 
 ## 记忆
 

@@ -5,7 +5,7 @@
 #   nstep-up.sh --real     # the product as shipped, on the local model gateway, on port 3098; costs model calls
 # Both log to $W/server.log and print the server's lines with the token masked. Then:
 #   node nstep-walk.mjs shots && node nstep-contrast.mjs shots      # after nstep-up.sh
-#   node nstep-real.mjs walk-shots                                 # after nstep-up.sh --real
+#   node nstep-scenario.mjs scenarios/piano-sight-reading.json scenario-shots   # after nstep-up.sh --real
 # Environment: NSTEP_WALK_HOME (throwaway directory), NSTEP_WALK_PORT (3099), NSTEP_WALK_MOCK_PORT
 # (8055), NSTEP_REAL_PORT (3098), DSH_ROOT (the project root; default ../.. above this directory).
 REAL=

@@ -170,6 +170,7 @@ describe('the cards of a conversation', () => {
     const empty = board.getSnapshot()
     expect(empty).toEqual({
       latest: 0, shown: 0, answers: new Map(), sent: new Map(), runs: new Map(), busy: new Set(), running: new Set(), failed: new Set(),
+      closed: false, verifying: false,
     })
     board.see(20, false)
     const refusedOnly = board.getSnapshot()
@@ -350,7 +351,7 @@ describe('a code card', () => {
       await settle()
     }
     await again({ ...RUN, exitCode: 1, stdout: '', stderr: 'boom' })
-    expect(statusOf(card)).toBe(en['card.runFailed'].replace('{code}', '1'))
+    expect(statusOf(card)).toBe(en['card.runFailed'])
     expect(printedOf(card)).toBe(`${en['card.errors']}boom`)
     await again({ ...RUN, exitCode: 0, stdout: 'both\n', stderr: 'and this' })
     expect(printedOf(card)).toBe(`${en['card.output']}both\n${en['card.errors']}and this`)
@@ -509,7 +510,6 @@ describe('the card view', () => {
     fireEvent.click(picked)
     await settle()
     expect(b.learning.answerCard).toHaveBeenCalledWith('call-wrong', '肉')
-    expect(within(wrong.container).getByText(said('card.picked', '肉'))).toBeTruthy()
     expect(within(wrong.container).getByText(en['card.wrong'])).toBeTruthy()
     expect(within(wrong.container).getByText(PICK.explanation)).toBeTruthy()
     expect(right.hasAttribute('data-picked')).toBe(false)
@@ -519,12 +519,13 @@ describe('the card view', () => {
     expect(other.hasAttribute('data-picked')).toBe(false)
     expect(other.hasAttribute('data-right')).toBe(false)
     expect(wrong.container.querySelector('[data-correct]')?.getAttribute('data-correct')).toBe('false')
+    // The verdict says the judgment alone: the option picked stays marked above it, and is not quoted again.
+    expect(wrong.container.querySelector('[data-correct] p')?.textContent).toBe(en['card.wrong'])
     // The right option: picked, and marked as the answer.
     await kept(true)
     const exact = shown(b, settled('call-right', PICK))
     fireEvent.click(option(exact, '竹子'))
     await settle()
-    expect(within(exact.container).getByText(said('card.picked', '竹子'))).toBeTruthy()
     expect(within(exact.container).getByText(en['card.correct'])).toBeTruthy()
     expect(option(exact, '竹子').hasAttribute('data-right')).toBe(true)
     expect(exact.container.querySelector('[data-correct]')?.getAttribute('data-correct')).toBe('true')
@@ -533,10 +534,100 @@ describe('the card view', () => {
     const judged = shown(b, settled('call-judged', PICK))
     fireEvent.click(option(judged, '肉'))
     await settle()
-    expect(within(judged.container).getByText(said('card.picked', '肉'))).toBeTruthy()
     expect(within(judged.container).getByText(en['card.judged'])).toBeTruthy()
     expect(judged.container.querySelector('[data-correct]')).toBeNull()
     expect(within(judged.container).getByText(PICK.explanation)).toBeTruthy()
+  })
+
+  it('shows a title, an option, and a reply in plain words, and sends the reply as the learner read it', async () => {
+    const b = bench()
+    b.learning.answerCard.mockImplementationOnce(async (callId, answer) => ok({ callId, answer, correct: true }))
+    const card = shown(b, settled(CALL, {
+      ...PICK, title: '**小测**：熊猫吃什么？', question: '看图选一选：',
+      options: [{ text: '`竹子`', correct: true }, { text: '**肉**', correct: false }, { text: '鱼。', correct: false }],
+      chips: ['**继续**', '- 换一道题', '不知道，**先讲讲**'],
+    }))
+    // No mark the model wrote around a title, an option, or a reply reaches the page.
+    expect(card.view.getByText('小测：熊猫吃什么？').tagName).toBe('P')
+    expect(within(card.container).getAllByRole('button', { name: '竹子' })).toHaveLength(1)
+    expect(within(card.container).queryByRole('button', { name: '`竹子`' })).toBeNull()
+    const chips = within(card.view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button')
+    expect(chips.map(chip => chip.textContent)).toEqual(['继续', '换一道题', '不知道，先讲讲'])
+    fireEvent.click(chips[1]!)
+    await settle()
+    // What goes into the conversation is what the learner read and clicked.
+    expect(b.navigation.send).toHaveBeenCalledWith(SESSION, '换一道题')
+    // An option is answered with the line the learner read: what reaches the conversation as their own words carries no mark.
+    cleanup()
+    const picked = shown(b, settled('call-pick', {
+      ...PICK, options: [{ text: '`竹子`', correct: true }, { text: '**肉**', correct: false }, { text: '鱼', correct: false }],
+    }))
+    fireEvent.click(within(picked.container).getByRole('button', { name: '肉' }))
+    await settle()
+    expect(b.learning.answerCard).toHaveBeenCalledWith('call-pick', '肉')
+  })
+
+  it('shows no reply that only asks to complete the step: the page completes it by its own button', async () => {
+    const b = bench()
+    const card = shown(b, settled(CALL, {
+      ...PICK, chips: ['**好，完成这一步**', '这一步可以完成了', '点完成这一步', '完成这一步要多久？', '再讲一个例子'],
+    }))
+    const chips = within(card.view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button')
+    expect(chips.map(chip => chip.textContent)).toEqual(['完成这一步要多久？', '再讲一个例子'])
+  })
+
+  it('shows no reply on a question or a code card that only says the work is done', async () => {
+    const b = bench()
+    // The answer is written on the question, and code is handed in on its card: a reply that says the work
+    // is done would close the card with nothing in its place.
+    const question = shown(b, settled(CALL, { ...FILL, chips: ['**写好了**', '画完了，说结果', '第 3 层和第 4 层有点混'] }))
+    const replies = within(question.view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button')
+    expect(replies.map(chip => chip.textContent)).toEqual(['第 3 层和第 4 层有点混'])
+    cleanup()
+    const code = shown(b, settled(CALL, { ...EXPLAIN, kind: 'code', chips: ['写好了', '运行报错了'] }))
+    expect(within(code.view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button').map(chip => chip.textContent))
+      .toEqual(['运行报错了'])
+    // Nor one that says the learner is ready to answer: it closes the question with nothing in its place.
+    cleanup()
+    const ready = shown(b, settled(CALL, { ...FILL, chips: ['我记得，先答', '想不起来了，再讲一遍'] }))
+    expect(within(ready.view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button').map(chip => chip.textContent))
+      .toEqual(['想不起来了，再讲一遍'])
+    // Nor one that says the work is done and doubts it: the answer is still not there. One that carries the
+    // answer stays.
+    cleanup()
+    const unsure = shown(b, settled(CALL, {
+      ...FILL, chips: ['我数出来了，但不确定对不对', '想好了，就是不知道对吗', '顺序我记得，但理由说不清', '我数出来了，是 2 个一组', '记不清顺序了'],
+    }))
+    expect(within(unsure.view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button').map(chip => chip.textContent))
+      .toEqual(['我数出来了，是 2 个一组', '记不清顺序了'])
+    // A question shown while a verification of the step waits is one the verification asks: it has no reply at
+    // all, as each would be an answer the agent wrote. An explanation shown meanwhile keeps its replies.
+    cleanup()
+    const asked = shown(b, settled(CALL, { ...FILL, chips: ['想不起来了，给点提示', '第 3 层和第 4 层有点混'] }))
+    act(() => { asked.board.setVerifying(true) })
+    expect(asked.view.queryByRole('group', { name: en['card.chipsLabel'] })).toBeNull()
+    cleanup()
+    const explaining = shown(b, settled(CALL, { ...EXPLAIN, chips: ['继续'] }))
+    act(() => { explaining.board.setVerifying(true) })
+    expect(within(explaining.view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button').map(chip => chip.textContent))
+      .toEqual(['继续'])
+    // On an explanation there is nothing to hand in: a reply that says the reading is done goes on with it.
+    cleanup()
+    const reading = shown(b, settled(CALL, { ...EXPLAIN, chips: ['看完了', '继续'] }))
+    expect(within(reading.view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button').map(chip => chip.textContent))
+      .toEqual(['看完了', '继续'])
+  })
+
+  it('asks once when the title already carries the question', async () => {
+    const b = bench()
+    const once = shown(b, settled(CALL, { ...PICK, title: '数一下：★ 在第几线上', question: '★ 在第几线上？' }))
+    expect(within(once.container).getAllByText(/第几线上/)).toHaveLength(1)
+    // The options are still named by the question, for whoever does not read the title.
+    expect(within(once.container).getByRole('list', { name: '★ 在第几线上？' })).toBeTruthy()
+    // A question the title does not carry is asked apart.
+    cleanup()
+    const twice = shown(b, settled(CALL, { ...PICK, title: '小测', question: '看图选一选：' }))
+    expect(within(twice.container).getByText('看图选一选：')).toBeTruthy()
   })
 
   it('shows the answer a card took before the conversation was opened again', async () => {
@@ -544,10 +635,24 @@ describe('the card view', () => {
     b.learning.cardAnswers.mockResolvedValueOnce(ok([{ callId: brandString<CardId>(CALL), answer: '竹子', correct: true }]))
     const card = shown(b, settled(CALL, CHOICE))
     await settle()
-    expect(within(card.container).getByText(said('card.picked', '竹子'))).toBeTruthy()
     expect(option(card, '竹子').hasAttribute('data-right')).toBe(true)
     expect(option(card, '竹子').hasAttribute('data-picked')).toBe(true)
     expect(option(card, '肉').hasAttribute('disabled')).toBe(true)
+  })
+
+  it('says of a fill unlike its reference answers that it does not match them, and draws no cross', async () => {
+    const b = bench()
+    b.learning.answerCard.mockImplementationOnce(async (callId, answer) => ok({ callId, answer, correct: false }))
+    const card = shown(b, settled('call-unlike', FILL))
+    const input = card.view.getByRole('textbox', { name: FILL.question })
+    fireEvent.change(input, { target: { value: '装值的盒子。' } })
+    fireEvent.submit(input.closest('form')!)
+    await settle()
+    // The page compared the words alone; the agent judges the meaning.
+    expect(card.view.getByText(said('card.yourAnswer', '装值的盒子。'))).toBeTruthy()
+    expect(card.view.getByText(en['card.mismatch'])).toBeTruthy()
+    expect(card.view.queryByText(en['card.wrong'])).toBeNull()
+    expect(card.container.querySelector('[data-correct="false"] svg')).toBeNull()
   })
 
   it('takes what the learner writes to a fill, and shows how the page judged it', async () => {
@@ -573,6 +678,39 @@ describe('the card view', () => {
     expect(view.container.querySelector('[data-correct="true"]')?.childElementCount).toBe(1)
     expect(view.queryByRole('textbox')).toBeNull()
     expect(view.queryByRole('button', { name: en['card.submit'] })).toBeNull()
+  })
+
+  it('submits what the learner writes to a fill on Enter, and lets Shift+Enter break the line', async () => {
+    const b = bench()
+    const { view } = shown(b, settled(CALL, FILL))
+    const input = view.getByRole('textbox', { name: FILL.question })
+    // Nothing written is no answer, on Enter as on the button.
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(b.learning.answerCard).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: '装值的盒子。' } })
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    expect(b.learning.answerCard).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await settle()
+    expect(b.learning.answerCard).toHaveBeenCalledWith(CALL, '装值的盒子。')
+  })
+
+  it('takes no input once the step of the conversation is over, whatever the card', () => {
+    const b = bench()
+    const choice = shown(b, settled(CALL, CHOICE))
+    const fill = shown(b, settled('call-fill', FILL))
+    const code = shown(b, settled('call-code', { ...EXPLAIN, kind: 'code', chips: ['运行报错了'] }))
+    act(() => { choice.board.setClosed(true) })
+    expect(option(choice, '竹子').hasAttribute('disabled')).toBe(true)
+    expect(option(choice, '继续').hasAttribute('disabled')).toBe(true)
+    expect(fill.view.getByRole('textbox', { name: FILL.question }).hasAttribute('disabled')).toBe(true)
+    expect(editorOf(code).readOnly).toBe(true)
+    expect(option(code, '运行报错了').hasAttribute('disabled')).toBe(true)
+    // A step a branch set aside and back on hand: its cards take input again.
+    act(() => { choice.board.setClosed(false) })
+    expect(option(choice, '竹子').hasAttribute('disabled')).toBe(false)
+    expect(fill.view.getByRole('textbox', { name: FILL.question }).hasAttribute('disabled')).toBe(false)
+    expect(editorOf(code).readOnly).toBe(false)
   })
 
   it('lets only the newest card take input, and only while the conversation is idle', () => {

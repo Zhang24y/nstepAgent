@@ -1,6 +1,8 @@
 /* The product's mark and name in the sidebar's brand row. Tokens only. */
 
-/* The mark is the product's artwork: the tile is drawn by the SVG, so the box only fixes its size. */
+/* The mark is the product's artwork: the tile is drawn by the SVG, so the box only fixes its size.
+   The shell asks for 24; the tile draws four pixels smaller inside that box, so the brand row stays
+   quiet and the learner's goal, below it, is what the eye goes to. */
 .mark {
   display: inline-flex;
   flex: none;
@@ -9,6 +11,7 @@
   box-sizing: border-box;
   width: var(--mark-size, 24px);
   height: var(--mark-size, 24px);
+  padding: 2px;
 }
 
 .markGlyph {

@@ -5,6 +5,7 @@ import {
   coveredCriteria,
   deriveState,
   dueForReview,
+  goalProposalViolations,
   masteryAfterEvidence,
   mergeReportedMastery,
   pendingCriteria,
@@ -12,7 +13,9 @@ import {
 } from '../src/domain.ts'
 import { MAX_BRANCH_DEPTH } from '../src/constants.ts'
 import type {
+  AlternativeActionProposal,
   BranchProposal,
+  GoalProposalSubmission,
   LearningAction,
   LearningBranch,
   LearningEvidence,
@@ -38,21 +41,35 @@ const evidence = (outcome: 'pass' | 'fail', ...criterionIndexes: number[]): Lear
   createdAt: '2026-12-04T00:00:00.000Z',
 })
 
+/** The step the decision recommends, in the size it recommends. */
+const RECOMMENDED: NextActionProposal = {
+  actionType: 'learn',
+  title: '理解变量',
+  summary: '先弄懂变量是什么',
+  tasks: ['读一遍材料'],
+  description: '读一节，然后复述',
+  estimatedMinutes: 20,
+  successCriteria: ['能用自己的话说出变量是什么'],
+  relatedKnowledge: ['变量'],
+  toolTier: 'none',
+  size: 'standard',
+  difficulty: 'moderate',
+}
+
+/** The same step at the two sizes the decision does not recommend. */
+const others = (next: NextActionProposal): AlternativeActionProposal[] => [
+  { ...next, title: '理解变量（小步）', estimatedMinutes: 10, size: 'small', rationale: '想先走一小步时选它。' },
+  { ...next, title: '理解变量（整段）', estimatedMinutes: 60, size: 'large', difficulty: 'stretch', rationale: '想一次走远一点时选它。' },
+]
+
 const submission = (patch: Partial<NextStepSubmission>): NextStepSubmission => ({
   decision: 'start_learning',
   rationale: '先弄懂变量',
   confidence: 0.8,
   sessionSummary: '',
   knowledgeUpdates: [],
-  nextAction: {
-    actionType: 'learn',
-    title: '理解变量',
-    description: '读一节，然后复述',
-    estimatedMinutes: 20,
-    successCriteria: ['能用自己的话说出变量是什么'],
-    relatedKnowledge: ['变量'],
-    toolTier: 'none',
-  },
+  nextAction: RECOMMENDED,
+  alternativeActions: others(RECOMMENDED),
   branchProposal: null,
   ...patch,
 })
@@ -153,6 +170,7 @@ describe('the next-step decision input', () => {
       triggerDetail: '做完了',
       goal: { id: 'goal-1' as LearningGoal['id'], title: '学会编程', description: '从零开始', aiUnderstanding: '能写小程序', status: 'active', version: 1, createdAt: '', updatedAt: '' },
       profile: { baseline: '没学过', expectations: '', timeConstraint: '' },
+      preferences: null,
       knowledge: [],
       evidence: [{ ...evidence('pass', 0), actionId: inside.id }],
       actions: [inside],
@@ -185,17 +203,113 @@ describe('validation of a submitted decision', () => {
 
   it('requires a usable next action for the action decisions', () => {
     expect(validateNextStep(submission({ nextAction: null }), facts)).toEqual(['nextAction is required for this decision'])
-    expect(validateNextStep(submission({ nextAction: { ...submission({}).nextAction!, successCriteria: [] } }), facts))
+    expect(validateNextStep(submission({ nextAction: { ...RECOMMENDED, successCriteria: [] } }), facts))
       .toEqual(['nextAction.successCriteria needs at least one verifiable criterion'])
-    expect(validateNextStep(submission({ decision: 'read', nextAction: { ...submission({}).nextAction!, actionType: 'learn' } }), facts))
-      .toEqual(['nextAction.actionType must be "read" for decision read'])
-    expect(validateNextStep(submission({ nextAction: { ...submission({}).nextAction!, estimatedMinutes: 0 } }), facts))
+    expect(validateNextStep(submission({
+      decision: 'read', nextAction: { ...RECOMMENDED, actionType: 'learn' }, alternativeActions: others({ ...RECOMMENDED, actionType: 'read' }),
+    }), facts)).toEqual(['nextAction.actionType must be "read" for this decision'])
+    expect(validateNextStep(submission({ nextAction: { ...RECOMMENDED, estimatedMinutes: 0 } }), facts))
       .toEqual(['nextAction.estimatedMinutes must be a positive whole number of minutes or null'])
+  })
+
+  it('requires the next step to come in three sizes: the recommended one and two more, one of each size', () => {
+    expect(validateNextStep(submission({ alternativeActions: [] }), facts))
+      .toEqual(['alternativeActions needs exactly 2 entries: the next step comes in three sizes'])
+    expect(validateNextStep(submission({ alternativeActions: others(RECOMMENDED).slice(0, 1) }), facts))
+      .toEqual(['alternativeActions needs exactly 2 entries: the next step comes in three sizes'])
+    // Two other sizes that repeat the recommended size leave one size out.
+    const repeated = others(RECOMMENDED).map(other => ({ ...other, size: 'standard' as const }))
+    expect(validateNextStep(submission({ alternativeActions: repeated }), facts))
+      .toEqual(['nextAction and alternativeActions must have three different sizes: one small, one standard, one large'])
+    // A larger size takes no less time than a smaller one; a size that says no time is not compared.
+    const [smallSize, largeSize] = others(RECOMMENDED)
+    expect(validateNextStep(submission({
+      nextAction: { ...RECOMMENDED, estimatedMinutes: 30 },
+      alternativeActions: [{ ...smallSize!, estimatedMinutes: 45 }, largeSize!],
+    }), facts)).toEqual(['estimatedMinutes must not be shorter for a larger size: a small step takes the least time, a large one the most'])
+    expect(validateNextStep(submission({
+      nextAction: { ...RECOMMENDED, estimatedMinutes: null },
+      alternativeActions: [{ ...smallSize!, estimatedMinutes: 45 }, largeSize!],
+    }), facts)).toEqual([])
+    // A recommended size other than standard takes the other two beside it.
+    const small: NextActionProposal = { ...RECOMMENDED, size: 'small' }
+    expect(validateNextStep(submission({
+      nextAction: small,
+      alternativeActions: [{ ...RECOMMENDED, size: 'standard', rationale: '状态好的时候选它。' }, ...others(RECOMMENDED).slice(1)],
+    }), facts)).toEqual([])
+  })
+
+  it('checks each other size as a whole step, and asks why it suits the learner', () => {
+    const [first, second] = others(RECOMMENDED)
+    expect(validateNextStep(submission({
+      alternativeActions: [
+        { ...first!, title: ' ', summary: '', description: '', tasks: ['', ...Array.from({ length: 5 }, () => '做一件事')], successCriteria: ['', 'x'.repeat(61)] },
+        { ...second!, actionType: 'practice', estimatedMinutes: -5, rationale: ' ' },
+      ],
+    }), facts)).toEqual([
+      'alternativeActions[0].title must not be blank',
+      'alternativeActions[0].summary must not be blank',
+      'alternativeActions[0].description must not be blank',
+      'alternativeActions[0].tasks needs at most 4 entries',
+      'alternativeActions[0].tasks[0] must not be blank',
+      'alternativeActions[0].successCriteria[0] must not be blank',
+      'alternativeActions[0].successCriteria[1] is longer than 60 characters',
+      'alternativeActions[1].estimatedMinutes must be a positive whole number of minutes or null',
+      'alternativeActions[1].rationale must not be blank',
+    ])
+    // Each size takes the kind of work that suits it: a larger bite can be practice where the lesson is the recommended size.
+    expect(validateNextStep(submission({
+      alternativeActions: [{ ...first!, rationale: '时间零碎的时候选它。' }, { ...second!, actionType: 'practice', rationale: '想自己多做的时候选它。' }],
+    }), facts)).toEqual([])
+    // A question is never a size of a step.
+    expect(validateNextStep(submission({
+      alternativeActions: [{ ...first!, rationale: '时间零碎的时候选它。' }, { ...second!, actionType: 'clarify', rationale: '想自己多做的时候选它。' }],
+    }), facts)).toEqual(['alternativeActions[1].actionType cannot be "clarify": a question comes in one size only'])
+    expect(validateNextStep(submission({
+      alternativeActions: [{ ...first!, rationale: 'x'.repeat(121) }, { ...second!, tasks: ['y'.repeat(41)] }],
+    }), facts)).toEqual([
+      'alternativeActions[0].rationale is longer than 120 characters',
+      'alternativeActions[1].tasks[0] is longer than 40 characters',
+    ])
+  })
+
+  it('asks a question of only one size', () => {
+    // A step that asks the learner a question carries the question in its title, which may be a sentence.
+    const question: NextActionProposal = {
+      ...RECOMMENDED, actionType: 'clarify', title: '你每周能拿出几个整段的时间，分别是什么时候？', tasks: [], size: 'standard',
+    }
+    expect(validateNextStep(submission({ decision: 'clarify_goal', nextAction: question, alternativeActions: [] }), facts)).toEqual([])
+    // Its title is still refused once it is longer than a question needs to be.
+    expect(validateNextStep(submission({ decision: 'clarify_goal', nextAction: { ...question, title: '问'.repeat(101) }, alternativeActions: [] }), facts))
+      .toEqual(['nextAction.title is longer than 100 characters'])
+    // A question sent with other sizes beside it is refused by name: the page would offer them, and taking one would replace the question.
+    expect(validateNextStep(submission({ decision: 'clarify_goal', nextAction: question }), facts))
+      .toEqual(['alternativeActions must be empty for clarify_goal: a question comes in one size only'])
+  })
+
+  it('keeps what the page shows of a step short enough to read at a glance', () => {
+    expect(validateNextStep(submission({
+      nextAction: {
+        ...RECOMMENDED, title: 'x'.repeat(41), summary: 'y'.repeat(61), tasks: ['z'.repeat(41)], successCriteria: ['w'.repeat(61)],
+      },
+    }), facts)).toEqual([
+      'nextAction.title is longer than 40 characters',
+      'nextAction.summary is longer than 60 characters',
+      'nextAction.tasks[0] is longer than 40 characters',
+      'nextAction.successCriteria[0] is longer than 60 characters',
+    ])
+    expect(validateNextStep(submission({ nextAction: { ...RECOMMENDED, summary: ' ' } }), facts))
+      .toEqual(['nextAction.summary must not be blank'])
+    // A step has the learner do something; a question is no step to do, and four standards are the most a step is held to.
+    expect(validateNextStep(submission({ nextAction: { ...RECOMMENDED, tasks: [] } }), facts))
+      .toEqual(['nextAction.tasks needs at least one thing the learner does'])
+    expect(validateNextStep(submission({ nextAction: { ...RECOMMENDED, successCriteria: ['能做到 A', '能做到 B', '能做到 C', '能做到 D', '能做到 E'] } }), facts))
+      .toEqual(['nextAction.successCriteria needs at most 4 entries'])
   })
 
   it('requires a complete branch proposal, a first action, and room to nest', () => {
     const branch = { knowledgeGap: '循环', whyRequired: '例子都用到', minimumScope: '会写 for', successCriteria: ['能写出 for 循环'], exitCondition: '独立写出一个', returnPoint: '回到「函数」这一步' }
-    const first = { ...submission({}).nextAction!, actionType: 'practice' as const }
+    const first: NextActionProposal = { ...RECOMMENDED, actionType: 'practice' }
     expect(validateNextStep(submission({ decision: 'start_branch', branchProposal: branch, nextAction: first }), facts)).toEqual([])
     expect(validateNextStep(submission({ decision: 'start_branch', branchProposal: null, nextAction: first }), facts))
       .toEqual(['branchProposal is required for start_branch'])
@@ -239,7 +353,7 @@ describe('evidence counted towards a branch', () => {
 })
 
 describe('a decision with blanks in it', () => {
-  const template = submission({}).nextAction!
+  const template = RECOMMENDED
   const next = (patch: Partial<NextActionProposal>): NextStepSubmission => submission({ nextAction: { ...template, ...patch } })
   const proposal = (patch: Partial<BranchProposal>): NextStepSubmission => submission({
     decision: 'start_branch',
@@ -251,7 +365,7 @@ describe('a decision with blanks in it', () => {
 
   it('refuses a next action whose title, description, or criteria are blank', () => {
     expect(validateNextStep(next({ title: ' ', description: '', successCriteria: ['能做到', ' '] }), facts)).toEqual(all([
-      'nextAction.title must not be blank', 'nextAction.description must not be blank', 'nextAction.successCriteria entries must not be blank',
+      'nextAction.title must not be blank', 'nextAction.description must not be blank', 'nextAction.successCriteria[1] must not be blank',
     ]))
   })
 
@@ -278,9 +392,43 @@ describe('a history with an action whose branch is not listed', () => {
     const context = buildDecisionContext({
       trigger: 'action_completed', triggerDetail: '',
       goal: { id: 'goal-1' as LearningGoal['id'], title: '学会编程', description: '', aiUnderstanding: '', status: 'active', version: 1, createdAt: '', updatedAt: '' },
+      preferences: null,
       profile: { baseline: '', expectations: '', timeConstraint: '' },
       knowledge: [], evidence: [], actions: [orphan], branches: [], gapFlags: [], dialogueTail: '',
     })
     expect(context.actionHistory).toEqual([{ sequence: 1, title: '理解变量', actionType: 'learn', status: 'completed', depth: 0 }])
+  })
+})
+
+describe('a goal proposal', () => {
+  const proposal = (patch: Partial<GoalProposalSubmission>): GoalProposalSubmission => ({
+    kind: 'create', title: '学会写自动化脚本', description: '用 Python 处理每天的记录。', understanding: '你想用 Python 自动整理每天的记录。',
+    baseline: '会一点 Python', expectations: '能自己写出脚本', timeConstraint: '每周五小时', changeReason: '',
+    scope: ['读写表格', '整理成想要的格式'], limits: ['不做网页'], ...patch,
+  })
+
+  it('is accepted as the page lays it out', () => {
+    expect(goalProposalViolations(proposal({}))).toEqual([])
+  })
+
+  it('names a blank field, and one longer than its place on the page', () => {
+    expect(goalProposalViolations(proposal({ title: ' ', description: '', understanding: 'x'.repeat(301) }))).toEqual([
+      'title must not be blank', 'description must not be blank', 'understanding is longer than 300 characters',
+    ])
+    expect(goalProposalViolations(proposal({ understanding: ' ' }))).toEqual(['understanding must not be blank'])
+    expect(goalProposalViolations(proposal({
+      baseline: 'b'.repeat(121), expectations: '', timeConstraint: 't'.repeat(121), changeReason: 'r'.repeat(121),
+    }))).toEqual([
+      'baseline is longer than 120 characters', 'timeConstraint is longer than 120 characters', 'changeReason is longer than 120 characters',
+    ])
+    // The description is read by the next-step decision, not laid out on a page: it may be as long as it takes.
+    expect(goalProposalViolations(proposal({ description: 'd'.repeat(2000) }))).toEqual([])
+  })
+
+  it('keeps the scope and the limits to a few short points', () => {
+    expect(goalProposalViolations(proposal({ scope: ['a', ' ', 'x'.repeat(51)], limits: Array.from({ length: 7 }, () => '不做') }))).toEqual([
+      'scope[1] must not be blank', 'scope[2] is longer than 50 characters', 'limits needs at most 6 entries',
+    ])
+    expect(goalProposalViolations(proposal({ scope: Array.from({ length: 9 }, () => '一块'), limits: [] }))).toEqual(['scope needs at most 8 entries'])
   })
 })

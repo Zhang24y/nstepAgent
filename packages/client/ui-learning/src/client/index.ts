@@ -18,6 +18,8 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { InputPlaceholderOwnerProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 // Type-only: the registry of the tool cards that stay in their turn.
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
+// Type-only: declares the `fileActions` Client service.
+import type {} from '@deepseek-ai/dsh-client-ui-file-actions/client'
 // Type-only: the card seat a Tool call is shown in.
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 // Type-only: the frame's `main` and `rightbar` slots and `ctx.layout`.
@@ -35,7 +37,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 // Type-only: declares the `uiWorkspace` Client service.
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { LearningBrandMark, LearningBrandName } from './Brand.tsx'
-import { InstructionCaption, LearningPlaceholder, Nothing, SHADOW, isInstructionSource } from './chrome.tsx'
+import {
+  InstructionCaption, LearningPlaceholder, LearningTurnProcess, Nothing, SHADOW, StepTailNote, isInstructionSource,
+  type StepTailInjected,
+} from './chrome.tsx'
 import type { CardFace } from './card-board.ts'
 import { DataSettings } from './DataSettings.tsx'
 import { cardFace, learningFace } from './face.ts'
@@ -65,12 +70,12 @@ const NS = 'learning'
 
 /**
  * Required services: the slot registry, the frame's panel actions, the learning and session Remote
- * namespaces with their access answers, copy, session navigation, the conversations' send, and the
- * chat's registry of the tool cards that stay in their turn.
+ * namespaces with their access answers, copy, session navigation, the conversations' send, the
+ * chat's registry of the tool cards that stay in their turn, and file saving.
  */
 export const inject = [
   'slots', 'layout', 'remote', 'remote.learning', 'remote.session', 'remoteAccess', 'locale', 'uiWorkspace', 'sessions', 'conversation',
-  'chatTurnTools',
+  'chatTurnTools', 'fileActions',
 ]
 
 /**
@@ -105,7 +110,13 @@ export function apply(ctx: ClientContext): void {
     hideColumn: () => { ctx.layout.closeRightbar() },
   })
   ctx.effect(() => model.follow(), 'ui-learning: follow the learning state')
-  const face = learningFace(model)
+  // A conversation is on screen while neither page fills the main column; the sidebar marks the row of it only then.
+  ctx.effect(() => {
+    const report = (): void => { model.reportConversation(ctx.layout.panelInfo.getSnapshot().activePanelId === null) }
+    report()
+    return ctx.layout.panelInfo.subscribe(report)
+  }, 'ui-learning: follow the page on screen')
+  const face = learningFace(model, ctx.fileActions)
 
   ctx.slots.inject('main', function* () {
     yield ctx.slots.register({ name: 'main', key: TODAY_PANEL, locale: NS, inject: () => face }, TodayPage)
@@ -163,6 +174,20 @@ export function apply(ctx: ClientContext): void {
     yield ctx.slots.register({ name: 'conversation.composer.dock', id: 'activity', priority: SHADOW }, Nothing)
     yield ctx.slots.register({ name: 'conversation.composer.dock', id: 'usage', priority: SHADOW }, Nothing)
   })
+  // A turn's process is the agent's own work: a turn that ended well leaves no row above its content, and
+  // only a turn that was stopped, or failed, still says so.
+  ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
+    name: 'conversation.chat.node', key: 'turn-process', priority: SHADOW, locale: NS,
+  }, LearningTurnProcess))
+  // Under the last turn of a step's conversation: where the learner stands and the way on. A step that is over
+  // leaves cards that still end with the step itself, and a step whose standards are all met is finished from
+  // where its last card says so.
+  ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
+    name: 'conversation.chat.turnTail', id: 'learning-step-tail', order: 10, locale: NS,
+    inject: (): StepTailInjected => ({
+      hooks: face.hooks, complete: face.complete, retryDecision: face.retryDecision, showToday: model.showToday, showGoal: model.showGoal,
+    }),
+  }, StepTailNote))
   // Each turn of a learning conversation ends with a card. It stays in the turn, outside the process
   // disclosure, and takes the learner's reply or answer where it stands.
   ctx.effect(() => ctx.chatTurnTools.keepInTurn('show_card'), 'ui-learning: the card stays in the turn')

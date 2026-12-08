@@ -18,7 +18,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { LearningPanel } from './LearningPanel.tsx'
 import type { LearningInjected } from './face.ts'
-import { TODAY_PANEL } from './panels.ts'
+import { GOAL_PANEL, TODAY_PANEL } from './panels.ts'
 import css from './Rightbar.module.css'
 
 /** Full props of the right column's occupant. */
@@ -46,6 +46,7 @@ export function LearningRightbar({
   const overlayOpen = useLearning(view => view.overlayOpen)
   const conversation = usePanelInfo(info => info.activePanelId === null)
   const onToday = usePanelInfo(info => info.activePanelId === TODAY_PANEL)
+  const onGoal = usePanelInfo(info => info.activePanelId === GOAL_PANEL)
   const onScreenSession = useSessions(list =>
     Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)?.id ?? null)
   // With no goal there is nothing to show, and the question on the Today page is the one thing on screen.
@@ -82,6 +83,7 @@ export function LearningRightbar({
         inConversation={conversation}
         onScreenSession={onScreenSession}
         onToday={onToday}
+        onGoal={onGoal}
         overlay={overlay}
       />
     </div>

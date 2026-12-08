@@ -105,6 +105,34 @@ describe('recording and reading', () => {
     }
   })
 
+  it('files a concept that names a known item before a colon under that item, not under a second one', async () => {
+    const h = await startLearning()
+    try {
+      // The step names its knowledge, so the item exists before the conversation does.
+      const action = await toFirstStep(h, { decision: step('start_learning', '读懂一张表', { relatedKnowledge: ['DataFrame'] }) })
+      const session = action.sessionId!
+      const [dataframe] = h.service.read().knowledge
+      // The concept is the known item's name, with what it is behind a colon: one item, now with evidence.
+      h.service.recordEvidence(session, { ...EVIDENCE, concept: 'DataFrame：内存里的二维表格', criteria: [0] })
+      // So is the name with a bracketed aside behind it.
+      h.service.recordEvidence(session, { ...EVIDENCE, concept: 'DataFrame (in memory)', evidenceType: 'exercise', content: '建了一个', criteria: [1] })
+      expect(h.service.read().knowledge).toMatchObject([{ id: dataframe!.id, concept: 'DataFrame', mastery: 'developing' }])
+      expect(h.service.exportData().evidence.at(-1)).toMatchObject({ knowledgeId: dataframe!.id, concept: 'DataFrame' })
+      // A concept that names no item of the goal is an item of its own.
+      h.service.recordEvidence(session, { ...EVIDENCE, concept: 'Series: 一列带标签的数据', criteria: [1] })
+      expect(h.service.read().knowledge.map(item => item.concept)).toEqual(['DataFrame', 'Series: 一列带标签的数据'])
+      // A decision's report of the same concept updates the item it names.
+      const updates = [{ concept: 'DataFrame：内存里的二维表格', description: '一张带标签的表', mastery: 'developing' }]
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire({ ...step('practice', '练一道题'), knowledgeUpdates: updates })))
+      await finishStep(h, session)
+      expect(h.service.read().knowledge.map(item => [item.concept, item.description])).toEqual([
+        ['DataFrame', '一张带标签的表'], ['Series: 一列带标签的数据', ''],
+      ])
+    } finally {
+      await h.close()
+    }
+  })
+
   it('grants what passing evidence demonstrated although the step holds failing evidence too', async () => {
     const h = await startLearning()
     try {

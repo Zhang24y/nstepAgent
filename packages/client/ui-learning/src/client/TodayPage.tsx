@@ -6,7 +6,7 @@
  * the injected callbacks.
  */
 import { useId, useState } from 'react'
-import type { KeyboardEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the frame's `main` keyed slot and the root standard props.
@@ -17,29 +17,18 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 // Type-only: the locale plugin's Context merge.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-import type { LearningAction, LearningSnapshot } from '@deepseek-ai/dsh-learning/types'
+import type { LearningAction, LearningSnapshot, LearningStepSize } from '@deepseek-ai/dsh-learning/types'
 import type { LearningInjected } from './face.ts'
 import { GapCard, GoalProposalCard, PauseProposalCard, ReturnMainlineButton } from './decisions.tsx'
-import {
-  CriteriaList, Skeleton, StreamStatus, TypeTag, Working, actionTypeLabel, actionStatusLabel, coveredIndexes,
-  type LearningT,
-} from './parts.tsx'
+import { Onboarding } from './Onboarding.tsx'
+import { Prose, Skeleton, StreamStatus, Working, actionStatusLabel, coveredIndexes, submitOnEnter, type LearningT } from './parts.tsx'
+import { item } from './present.ts'
+import { StepChoices, StepCompare, StepFacts } from './step.tsx'
 import css from './TodayPage.module.css'
 import shared from './shared.module.css'
 
 /** Full props of the Today page: the `main` runtime share, copy, and the injected learning face. */
 export type TodayPageProps = PropsRuntime<'main', 'today'> & PropsLocale<'learning'> & InjectFace<LearningInjected>
-
-const NO_EVIDENCE: ReadonlySet<number> = new Set()
-
-/** Submit on Enter the way a chat composer does; Shift+Enter breaks the line, and an IME confirm is not Enter. */
-function submitOnEnter(submit: () => void): (event: KeyboardEvent<HTMLTextAreaElement>) => void {
-  return (event) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-    event.preventDefault()
-    submit()
-  }
-}
 
 /**
  * Render the Today page.
@@ -60,7 +49,7 @@ export function TodayPage(props: TodayPageProps): ReactNode {
           <div className={css.top}>
             <span className={css.topLabel}>{t('today.goalLabel')}</span>
             <Button variant="ghost" size="sm" className={css.goalLink} onClick={showGoal}>
-              <span className={css.goalTitle}>{goal.title}</span>
+              <span className={css.goalTitle}>{item(goal.title)}</span>
             </Button>
           </div>
         )}
@@ -124,7 +113,11 @@ function StateCards({ snapshot, busy, t, ...actions }: { snapshot: LearningSnaps
   } else {
     switch (snapshot.state) {
       case 'onboarding':
-        main = <AskCard busy={busy} heading={t('ask.heading')} onSay={(text) => { void actions.say(text) }} t={t} />
+        // Before the goal exists, the welcome questionnaire runs once; after it is answered the
+        // learner says what they want to learn and the goal dialogue opens in the conversation.
+        main = snapshot.preferences === null
+          ? <Onboarding t={t} face={actions} />
+          : <AskCard busy={busy} heading={t('ask.heading')} onSay={(text) => { void actions.say(text) }} t={t} />
         break
       case 'exploring_goal': {
         const dialogue = snapshot.goalDialogue
@@ -182,12 +175,13 @@ function StateCards({ snapshot, busy, t, ...actions }: { snapshot: LearningSnaps
             </SimpleCard>
           )
           : (
-            <StepCard
+            <NextStep
               action={snapshot.recommendedAction}
               depth={depthOf(snapshot.recommendedAction)}
-              covered={NO_EVIDENCE}
+              covered={coveredIndexes(snapshot.evidence)}
               busy={busy}
               onStart={() => { void actions.start() }}
+              onChoose={(size) => { void actions.chooseStep(size) }}
               onAdjust={(reason) => { void actions.adjust(reason) }}
               t={t}
             />
@@ -238,7 +232,7 @@ function StateCards({ snapshot, busy, t, ...actions }: { snapshot: LearningSnaps
               <div className={shared.stack}>
                 <div className={shared.stackSm}>
                   <h1 className={shared.title}>{t('done.heading')}</h1>
-                  {snapshot.goal !== null && <p className={shared.body}>{snapshot.goal.title}</p>}
+                  {snapshot.goal !== null && <p className={shared.body}>{item(snapshot.goal.title)}</p>}
                   <p className={shared.body}>
                     {t('done.stats', { steps: snapshot.path.filter(item => item.status === 'completed').length, items: snapshot.knowledge.length })}
                   </p>
@@ -256,7 +250,7 @@ function StateCards({ snapshot, busy, t, ...actions }: { snapshot: LearningSnaps
   }
   return (
     <>
-      {lastDone !== null && <p className={shared.muted}>{t('action.lastDone', { title: lastDone.title })}</p>}
+      {lastDone !== null && <p className={shared.done}>{t('action.lastDone', { title: item(lastDone.title) })}</p>}
       {openGap !== null && (
         <GapCard
           flag={openGap}
@@ -335,72 +329,102 @@ function AskCard({ busy, heading, onSay, t }: {
   )
 }
 
-/** The kind, the step number, and the branch a step sits in. */
-function StepEyebrow(
-  { action, depth, state, t }: { action: LearningAction; depth: number | null; state?: string; t: LearningT },
-): ReactNode {
-  return (
-    <p className={shared.eyebrow}>
-      <TypeTag type={action.actionType} label={actionTypeLabel(t, action.actionType)} />
-      <span>{t('action.step', { n: action.sequence })}</span>
-      {depth !== null && <span>{t('action.branchTag', { depth })}</span>}
-      {state !== undefined && <span>{state}</span>}
-    </p>
-  )
-}
-
-/** Time and tools a step takes. */
-function StepMeta({ action, t }: { action: LearningAction; t: LearningT }): ReactNode {
-  if (action.estimatedMinutes === null && action.toolTier === 'none') return null
-  return (
-    <p className={css.meta}>
-      {action.estimatedMinutes !== null && <span>{t('action.minutes', { n: action.estimatedMinutes })}</span>}
-      {action.toolTier !== 'none' && <span>{t('action.codeNote')}</span>}
-    </p>
-  )
-}
-
-/** The next step as the decision proposed it: start it, or ask for another with a reason. */
-function StepCard({ action, depth, covered, busy, onStart, onAdjust, t }: {
+/** The next step while it waits to be started: in its sizes when it comes in more than one, else as one card. */
+function NextStep({ action, depth, covered, busy, onStart, onChoose, onAdjust, t }: {
   action: LearningAction
   depth: number | null
+  /** Indexes of the action's success criteria that passing evidence covers: a step set aside and offered again keeps its evidence. */
   covered: ReadonlySet<number>
   busy: boolean
   onStart: () => void
+  onChoose: (size: LearningStepSize) => void
   onAdjust: (reason: string) => void
   t: LearningT
 }): ReactNode {
   const headingId = useId()
+  if (action.alternatives.length === 0) {
+    return (
+      <section className={shared.card} aria-labelledby={headingId}>
+        <div className={shared.stack}>
+          <StepFacts action={action} depth={depth} covered={covered} density="page" headingId={headingId} t={t} />
+          <div className={shared.actions}>
+            <Button variant="primary" disabled={busy} onClick={onStart}>{t('action.start')}</Button>
+          </div>
+          <StepWhy action={action} busy={busy} onAdjust={onAdjust} t={t} />
+        </div>
+      </section>
+    )
+  }
+  return (
+    <>
+      <StepChoices action={action} depth={depth} busy={busy} onStart={onStart} onChoose={onChoose} t={t} />
+      <section className={`${shared.card} ${css.beside}`}>
+        <div className={shared.stackSm}>
+          <StepWhy action={action} busy={busy} onAdjust={onAdjust} t={t} />
+        </div>
+      </section>
+    </>
+  )
+}
+
+/**
+ * Why the agent recommends the step it does — its sizes beside each other when it comes in more than one —
+ * the step's whole reason and full brief for its tutor, and the way to ask for another step.
+ */
+function StepWhy({ action, busy, onAdjust, t }: {
+  action: LearningAction
+  busy: boolean
+  onAdjust: (reason: string) => void
+  t: LearningT
+}): ReactNode {
   const adjustLabel = useId()
   const [adjusting, setAdjusting] = useState(false)
   const [reason, setReason] = useState('')
+  // A step that comes in sizes is compared by them; one size is explained in a paragraph.
+  const sized = action.alternatives.length > 0
+  // The folded brief holds a sized step's whole reason, and the step's brief for its tutor.
+  const brief = [sized ? action.rationale.trim() : '', action.description.trim()].filter(text => text !== '')
   return (
-    <section className={shared.card} aria-labelledby={headingId}>
-      <div className={shared.stack}>
-        <div className={shared.stackSm}>
-          <StepEyebrow action={action} depth={depth} t={t} />
-          <h1 className={shared.title} id={headingId}>{action.title}</h1>
-          {action.description.trim() !== '' && <p className={shared.body}>{action.description}</p>}
-        </div>
+    <>
+      {sized && (
         <div className={shared.group}>
-          <p className={shared.label}>{t('action.whyHeading')}</p>
-          <p className={shared.muted}>{action.rationale}</p>
+          <p className={shared.label}>{t('offer.why')}</p>
+          <StepCompare action={action} t={t} />
         </div>
-        <StepStandards action={action} covered={covered} t={t} />
+      )}
+      {!sized && action.rationale.trim() !== '' && (
+        <div className={shared.group}>
+          <p className={shared.label}>{t('offer.why')}</p>
+          <Prose text={action.rationale} t={t} />
+        </div>
+      )}
+      {brief.length > 0 && (
+        <details className={css.detail}>
+          <summary className={css.detailSummary}>{t('action.detail')}</summary>
+          {brief.map((text, index) => <Prose key={index} text={text} className={css.detailBody} t={t} />)}
+        </details>
+      )}
+      <div className={shared.group}>
         <div className={shared.actions}>
-          <Button variant="primary" disabled={busy} onClick={onStart}>{t('action.start')}</Button>
-          <Button variant="outline" disabled={busy} aria-expanded={adjusting} onClick={() => { setAdjusting(open => !open) }}>
-            {t('action.adjust')}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            aria-expanded={adjusting}
+            aria-controls={adjusting ? adjustLabel : undefined}
+            onClick={() => { setAdjusting(open => !open) }}
+          >
+            {t('offer.another')}
           </Button>
         </div>
         {adjusting && (
-          <div className={shared.stackSm}>
-            <p className={shared.label} id={adjustLabel}>{t('action.adjustHeading')}</p>
+          <div className={shared.stackSm} id={adjustLabel}>
+            <p className={shared.label}>{t('action.adjustHeading')}</p>
             <textarea
               className={`${shared.field} ${shared.fieldSm}`}
               value={reason}
               placeholder={t('action.adjustPlaceholder')}
-              aria-labelledby={adjustLabel}
+              aria-label={t('action.adjustHeading')}
               autoFocus
               onChange={(event) => { setReason(event.target.value) }}
               onKeyDown={submitOnEnter(() => { if (reason.trim() !== '' && !busy) onAdjust(reason.trim()) })}
@@ -414,31 +438,6 @@ function StepCard({ action, depth, covered, busy, onStart, onAdjust, t }: {
           </div>
         )}
       </div>
-    </section>
-  )
-}
-
-/**
- * A step's completion standards with their evidence, then its time and tool note; the two step cards
- * on the Today page share them.
- * @param props.action - the step.
- * @param props.covered - the indexes of its standards that passing evidence covers.
- * @param props.t - the namespace translate seat.
- * @returns the standards and the note.
- */
-function StepStandards({ action, covered, t }: { action: LearningAction; covered: ReadonlySet<number>; t: LearningT }): ReactNode {
-  return (
-    <>
-      <div className={shared.group}>
-        <p className={shared.label}>{t('action.criteriaHeading')}</p>
-        <CriteriaList
-          criteria={action.successCriteria}
-          covered={covered}
-          coveredLabel={t('panel.criterionCovered')}
-          pendingLabel={t('panel.criterionPending')}
-        />
-      </div>
-      <StepMeta action={action} t={t} />
     </>
   )
 }
@@ -458,16 +457,30 @@ function ProgressCard({ action, depth, covered, verifying, busy, onStart, onRetu
   return (
     <section className={shared.card} aria-labelledby={headingId}>
       <div className={shared.stack}>
-        <div className={shared.stackSm}>
-          <StepEyebrow action={action} depth={depth} state={actionStatusLabel(t, action.status)} t={t} />
-          <h1 className={shared.title} id={headingId}>
-            {verifying === null ? action.title : t('progress.verifyingHeading')}
-          </h1>
-          {verifying === null
-            ? (action.description.trim() !== '' && <p className={shared.body}>{action.description}</p>)
-            : <p className={shared.body}>{t('progress.verifyingBody', { n: verifying.pendingCriteria.length })}</p>}
-        </div>
-        <StepStandards action={action} covered={covered} t={t} />
+        {verifying === null
+          ? (
+            <StepFacts
+              action={action}
+              depth={depth}
+              state={actionStatusLabel(t, action.status)}
+              covered={covered}
+              density="page"
+              headingId={headingId}
+              t={t}
+            />
+          )
+          : (
+            <div>
+              <p className={shared.eyebrow}>
+                <span>{t('action.step', { n: action.sequence })}</span>
+                {depth !== null && <span>{t('action.branchTag', { depth })}</span>}
+                <span>{actionStatusLabel(t, action.status)}</span>
+              </p>
+              <h1 className={shared.title} id={headingId}>{t('progress.verifyingHeading')}</h1>
+              <p className={shared.body}>{item(action.title)}</p>
+              <p className={shared.body}>{t('progress.verifyingBody', { n: verifying.pendingCriteria.length })}</p>
+            </div>
+          )}
         <div className={shared.actions}>
           <Button variant="primary" disabled={busy} onClick={onStart}>{t('progress.resume')}</Button>
           {depth !== null && <ReturnMainlineButton busy={busy} onConfirm={onReturnMainline} t={t} />}

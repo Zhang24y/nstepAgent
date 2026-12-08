@@ -1,6 +1,7 @@
 /** The learning service over real conversations: the path a learner takes from a blank installation through steps. */
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { describe, expect, it } from 'vitest'
+import type { GoalProposalSubmission } from '../src/types.ts'
 import type { Harness } from './harness.ts'
 import { callsTool, says, startLearning, wire } from './harness.ts'
 import { CRITERIA, GOAL, confirmGoal, proposeGoal, requestsOf, settleDecision, signal, step, toFirstStep, tutorCalls } from './scenarios.ts'
@@ -65,7 +66,7 @@ describe('the learning service', () => {
       await h.until(() => h.service.read().goalProposal !== null)
       await h.idle()
       expect(again).toBe(dialogue)
-      expect(h.service.read()).toMatchObject({ state: 'exploring_goal', goal: { status: 'exploring', version: 0 }, goalProposal: { kind: 'create', title: GOAL.title } })
+      expect(h.service.read()).toMatchObject({ state: 'exploring_goal', goal: { status: 'exploring', version: 0 }, goalProposal: { kind: 'create', title: GOAL.title, scope: GOAL.scope, limits: GOAL.limits } })
       await h.service.confirmGoal(signal())
       await settleDecision(h)
       const waiting = h.service.read()
@@ -259,6 +260,144 @@ describe('the learning service', () => {
       await h.service.adjustAction('   ', signal())
       await settleDecision(h)
       expect(h.service.read().recommendedAction?.title).toBe('读两章入门书')
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('lets the learner start the waiting step at one of its other sizes', async () => {
+    const h = await startLearning({ titles: true })
+    try {
+      await proposeGoal(h)
+      await confirmGoal(h, step('start_learning', '读懂一张表', { relatedKnowledge: ['DataFrame', '表格'] }))
+      const waiting = h.service.read().recommendedAction
+      if (waiting === null) throw new Error('no step waits for the learner')
+      // The step waits in three sizes: the one the decision recommended, and two more beside it.
+      expect(waiting).toMatchObject({
+        id: waiting.id, sequence: 1, title: '读懂一张表', summary: '先读懂一张表。', size: 'standard', difficulty: 'moderate', estimatedMinutes: 30,
+        alternatives: [
+          { title: '读懂一张表（小步）', size: 'small', estimatedMinutes: 15, rationale: '想先走一小步的时候选它。' },
+          { title: '读懂一张表（整段）', size: 'large', estimatedMinutes: 60, rationale: '想一次走远一点的时候选它。' },
+        ],
+      })
+      // The decision's knowledge updates and the recommended size's concepts are the goal's knowledge while the step waits.
+      expect(h.service.read().knowledge.map(item => item.concept)).toEqual(['DataFrame', '表格'])
+      h.model.replies.teach.push(() => says('我们先看一行。'))
+      const session = await h.service.chooseStep('small', signal())
+      await h.idle()
+      // The step keeps its id and its number, takes the size's content, and comes without other sizes.
+      expect(h.service.read()).toMatchObject({
+        state: 'action_in_progress', recommendedAction: null,
+        currentAction: {
+          id: waiting.id, sequence: 1, title: '读懂一张表（小步）', summary: '换一种步子：读懂一张表。', estimatedMinutes: 15, size: 'small',
+          status: 'in_progress', sessionId: session, alternatives: [],
+        },
+        path: [{ actionId: waiting.id, sequence: 1, title: '读懂一张表（小步）', status: 'in_progress' }],
+      })
+      expect(titleOf(h, session)).toBe('读懂一张表（小步）')
+      // The tutoring conversation is told the size it tutors.
+      expect(JSON.stringify(requestsOf(h, session)[0]?.messages)).toContain('步子：小步——只推进一个最小的点，带着做，做完就停。')
+      // Once started, the step comes in no other size.
+      await expect(h.service.chooseStep('large', signal())).rejects.toMatchObject({ code: 'learning/no-offer' })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('keeps a started step to the size it was started at', async () => {
+    const h = await startLearning()
+    try {
+      await proposeGoal(h)
+      await confirmGoal(h, step('start_learning', '读懂一张表'))
+      // While it waits, the step comes in three sizes.
+      expect(h.service.read().recommendedAction?.alternatives).toHaveLength(2)
+      h.model.replies.teach.push(() => says('我们先看一行。'))
+      await h.service.startAction(signal())
+      await h.idle()
+      // Started, it comes in the size it was started at: put back after a branch, it resumes this conversation.
+      expect(h.service.read().currentAction).toMatchObject({ size: 'standard', alternatives: [] })
+      await expect(h.service.chooseStep('small', signal())).rejects.toMatchObject({ code: 'learning/no-offer' })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('leaves a step waiting in all its sizes when its conversation cannot open', async () => {
+    const h = await startLearning({ titles: true })
+    try {
+      await proposeGoal(h)
+      await confirmGoal(h, step('start_learning', '读懂一张表'))
+      const waiting = h.service.read().recommendedAction
+      if (waiting === null) throw new Error('no step waits for the learner')
+      h.presets.broken.add('nstep-learn')
+      await expect(h.service.chooseStep('small', signal())).rejects.toThrow('failed to load')
+      // Nothing started: the step is itself again, in all three sizes, and the page was told.
+      expect(h.service.read().recommendedAction).toMatchObject({
+        id: waiting.id, title: '读懂一张表', size: 'standard', alternatives: [{ size: 'small' }, { size: 'large' }],
+      })
+      expect(h.service.read().state).toBe('waiting_for_action')
+      h.model.replies.teach.push(() => says('我们先看一行。'))
+      await h.service.chooseStep('small', signal())
+      await h.idle()
+      expect(h.service.read().currentAction).toMatchObject({ id: waiting.id, size: 'small', alternatives: [], status: 'in_progress' })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('starts no step of a paused goal', async () => {
+    const h = await startLearning()
+    try {
+      await proposeGoal(h)
+      await confirmGoal(h, step('start_learning', '读懂一张表'))
+      await h.service.pauseGoal(signal())
+      expect(h.service.read().state).toBe('paused')
+      await expect(h.service.startAction(signal())).rejects.toMatchObject({ code: 'learning/paused' })
+      await expect(h.service.chooseStep('small', signal())).rejects.toMatchObject({ code: 'learning/paused' })
+      expect(h.service.read().recommendedAction).not.toBeNull()
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('refuses a size that no waiting step comes in', async () => {
+    const h = await startLearning()
+    try {
+      await expect(h.service.chooseStep('small', signal())).rejects.toMatchObject({ code: 'learning/no-goal' })
+      // A goal whose understanding waits for the learner has no step yet.
+      await proposeGoal(h)
+      await expect(h.service.chooseStep('small', signal())).rejects.toMatchObject({ code: 'learning/no-offer' })
+      await confirmGoal(h)
+      // The recommended size is the step itself: it is started, not chosen.
+      await expect(h.service.chooseStep('standard', signal())).rejects.toMatchObject({ code: 'learning/no-offer' })
+      expect(h.service.read().recommendedAction).not.toBeNull()
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('shows the scope and the limits of the goal understanding that waits, and refuses one written too long for the page', async () => {
+    const h = await startLearning()
+    try {
+      const dialogue = await proposeGoal(h)
+      expect(h.service.read().goalProposal).toMatchObject({ title: GOAL.title, scope: GOAL.scope, limits: GOAL.limits })
+      // Each field is refused by name, so the dialogue can shorten it and submit again.
+      const refusals: readonly (readonly [Partial<GoalProposalSubmission>, string])[] = [
+        [{ title: '标'.repeat(51) }, 'title is longer than 50 characters'],
+        [{ understanding: '解'.repeat(301) }, 'understanding is longer than 300 characters'],
+        [{ baseline: '基'.repeat(121) }, 'baseline is longer than 120 characters'],
+        [{ expectations: '望'.repeat(121) }, 'expectations is longer than 120 characters'],
+        [{ timeConstraint: '时'.repeat(121) }, 'timeConstraint is longer than 120 characters'],
+        [{ scope: Array.from({ length: 9 }, () => '一块') }, 'scope needs at most 8 entries'],
+        [{ scope: ['读写表格', ' '] }, 'scope[1] must not be blank'],
+        [{ limits: ['不'.repeat(51)] }, 'limits[0] is longer than 50 characters'],
+      ]
+      for (const [patch, violation] of refusals) {
+        expect(() => { h.service.submitGoalProposal(dialogue, { ...GOAL, ...patch }) })
+          .toThrow(expect.objectContaining({ name: 'ToolArgsError', violations: [violation] }))
+      }
+      // Nothing of a refused proposal replaced the one that waits.
+      expect(h.service.read().goalProposal).toMatchObject({ title: GOAL.title, scope: GOAL.scope, limits: GOAL.limits })
     } finally {
       await h.close()
     }

@@ -1,10 +1,12 @@
 /** Verifying a step: what happens when the learner asks to complete a step whose criteria have no passing evidence. */
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { describe, expect, it } from 'vitest'
-import type { CompleteResult } from '../src/types.ts'
+import { STANDARDS_MET_NOTE, VERIFICATION_PASSED_NOTE } from '../src/prompts.ts'
+import type { CardId, CompleteResult, LearningCard } from '../src/types.ts'
 import type { Harness, Reply } from './harness.ts'
 import { callsTool, learnerSays, rawRecords, says, startLearning, wire } from './harness.ts'
-import { CRITERIA, settleDecision, step, toFirstStep, tutorCalls } from './scenarios.ts'
+import { BRANCH, BRANCH_EVIDENCE, CRITERIA, GAP, MAINLINE, settleDecision, step, toFirstStep, tutorCalls } from './scenarios.ts'
 
 const signal = (): AbortSignal => new AbortController().signal
 
@@ -61,6 +63,24 @@ describe('verification', () => {
     }
   })
 
+  it('files a verdict under the knowledge item its concept names before a colon', async () => {
+    const h = await startLearning()
+    try {
+      // The step names its knowledge, so the item exists before the conversation does.
+      const action = await toFirstStep(h, { decision: step('start_learning', '读懂一张表', { relatedKnowledge: ['DataFrame'] }) })
+      const sessionId = action.sessionId!
+      await askToComplete(h)
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('practice', '练一道题'))))
+      // Each verdict writes the item's name in its own words, with an explanation behind a colon.
+      await answer(h, sessionId, [{ index: 0, concept: 'DataFrame：内存里的二维表格', passed: true }, { index: 1, concept: 'DataFrame: 一张表', passed: true }])
+      expect(h.service.read()).toMatchObject({ state: 'waiting_for_action', lastCompleted: { actionId: action.id } })
+      expect(h.service.exportData().evidence.map(record => record.concept)).toEqual(['DataFrame', 'DataFrame'])
+      expect(h.service.read().knowledge.map(item => item.concept)).toEqual(['DataFrame'])
+    } finally {
+      await h.close()
+    }
+  })
+
   it('returns the step to tutoring after one failed verification and replaces it after the second', async () => {
     const h = await startLearning()
     try {
@@ -69,6 +89,10 @@ describe('verification', () => {
       await askToComplete(h)
       await answer(h, sessionId, [{ index: 0, concept: 'DataFrame', passed: true }, { index: 1, concept: 'DataFrame', passed: false, feedback: '再想想' }])
       expect(h.service.read()).toMatchObject({ state: 'action_in_progress', verification: null, currentAction: { verifyFailedCount: 1 } })
+      // A verdict moves the knowledge it is filed under, as evidence recorded outside a verification does.
+      expect(h.service.read().knowledge).toEqual([expect.objectContaining({ concept: 'DataFrame', mastery: 'developing' })])
+      // The tool told the agent that the verification is over: nothing in it waits for a question.
+      expect(JSON.stringify(h.model.requests.filter(item => item.sessionId === sessionId).at(-1)?.messages)).toContain('\\"pendingCriteria\\":[]')
       // The second verification asks only for the criterion still without passing evidence.
       await expect(askToComplete(h)).resolves.toEqual({ kind: 'verify', pendingCriteria: [1], sessionId })
       h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('practice', '换一种练法'))))
@@ -89,7 +113,115 @@ describe('verification', () => {
     }
   })
 
-  it('refuses a verdict on a criterion that is not waiting for verification', async () => {
+  it('goes on verifying the standards the agent has not judged yet', async () => {
+    const h = await startLearning()
+    /** The agent judges the standards of one question; the verification is still on. */
+    const judge = async (sessionId: SessionId, verdicts: unknown[], answer: string): Promise<void> => {
+      h.model.replies.teach.push(() => callsTool('submit_verification', { userAnswer: answer, verdicts }), () => says('下一题。'))
+      const agent = h.agent(sessionId)
+      if (agent === undefined) throw new Error('the tutoring conversation is not live')
+      agent.followup(learnerSays(answer))
+      await h.idle()
+    }
+    try {
+      const action = await toFirstStep(h)
+      const sessionId = action.sessionId!
+      await askToComplete(h)
+      // One question is asked and judged; the other standard still waits for its question, and nothing has failed.
+      await judge(sessionId, [{ index: 0, concept: 'DataFrame', passed: true, feedback: '对' }], '内存里的一张表。')
+      expect(h.service.read()).toMatchObject({
+        state: 'awaiting_verification', verification: { pendingCriteria: [1] }, currentAction: { verifyFailedCount: 0 },
+      })
+      // The last standard is judged and failed: the verification is over, and the step goes back to tutoring.
+      await judge(sessionId, [{ index: 1, concept: 'DataFrame', passed: false, feedback: '再想想' }], '不知道。')
+      expect(h.service.read()).toMatchObject({ state: 'action_in_progress', verification: null, currentAction: { verifyFailedCount: 1 } })
+      // The next verification asks for the standard that failed alone; passed, it completes the step.
+      await expect(askToComplete(h)).resolves.toEqual({ kind: 'verify', pendingCriteria: [1], sessionId })
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('practice', '练一道题'))))
+      await answer(h, sessionId, [{ index: 1, concept: 'DataFrame', passed: true }])
+      expect(h.service.read()).toMatchObject({ state: 'waiting_for_action', verification: null, lastCompleted: { actionId: action.id } })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('ends the verification when evidence recorded during it covers the last standard', async () => {
+    const h = await startLearning()
+    try {
+      const action = await toFirstStep(h)
+      const sessionId = action.sessionId!
+      await askToComplete(h)
+      // Evidence the tutoring agent records while the verification is open takes its standard out of it.
+      await tutorCalls(h, sessionId, 'record_evidence', {
+        concept: 'DataFrame', evidenceType: 'recall', content: '内存里的一张表', outcome: 'pass', criteria: [0],
+      })
+      expect(h.service.read()).toMatchObject({ state: 'awaiting_verification', verification: { pendingCriteria: [1] } })
+      // The last standard covered, the verification is over and the step is done.
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('practice', '练一道题'))))
+      await tutorCalls(h, sessionId, 'record_evidence', {
+        concept: 'DataFrame', evidenceType: 'recall', content: '有行有列', outcome: 'pass', criteria: [1],
+      })
+      await settleDecision(h)
+      expect(h.service.read()).toMatchObject({ state: 'waiting_for_action', verification: null, lastCompleted: { actionId: action.id } })
+      // The agent was told in its own turn, so that it does not go on asking.
+      const last = h.model.requests.filter(item => item.sessionId === sessionId).at(-1)
+      expect(JSON.stringify(last?.messages)).toContain(VERIFICATION_PASSED_NOTE)
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('sets a step aside for a branch with the verification that is open on it', async () => {
+    const h = await startLearning()
+    try {
+      const action = await toFirstStep(h)
+      const sessionId = action.sessionId!
+      await askToComplete(h)
+      // A gap is reported while the verification waits for its answer, and the learner goes to fill it first.
+      await tutorCalls(h, sessionId, 'flag_gap', GAP)
+      const flagId = h.service.read().gapFlags[0]!.id
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(BRANCH)))
+      await h.service.acceptGap(flagId, signal())
+      await settleDecision(h)
+      expect(h.service.read()).toMatchObject({ state: 'waiting_for_action', verification: null, currentAction: null })
+      // Back on the mainline the step resumes its tutoring, and asking to complete it verifies afresh.
+      const branchSession = await h.service.startAction(signal())
+      await h.idle()
+      await tutorCalls(h, branchSession, 'record_evidence', BRANCH_EVIDENCE)
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(MAINLINE)))
+      await expect(h.service.requestComplete(signal())).resolves.toEqual({ kind: 'completed' })
+      await settleDecision(h)
+      await expect(h.service.startAction(signal())).resolves.toBe(sessionId)
+      await h.idle()
+      const before = h.model.requests.filter(item => item.sessionId === sessionId).length
+      h.model.replies.teach.push(() => says('先回答一个问题：DataFrame 是什么？'))
+      await expect(h.service.requestComplete(signal())).resolves.toEqual({ kind: 'verify', pendingCriteria: [0, 1], sessionId })
+      await h.idle()
+      expect(h.model.requests.filter(item => item.sessionId === sessionId).length).toBe(before + 1)
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('refuses a verdict submitted before the learner answered: the product’s own request is no answer', async () => {
+    const h = await startLearning()
+    try {
+      await toFirstStep(h)
+      const sessionId = h.service.read().currentAction!.sessionId!
+      // The agent judges at once, before the learner says anything.
+      h.model.replies.teach.push(() => callsTool('submit_verification', { userAnswer: '它是一张表。', verdicts: PASS_BOTH }), () => says('验证结束。'))
+      await h.service.requestComplete(signal())
+      await h.idle()
+      expect(h.service.read()).toMatchObject({ state: 'awaiting_verification' })
+      expect(h.service.exportData().evidence).toEqual([])
+      const refusal = h.model.requests.filter(request => request.sessionId === sessionId).at(-1)
+      expect(JSON.stringify(refusal?.messages.at(-1))).toContain('the learner has not answered yet')
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('drops a verdict on a criterion that passing evidence already covers', async () => {
     const h = await startLearning()
     try {
       const action = await toFirstStep(h)
@@ -99,13 +231,81 @@ describe('verification', () => {
       })
       await expect(askToComplete(h)).resolves.toEqual({ kind: 'verify', pendingCriteria: [1], sessionId })
       await answer(h, sessionId, [{ index: 0, concept: 'DataFrame', passed: true }])
-      // The refusal changed nothing: the verification still waits for the second criterion.
+      // The verdict was dropped and changed nothing: the first criterion keeps the one record it had, the
+      // verification still waits for the second, and the agent was told so instead of refused.
+      expect(h.service.exportData().evidence.filter(record => record.criterionIndexes.includes(0))).toHaveLength(1)
       expect(h.service.read()).toMatchObject({ state: 'awaiting_verification', verification: { pendingCriteria: [1] } })
-      const refusal = h.model.requests.filter(request => request.sessionId === sessionId).at(-1)
-      expect(JSON.stringify(refusal?.messages.at(-1))).toContain('criterion 0 is not waiting for verification')
+      const reply = h.model.requests.filter(request => request.sessionId === sessionId).at(-1)
+      expect(JSON.stringify(reply?.messages.at(-1))).toContain('pendingCriteria\\":[1]')
       h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('practice', '练一道题'))))
       await answer(h, sessionId, [{ index: 1, concept: 'DataFrame', passed: true }])
       expect(h.service.read()).toMatchObject({ state: 'waiting_for_action', lastCompleted: { actionId: action.id } })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('judges a failed standard again on the learner’s next attempt, and refuses a verdict on a standard the step does not have', async () => {
+    const h = await startLearning()
+    try {
+      const action = await toFirstStep(h, { criteria: [...CRITERIA, '能讲出为什么'] })
+      const sessionId = action.sessionId!
+      await askToComplete(h)
+      // The first criterion is judged and failed; the other two still wait for their questions.
+      await answer(h, sessionId, [{ index: 0, concept: 'DataFrame', passed: false }], () => says('再问下一题。'))
+      expect(h.service.read()).toMatchObject({ state: 'awaiting_verification', verification: { pendingCriteria: [1, 2] } })
+      await answer(h, sessionId, [{ index: 7, concept: 'DataFrame', passed: true }])
+      const refusal = h.model.requests.filter(request => request.sessionId === sessionId).at(-1)
+      expect(JSON.stringify(refusal?.messages.at(-1))).toContain('criterion 7 is not waiting for verification; verify only 1, 2')
+      // The tutoring agent teaches the failed standard again while the others wait, and its verdicts on the
+      // learner's next attempts are taken: failed again, the standard waits for no question; passed, it is covered.
+      await answer(h, sessionId, [{ index: 0, concept: 'DataFrame', passed: false }])
+      expect(h.service.read()).toMatchObject({ state: 'awaiting_verification', verification: { pendingCriteria: [1, 2] } })
+      await answer(h, sessionId, [{ index: 0, concept: 'DataFrame', passed: true }])
+      expect(h.service.read()).toMatchObject({ state: 'awaiting_verification', verification: { pendingCriteria: [1, 2] } })
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('practice', '练一道题'))))
+      await answer(h, sessionId, [{ index: 1, concept: 'DataFrame', passed: true }, { index: 2, concept: 'DataFrame', passed: true }])
+      expect(h.service.read()).toMatchObject({ state: 'waiting_for_action', verification: null, lastCompleted: { actionId: action.id } })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('asks its questions without replies on the card: the learner answers in their own words', async () => {
+    const h = await startLearning()
+    try {
+      const action = await toFirstStep(h)
+      const sessionId = action.sessionId!
+      await askToComplete(h)
+      const card = (kind: LearningCard['kind'], chips: string[]): LearningCard => ({
+        kind, title: '', body: '', question: '这一步的要点是什么？', options: [], accepted: [], explanation: '', chips, language: 'python', starter: '',
+      })
+      h.service.showCard(sessionId, card('fill', ['答案是 42']), brandString<CardId>('call-fill'))
+      h.service.showCard(sessionId, card('choice', ['继续']), brandString<CardId>('call-choice'))
+      // A code card's reply asks for help with the code; it is no answer.
+      h.service.showCard(sessionId, card('code', ['运行报错了']), brandString<CardId>('call-code'))
+      const db = await rawRecords(h)
+      const stored = db.prepare('SELECT card_json FROM learning_cards ORDER BY rowid').all()
+        .map(row => JSON.parse(typeof row.card_json === 'string' ? row.card_json : '{}') as Pick<LearningCard, 'kind' | 'chips'>)
+      db.close()
+      expect(stored.map(item => [item.kind, item.chips])).toEqual([['fill', []], ['choice', []], ['code', ['运行报错了']]])
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('tells the tutoring agent to close the step once evidence outside a verification covers every standard', async () => {
+    const h = await startLearning()
+    try {
+      const action = await toFirstStep(h)
+      const sessionId = action.sessionId!
+      await tutorCalls(h, sessionId, 'record_evidence', {
+        concept: 'DataFrame', evidenceType: 'recall', content: '它是一张表', outcome: 'pass', criteria: [0, 1],
+      })
+      const last = h.model.requests.filter(request => request.sessionId === sessionId).at(-1)
+      expect(JSON.stringify(last?.messages)).toContain(STANDARDS_MET_NOTE)
+      // The note ends the teaching, not the step: the learner finishes the step from the page.
+      expect(h.service.read()).toMatchObject({ state: 'action_in_progress', verification: null })
     } finally {
       await h.close()
     }

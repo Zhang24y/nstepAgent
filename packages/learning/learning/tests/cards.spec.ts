@@ -71,6 +71,19 @@ async function storedCards(h: Harness): Promise<StoredCard[]> {
   return rows
 }
 
+/** The words of a text part of a message the model was given. */
+function textOf(part: unknown): string {
+  return typeof part === 'object' && part !== null && 'text' in part && typeof part.text === 'string' ? part.text : ''
+}
+
+/** The verdict notes among the messages the model was given in its last request, in order. */
+function verdictNotes(h: Harness, sessionId: SessionId): string[] {
+  return (requestsOf(h, sessionId).at(-1)?.messages ?? []).flatMap((message) => {
+    const content: unknown = message.content
+    return message.role === 'user' && Array.isArray(content) ? content.map(textOf) : []
+  }).filter(text => text.startsWith('【判定】'))
+}
+
 /** The words of the last message the model was given, as the service hands a conversation its next turn. */
 function lastUserText(h: Harness, sessionId: SessionId): string {
   const last = (requestsOf(h, sessionId).at(-1)?.messages ?? []).findLast(message => message.role === 'user')
@@ -141,18 +154,21 @@ describe('card rules', () => {
     expect(violationsOf({ options: [{ text: '长'.repeat(CARD_OPTION_CHARS + 1), correct: true }, { text: '肉', correct: false }] }))
       .toEqual([`options[0].text is longer than ${CARD_OPTION_CHARS} characters`])
     expect(violationsOf({ options: [{ text: '竹子', correct: true }, { text: '竹子', correct: false }] })).toEqual(['options must not repeat an answer'])
+    // Two options the learner would read as the same words are the same answer, whatever marks or numbers the model put in front.
+    expect(violationsOf({ options: [{ text: '北京', correct: true }, { text: '1. 北京', correct: false }] })).toEqual(['options must not repeat an answer'])
     for (const correct of [false, true]) {
       expect(violationsOf({ options: [{ text: '竹子', correct }, { text: '肉', correct }] })).toEqual(['exactly one option must have correct true'])
     }
   })
 
-  it('take for a fill the answers a card accepts, each one short and listed once', () => {
+  it('take for a fill the answers a card accepts, each one short, and an answer listed twice once', () => {
     const fill = { kind: 'fill', options: [] } satisfies Partial<LearningCard>
     expect(violationsOf({ ...fill, question: '', accepted: ['熊猫'] })).toEqual(['question must not be blank'])
     expect(violationsOf({ ...fill, accepted: [' '] })).toEqual(['accepted[0] must not be blank'])
     expect(violationsOf({ ...fill, accepted: ['长'.repeat(CARD_ANSWER_CHARS + 1)] }))
       .toEqual([`accepted[0] is longer than ${CARD_ANSWER_CHARS} characters`])
-    expect(violationsOf({ ...fill, accepted: ['熊猫', ' 熊猫。'] })).toEqual(['accepted must not list one answer twice'])
+    // Two spellings of one answer are one answer; the card is shown, and the agent waits out no refusal.
+    expect(parseShowCard({ ...fill, question: '熊猫吃什么？', accepted: ['熊猫', ' 熊猫。', 'panda'] }).accepted).toEqual(['熊猫', 'panda'])
   })
 
   it('ask something of the learner on a card that only offers replies, in its title or in its body', () => {
@@ -184,12 +200,20 @@ describe('card rules', () => {
     expect(parseShowCard({ kind: 'code', body: '打印 hello', language: 'javascript' }).language).toBe('javascript')
   })
 
-  it('compare answers without case, extra spaces, or ending punctuation', () => {
-    expect(normalizeCardAnswer('  Panda   Bear。 ')).toBe('panda bear')
+  it('compare answers without case, spaces, or punctuation, keeping the dot of a number', () => {
+    expect(normalizeCardAnswer('  Panda   Bear。 ')).toBe('pandabear')
     const fill: LearningCard = { ...PARSED, kind: 'fill', options: [], accepted: ['熊猫', 'panda'] }
     expect(fillVerdict(fill, ' PANDA。')).toBe(true)
     expect(fillVerdict(fill, ' 熊猫 ')).toBe(true)
     expect(fillVerdict(fill, '竹子')).toBe(false)
+    // How an answer is written is not what it says: full-width or half-width, an ellipsis in either spelling,
+    // a comma or a full stop between its clauses.
+    expect(normalizeCardAnswer('先……再来')).toBe(normalizeCardAnswer('先... 再来'))
+    expect(fillVerdict({ ...fill, accepted: ['３块', '一半，再一半。'] }, '3 块')).toBe(true)
+    expect(fillVerdict({ ...fill, accepted: ['一半，再一半。'] }, '一半。再一半')).toBe(true)
+    // A dot between two digits is part of a number.
+    expect(fillVerdict({ ...fill, accepted: ['1.5'] }, '15')).toBe(false)
+    expect(fillVerdict({ ...fill, accepted: ['1.5'] }, '１.５')).toBe(true)
     // A card that lists no answer leaves the judging to the agent.
     expect(fillVerdict({ ...fill, accepted: [] }, '竹子')).toBeNull()
   })
@@ -197,14 +221,16 @@ describe('card rules', () => {
   it('carry a run to the agent as the learner wrote it: how it ended, and what it printed', () => {
     const run: LearningCodeRun = { language: 'python', code: 'print(1)', exitCode: 0, timedOut: false, stdout: '1\n', stderr: '', durationMs: 1234 }
     const said = codeRunTurn(run)
-    expect(said).toContain('```python\nprint(1)\n```')
+    expect(said).toContain('我写的代码（python）：\n    print(1)\n')
     expect(said).toContain('退出码 0，用时 1.2 秒。')
-    expect(said).toContain('标准输出：\n```\n1\n\n```')
+    expect(said).toContain('标准输出：\n    1')
+    // The conversation shows the turn as it is written: no fence mark reaches the page.
+    expect(said).not.toContain('```')
     // Nothing went to standard error: that stream is left out.
     expect(said).not.toContain('标准错误')
-    expect(codeRunTurn({ ...run, stdout: '', stderr: 'boom' })).toContain('标准错误：\n```\nboom\n```')
+    expect(codeRunTurn({ ...run, stdout: '', stderr: 'boom' })).toContain('标准错误：\n    boom')
     // A run that printed nothing says so; one that was stopped, or could not start, says that in place of a status.
-    expect(codeRunTurn({ ...run, stdout: '', stderr: '' })).toContain('标准输出：\n```\n（没有输出）\n```')
+    expect(codeRunTurn({ ...run, stdout: '', stderr: '' })).toContain('标准输出：\n（没有输出）')
     expect(codeRunTurn({ ...run, exitCode: null, timedOut: true })).toContain('运行超时，被终止了。')
     expect(codeRunTurn({ ...run, exitCode: null })).toContain('代码没能运行。')
   })
@@ -214,6 +240,16 @@ describe('card rules', () => {
     expect(choiceVerdict(PARSED, ' 肉 ')).toBe(false)
     // An answer that is no option of the card names nothing to judge.
     expect(choiceVerdict(PARSED, '鱼')).toBeNull()
+    // The page sends the option as one line of plain words: a mark the model wrote around it is no part of the answer.
+    const marked: LearningCard = { ...PARSED, options: [{ text: '**竹子**', correct: true }, { text: '`肉`', correct: false }] }
+    expect(choiceVerdict(marked, '竹子')).toBe(true)
+    expect(choiceVerdict(marked, '肉')).toBe(false)
+    // Words that differ by more than a mark are still another option.
+    expect(choiceVerdict(marked, '竹子粉')).toBeNull()
+    // An option the model numbered or linked is answered by the words the page shows for it.
+    const numbered: LearningCard = { ...PARSED, options: [{ text: '1. 北京', correct: true }, { text: '[上海](https://example.com)', correct: false }] }
+    expect(choiceVerdict(numbered, '北京')).toBe(true)
+    expect(choiceVerdict(numbered, '上海')).toBe(false)
   })
 })
 
@@ -230,6 +266,8 @@ describe('cards in a conversation', () => {
       expect(await h.service.answerCard(card, '肉', signal())).toEqual({ callId: card, answer: '肉', correct: false })
       await h.idle()
       expect(lastUserText(h, session)).toContain('肉')
+      // The verdict the page shows reaches the tutor ahead of the answer.
+      expect(verdictNotes(h, session)).toEqual(['【判定】用户刚才的答案，页面按你标的正确选项，判为「没答对」。'])
       expect(h.service.cardAnswers(session)).toEqual([{ callId: card, answer: '肉', correct: false }])
       expect(await storedCards(h)).toEqual([{ id: card, kind: 'choice', answer: '肉', correct: 0 }])
       // The first answer is the one kept: a second neither replaces it nor wakes the tutor again.
@@ -251,9 +289,12 @@ describe('cards in a conversation', () => {
       })
       expect(await h.service.answerCard(exact, ' PANDA。 ', signal())).toEqual({ callId: exact, answer: ' PANDA。 ', correct: true })
       await h.idle()
+      expect(verdictNotes(h, session)).toEqual(['【判定】用户刚才的答案，页面拿它和你给的 accepted 做字面比对，判为「答对」。'])
+      // A fill the page leaves to the tutor carries no verdict to it: the one request holds the earlier note alone.
       const judged = await showsCard(h, session, { kind: 'fill', question: '用一句话说说变量是什么。' })
       expect(await h.service.answerCard(judged, '装值的盒子。', signal())).toEqual({ callId: judged, answer: '装值的盒子。', correct: null })
       await h.idle()
+      expect(verdictNotes(h, session)).toHaveLength(1)
       expect(lastUserText(h, session)).toContain('装值的盒子。')
       expect(h.service.cardAnswers(session)).toEqual([
         { callId: exact, answer: ' PANDA。 ', correct: true }, { callId: judged, answer: '装值的盒子。', correct: null },

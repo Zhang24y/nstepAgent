@@ -10,13 +10,19 @@ Source: [`packages/learning/learning/src/index.ts`](../../packages/learning/lear
 
 `ctx.learning` is a Host service whose public methods are the `learning` Remote namespace: the browser follows `follow` (one complete snapshot, then every change) and calls the write methods, and nothing else changes the learner's records. Every write runs inside one SQLite transaction and ends in a new complete `LearningSnapshot`.
 
+`learning/startAction` starts the recommended step, or returns to the one in progress. `learning/chooseStep` starts the waiting step at one of its other sizes: the step takes that size's content, keeps its id and its number, and comes without other sizes afterwards; the call fails with `learning/no-offer` when no waiting step comes in that size.
+
 ## The decision
 
 `submit_next_step` is the only tool of the decision session. A submission the JSON schema refuses and one the domain rules refuse both count towards `maxDecisionRetries`, and each refusal names the field to change, so a model corrects its arguments in one retry.
 
+A decision that names a step submits it in three sizes — `small`, `standard`, and `large` — as `nextAction`, the size the agent recommends, and `alternativeActions`, the other two. The three sizes are all different, each is a whole step, and the estimated time does not shrink from a smaller size to a larger one; the two others each say whom they suit, and a decision that asks the learner a question comes in one size. The step is stored with all three, and the learner starts the recommended size or chooses another.
+
 ## Records and conversations
 
 The records live in one SQLite database under the product's data directory; conversation transcripts stay in the Session log. A backup made on the learning data settings page contains the records only.
+
+An action record carries a one-sentence summary, the things it has the learner do, its size, its difficulty, and, beside the size the agent recommends, the same step at its two other sizes. The welcome questionnaire's answers live in `learner_preferences`, one row apart from `user_profile`: they are the learner's own choices, stored before any goal exists, while the profile is prose the goal dialogue writes after a goal is confirmed. The database is at layout version 5: a layout change appends a migration, and a committed migration is never edited.
 
 ## Consumers
 
@@ -85,6 +91,15 @@ snapshot(): LearningSnapshot
  * @returns the conversation session that carries the action.
  */
 @Remote async startAction(signal: AbortSignal): Promise<SessionId>
+
+/**
+ * Start the waiting next step at one of its other sizes. The step takes that size's content and keeps
+ * its id and its place in the goal.
+ * @param size - the size to start the step at.
+ * @param signal - request cancellation.
+ * @returns the conversation session that carries the action.
+ */
+@Remote async chooseStep(size: LearningStepSize, signal: AbortSignal): Promise<SessionId>
 
 /**
  * Replace the recommended action because the learner declined it.
@@ -160,6 +175,14 @@ snapshot(): LearningSnapshot
  * @returns every learning record, for a backup file. Conversation transcripts are not included.
  */
 @Remote exportData(): LearningExport
+
+/**
+ * Store the welcome questionnaire's answers. They shape how the learner is taught, never what they learn,
+ * so this is stored before any goal exists.
+ * @param preferences - the answer chosen at each step of the questionnaire.
+ * @param signal - request cancellation.
+ */
+@Remote async savePreferences(preferences: LearningPreferences, signal: AbortSignal): Promise<void>
 
 /**
  * Replace every learning record with a backup's contents. The database as it

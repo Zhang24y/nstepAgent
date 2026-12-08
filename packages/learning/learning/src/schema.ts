@@ -11,7 +11,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { MAX_BRANCH_DEPTH } from './constants.ts'
 
 /** Current layout version, stored in `PRAGMA user_version`. Only grows. */
-export const LEARNING_SCHEMA_VERSION = 3
+export const LEARNING_SCHEMA_VERSION = 5
 
 /**
  * Ordered migrations; index `n` upgrades a database from version `n` to `n + 1`.
@@ -189,6 +189,30 @@ export const LEARNING_MIGRATIONS: readonly string[] = [
   ALTER TABLE learning_cards_next RENAME TO learning_cards;
   CREATE INDEX learning_cards_session ON learning_cards(session_id);
   CREATE INDEX learning_cards_dsh_session ON learning_cards(dsh_session_id);
+  `,
+  // A step carries what the page shows at a glance, its size, and the same step at its two other sizes
+  // while it waits to be started. A step stored earlier keeps empty values.
+  `
+  ALTER TABLE actions ADD COLUMN summary         TEXT NOT NULL DEFAULT '';
+  ALTER TABLE actions ADD COLUMN tasks_json      TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE actions ADD COLUMN size            TEXT CHECK (size IN ('small', 'standard', 'large'));
+  ALTER TABLE actions ADD COLUMN difficulty      TEXT CHECK (difficulty IN ('gentle', 'moderate', 'stretch'));
+  ALTER TABLE actions ADD COLUMN alternatives_json TEXT NOT NULL DEFAULT '[]';
+  `,
+  // The welcome questionnaire's answers, kept apart from `user_profile`: the profile is prose the goal
+  // dialogue writes after a goal is confirmed, while these are the learner's own choices, stored before
+  // any goal exists. One row, like `user_profile`, because the questionnaire keeps one current answer set.
+  // The CHECK lists are the closed option sets the interview offers; adding an option appends a migration.
+  `
+  CREATE TABLE learner_preferences (
+    id              INTEGER PRIMARY KEY CHECK (id = 1),
+    time_budget     TEXT NOT NULL CHECK (time_budget IN ('fragments', 'weekly_sessions', 'weekend', 'variable', 'unsure')),
+    goal_shape      TEXT NOT NULL CHECK (goal_shape IN ('concrete', 'systematic', 'curious', 'required', 'habit')),
+    stuck_style     TEXT NOT NULL CHECK (stuck_style IN ('try', 'example', 'ask', 'pause', 'frustrated')),
+    guidance        TEXT NOT NULL CHECK (guidance IN ('direct', 'choice', 'map', 'explore', 'ask')),
+    feedback        TEXT NOT NULL CHECK (feedback IN ('blunt', 'sandwich', 'sample', 'explain', 'action')),
+    updated_at      TEXT NOT NULL
+  ) STRICT;
   `,
 ]
 
