@@ -28,9 +28,8 @@ function pkg(root: string, directory: string, name: string, fields: Record<strin
 }
 
 function profiles(root: string, optional: string[] = [], onDemand: string[] = []): void {
-  write(root, profile, `export const PROFILE_TEMPLATES = ${JSON.stringify(Object.fromEntries(
-    ['web', 'acp', 'headless', 'sdk', 'sdk-minimal'].map(name => [name, { bundles: [base] }]),
-  ))}\nexport const DEFAULT_PROFILE_BUNDLES = ['${base}']\nexport const OPTIONAL_BUNDLES = ${JSON.stringify(optional)}\n`
+  write(root, profile, `export const PROFILE_TEMPLATES = ${JSON.stringify({ nstep: { bundles: [base] }, web: { bundles: [base] } })}\n`
+    + `export const DEFAULT_PROFILE_BUNDLES = ['${base}']\nexport const OPTIONAL_BUNDLES = ${JSON.stringify(optional)}\n`
     + `export const ON_DEMAND_BUNDLES = ${JSON.stringify(onDemand)}\n`)
 }
 
@@ -121,19 +120,19 @@ describe('product package use', () => {
     expect(failures(root)).toBe('')
   })
 
-  it.each(['apps/desktop/src/main.ts', 'apps/web/src/main.ts'])('reaches the %s entrypoint', (entry) => {
+  it('reaches the apps/web/src/main.ts entrypoint', () => {
     const root = fixture()
     pkg(root, candidateDir, candidate)
-    write(root, entry, `import '${candidate}'`)
+    write(root, 'apps/web/src/main.ts', `import '${candidate}'`)
     expect(failures(root)).toBe('')
   })
 
-  it.each(['acp', 'headless', 'sdk', 'sdk-minimal'])('composes the %s profile independently', (name) => {
+  it('composes the nstep profile', () => {
     const root = fixture()
     pkg(root, candidateDir, candidate, { dsh: { bundle: { patch: './feature.patch.yml' } } })
     write(root, `${candidateDir}/feature.patch.yml`, [{ insert: [{ name: candidate }] }])
     const source = readFileSync(join(root, profile), 'utf8')
-    write(root, profile, source.replace(`"${name}":{"bundles":["${base}"]}`, `"${name}":{"bundles":["${base}","${candidate}"]}`))
+    write(root, profile, source.replace(`"nstep":{"bundles":["${base}"]}`, `"nstep":{"bundles":["${base}","${candidate}"]}`))
     expect(failures(root)).toBe('')
   })
 
@@ -281,6 +280,16 @@ describe('product package use', () => {
     expect(failures(root, { 'packages/core/missing': { category: 'optional', reason: 'Missing.' } })).toContain('stale package policy')
   })
 
+  it('accepts a fixture package outside test-support and rejects the category inside it', () => {
+    const root = fixture()
+    pkg(root, candidateDir, candidate)
+    expect(failures(root, declarations('fixture'))).toBe('')
+    const harness = 'packages/test-support/harness'
+    pkg(root, harness, '@fixture/harness')
+    expect(failures(root, { [harness]: { category: 'fixture', reason: 'Selected by the operator.' } }))
+      .toContain(`${harness} (@fixture/harness): invalid policy category fixture`)
+  })
+
   it('requires a declared Web distribution package to remain source-reachable', () => {
     const root = fixture()
     const directory = 'packages/client/web'
@@ -295,7 +304,7 @@ describe('product package use', () => {
   it('fails when the shipped profile corpus is narrowed', () => {
     const root = fixture()
     const source = readFileSync(join(root, profile), 'utf8')
-    write(root, profile, source.replace(/"acp":\{"bundles":\[[^\]]+\]\},/, ''))
-    expect(failures(root)).toContain('missing shipped acp profile')
+    write(root, profile, source.replace(/"nstep":\{"bundles":\[[^\]]+\]\},/, ''))
+    expect(failures(root)).toContain('missing shipped nstep profile')
   })
 })

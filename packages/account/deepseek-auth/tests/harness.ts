@@ -1,7 +1,8 @@
 /** A context with the DeepSeek authentication service over stand-in credential planes. */
 import { Context } from '@deepseek-ai/cordis'
-import DeepSeekAuth, { type DeepSeekAuthCandidate, type DeepSeekAuthRequest, type DeepSeekAuthUnresolved } from '@deepseek-ai/dsh-deepseek-auth'
-import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
+import DeepSeekAuth, {
+  type AccountRequestCredential, type DeepSeekAuthCandidate, type DeepSeekAuthRequest, type DeepSeekAuthUnresolved,
+} from '@deepseek-ai/dsh-deepseek-auth'
 import { DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 
 /** Credential planes of one test context. */
@@ -11,7 +12,7 @@ export interface Planes {
   /** Values of the mounted credentials service by reference; omitted mounts no service. */
   stored?: Record<string, string>
   /** Account service stand-in. */
-  account?: DeepSeekAccount
+  account?: { resolveRequestCredential(url: string): Promise<AccountRequestCredential | undefined> }
 }
 
 const mounted: Context[] = []

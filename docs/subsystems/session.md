@@ -720,7 +720,7 @@ Everything else (`turn/*`, `step/*`, `assistant/attempt`, plugin-owned `llm/retr
 
 - `fork(source, boundary?, childSessionId?)` accepts a live `Session` object or live `SessionId`, selects source events through the inclusive `SessionSeq` boundary (default: current last event), closes any open tail, then creates an independent live session with deep-cloned seed events, `isSeeded: true`, the exact `inheritedEventCount`, and inherited `cwd`, without `parentSession`.
 
-An explicit `boundary` lets callers fork from any stable between-turn position, including a previous `turn/end` or a later standalone log-only event, even if the source has newer events or an open current turn. The API rejects a prefix that ends inside an open turn instead of clipping silently. `dsh-subagent-fork-in-process` keeps its completed-prefix clipping because tool-time delegation usually starts while the parent turn is open; ordinary session branching should make the requested boundary explicit.
+An explicit `boundary` lets callers fork from any stable between-turn position, including a previous `turn/end` or a later standalone log-only event, even if the source has newer events or an open current turn. The API rejects a prefix that ends inside an open turn instead of clipping silently.
 
 <a id="why-a-turn-ended-turnendreasonmap"></a>
 
@@ -852,29 +852,6 @@ The backends that consume this contract are on [persistence.md](persistence.md).
 
 The optional `application` selects a registered file handler without changing the system default; `workspacePathApplications({ path })` returns current handlers, names, icons, and default selection after Host path verification.
 
-## Session-log upload exclusions
-
-`ctx.sessionLogDeepSeek.registerExclusion()` registers a caller-owned predicate over `SessionLogUploadRequest`. Any match omits the log contribution and its acceptance callback before reading Session events. No match preserves normal upload eligibility. The [package README](../../packages/session/session-log-deepseek/README.md#upload-exclusions) defines failure and disposal behavior.
-
-```ts type-equiv
-/** Request identity inspected before preparing a Session-log contribution. */
-interface SessionLogUploadRequest {
-  /** Live Session whose canonical log would be contributed. */
-  readonly sessionId: SessionId
-  /** Auxiliary request classification; absent for ordinary conversation requests. */
-  readonly purpose?: string
-}
-```
-
-```ts type-equiv
-/**
- * Synchronous, side-effect-free upload exclusion owned by its registering plugin.
- * @param request - request identity; the predicate must not mutate it.
- * @returns `true` to omit the log field and acceptance callback, or `false` to keep checking eligibility.
- */
-type SessionLogUploadExclusion = (request: SessionLogUploadRequest) => boolean
-```
-
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -928,13 +905,6 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
  * @returns the normalized selection installed for the Session, without waiting for default persistence.
  */
 @Remote('selectModel') selectModel(request: SessionSelectModelRequest): Promise<SessionSelectModelValue>
-
-/**
- * Make the default an account model after login when no provider API key is configured.
- * A saved default naming a listed account model is retained with its reasoning effort.
- * @returns after saving the first available model or retaining the existing default.
- */
-@Remote async initializeDefaultModel(): Promise<void>
 
 /**
  * Describe every currently routable model for Host-generation selectors.
@@ -1093,26 +1063,6 @@ workspaceDesktop(): { name: string; available: boolean; fileManager: 'finder' | 
 Types: [SessionId](core.md) · [SessionSearchRequest](session-query.md)
 
 Source: [`packages/api/session-controller/src/index.ts`](../../packages/api/session-controller/src/index.ts)
-
-<a id="ctxsessionlogdeepseek--sessionlogdeepseekservice"></a>
-
-### `ctx.sessionLogDeepSeek` — `SessionLogDeepSeekService`
-
-Incremental Session-log contributor with caller-owned upload exclusions.
-
-```ts cordis-catalog
-/**
- * Exclude matching requests before reading or preparing their log contribution.
- * Any matching rule suppresses both the field and its acceptance callback. With
- * no matching rules, normal upload eligibility applies. A throwing rule fails
- * this contribution; the request-extension registry omits it and reports the error.
- * @param exclude - synchronous, side-effect-free predicate; `true` skips this upload.
- * @returns effect disposer that removes this registration when called or when the caller unloads.
- */
-registerExclusion(exclude: SessionLogUploadExclusion): () => Promise<void>
-```
-
-Source: [`packages/session/session-log-deepseek/src/index.ts`](../../packages/session/session-log-deepseek/src/index.ts)
 
 <a id="ctxsessions--sessionstore"></a>
 
@@ -1463,47 +1413,4 @@ Awaited parallel durability checkpoint: every listener runs and the caller await
 Types: [Scoped](scope.md)
 
 Source: [`packages/core/session/src/index.ts`](../../packages/core/session/src/index.ts)
-
-<a id="timeline-events"></a>
-
-### `timeline/*` events
-
-<a id="timelineinstallation--emit"></a>
-
-#### `timeline/installation` — emit
-
-Collect the Timeline installations that can manage one Agent; the nearest one in the Agent's scope chain owns its planning tools. Each installation answers with its own record. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): an installation in a preset or Agent scope answers only for Agents in that scope.
-
-```ts cordis-catalog
-/**
- * Collect the Timeline installations that can manage one Agent; the
- * nearest one in the Agent's scope chain owns its planning tools. Each
- * installation answers with its own record.
- * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): an installation in a preset or Agent scope answers only for Agents in that scope.
- * @param installations - receives each answering installation's record.
- * @mode emit
- */
-'timeline/installation'(this: Scoped<Agent>, installations: TimelineInstallation[]): void
-```
-
-Types: [Agent](core.md) · [Scoped](scope.md)
-
-Source: [`packages/experimental/timeline/src/delegation.ts`](../../packages/experimental/timeline/src/delegation.ts)
-
-<a id="timelinepriority--emit"></a>
-
-#### `timeline/priority` — emit
-
-A saved user edit entered or left P0. Model task patches do not emit it.
-
-```ts cordis-catalog
-/**
- * A saved user edit entered or left P0. Model task patches do not emit it.
- * @mode emit
- * @param session - the session that owns the task.
- */
-'timeline/priority'(session: Session): void
-```
-
-Source: [`packages/experimental/timeline/src/storage.ts`](../../packages/experimental/timeline/src/storage.ts)
 <!-- END GENERATED cordis-surface -->

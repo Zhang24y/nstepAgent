@@ -2,7 +2,7 @@
 import type {} from '@deepseek-ai/dsh-settings'
 
 import type { Volatile, Context } from '@deepseek-ai/cordis'
-import type { ChatSettings, CollapseTiming, FoldedReplies, PerformanceUsageMode } from './chat-settings.ts'
+import type { ChatSettings, CollapseTiming, FoldedReplies } from './chat-settings.ts'
 import z from '@deepseek-ai/schemastery'
 import { TRANSCRIPT_VIEW_FIELD } from './chat-settings.ts'
 
@@ -22,8 +22,6 @@ export interface Config {
   collapseTiming: Volatile<CollapseTiming>
   /** Assistant replies kept visible while a completed Turn folds its process. */
   foldedReplies: Volatile<FoldedReplies>
-  /** Performance and usage detail level. */
-  performanceUsage: Volatile<PerformanceUsageMode>
 }
 
 /** Live preferences projected to the browser. */
@@ -31,7 +29,6 @@ export const Config = z.object({
   [TRANSCRIPT_VIEW_FIELD]: ChatSettingsFields[TRANSCRIPT_VIEW_FIELD].volatile(),
   collapseTiming: ChatSettingsFields.collapseTiming.volatile(),
   foldedReplies: ChatSettingsFields.foldedReplies.volatile(),
-  performanceUsage: ChatSettingsFields['performanceUsage'].volatile(),
 })
 
 /** Host preferences are consumed through the configuration form projection.

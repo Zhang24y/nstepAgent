@@ -1,5 +1,4 @@
 /** Registers the sidebar shell and global panel navigation. */
-import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
@@ -92,7 +91,6 @@ export function apply(ctx: ClientContext, config?: SyncedConfig<Config>): void {
     toggleSidebar: () => { ctx.layout.toggleSidebar() },
     selectPanel: (id) => { ctx.layout.selectPanel(id) },
     setPinned: panelPins.setPinned,
-    trackEntryClick: (attributes) => { ctx.get('productAnalytics')?.track('sidebar_menu_click', attributes) },
     hooks: {
       panels, shortcuts: ctx.shortcuts.catalog, entryPins: panelPins.unpinned, entryActions,
       sessionStart: config?.newSession ?? SESSION_START_UNSPECIFIED,

@@ -101,7 +101,6 @@ describe('runProfile with an application-owned profile', () => {
     writeFileSync(join(localPackageDir, 'package.json'), localManifest)
     writeFileSync(join(localPackageDir, 'index.cjs'), 'module.exports = "profile"\n')
     vi.stubEnv('DSH_HOME', home)
-    vi.stubEnv('DSH_TELEMETRY_DISABLED', '1')
     vi.spyOn(process, 'on').mockReturnValue(process)
     const oldExitCode = process.exitCode
     const ctx = new Context()
@@ -130,7 +129,6 @@ describe('runProfile with an application-owned profile', () => {
         packageName: 'test-bundle', packageDir: home, patchPaths: [join(home, 'bundle.yml')],
         patches: [{ insert: [
           { id: 'target', name: 'target', config: { bundle: true, priority: 'bundle' } },
-          { id: 'session-telemetry-otel', name: 'telemetry' },
         ] }],
       }],
     }
@@ -164,7 +162,6 @@ describe('runProfile with an application-owned profile', () => {
         { id: 'target', config: { overlay: true, priority: 'overlay' } },
       ])
       expect(rows.find(row => row.id === 'target')?.config).toEqual({ overlay: true, priority: 'overlay' })
-      expect(rows.find(row => row.id === 'session-telemetry-otel')?.disabled).toBe(true)
       expect(ctx.profileContext).toMatchObject({
         dir: home, patchPath: profilePatch, installAnchor: runtime.installAnchor, overlayPaths: [overlay],
       })
@@ -180,9 +177,8 @@ describe('runProfile with an application-owned profile', () => {
 
 describe('profile User-Agent suffix', () => {
   it.each([
-    ['web', 'web'],
-    ['sdk-minimal', 'sdk-minimal'],
-    ['my web/v2', 'my%20web%2Fv2'],
+    ['nstep', 'nstep'],
+    ['my profile/v2', 'my%20profile%2Fv2'],
     ['工作', '%E5%B7%A5%E4%BD%9C'],
     ['a(b)%', 'a%28b%29%25'],
   ])('encodes %j as %j', (name, encoded) => {

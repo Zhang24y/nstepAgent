@@ -28,7 +28,7 @@ The `maxBytes` key and the baseline identity are unchanged, so a resumed session
 
 ## Consequences
 
-- A baseline or batch holding both chains can reach twice `maxBytes`; deployments that sized `maxBytes` as a total budget halve it, per the [upgrade guide](../../../../docs/upgrade-guide/v0.2.1-rc.1/agent-instructions-chain-budgets/guide.md).
+- A baseline or batch holding both chains can reach twice `maxBytes`; deployments that sized `maxBytes` as a total budget halve it, per the upgrade guide.
 - User-global instructions survive a large project chain.
 - The `agent-instructions-budget` snapshot shows a truncated user-global file beside the whole project file; `agent-instructions-budget-chains` shows two chains that fit only separately.
 - The package README, `Config.maxBytes` JSDoc, and configuration catalog state the per-chain bound.

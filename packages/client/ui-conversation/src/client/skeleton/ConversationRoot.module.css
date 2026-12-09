@@ -7,9 +7,9 @@
   background: var(--dsw-alias-bg-base);
 }
 
-/* `conversation.hero.frame` contract on the home: layer decorations at negative z-index paint above this
-   background and below all Conversation content. Other phases keep the root out of the stacking order, so
-   unportaled Conversation popovers still rise above AppFrame chrome that floats over the column. */
+/* The home isolates its stacking context, so the root background stays below every Conversation layer.
+   Other phases keep the root out of the stacking order, so unportaled Conversation popovers still rise
+   above AppFrame chrome that floats over the column. */
 .root[data-phase='hero'] {
   isolation: isolate;
 }
@@ -398,8 +398,8 @@
   }
 }
 
-/* Views that elect a composer overlay (trajectory etc.) own their full-bleed
-   scrollers; the strips would sit over their content and steal clicks. */
+/* Views that elect a composer overlay own their full-bleed scrollers; the
+   strips would sit over their content and steal clicks. */
 .root:has([data-conversation-composer-overlay]) .widthHandle {
   display: none;
 }
@@ -555,8 +555,8 @@
   flex-direction: column;
   min-height: 0;
   /* The product-wide 2px scrollbar offset (ui-workspace WorkspaceBrowser
-     `.list`, ui-sidebar-files FilesBody `.body`): the bar sits 2px clear of
-     the column's edge instead of flush against it. */
+     `.list`): the bar sits 2px clear of the column's edge instead of flush
+     against it. */
   margin-right: 2px;
   /* The end reserve: 0 unless a surface beside the transcript asks for room. */
   padding-inline-end: var(--dsh-chat-end-inset);
@@ -586,12 +586,11 @@
 }
 
 /* Phase rules key on `.root` or `.embeddedBody`, outside the scroll body.
-   Another package's `conversation.hero.frame` layer and a caller's `views`
-   component sit between them, and their outlets start this package's style
-   scope again, so an isolated stylesheet would not see the ancestor. Naming
-   `:scope` lets the ancestor match outside the scope, and `:where()` keeps
-   the specificity; without isolation the compound matches the elements in
-   between. */
+   A caller's `views` component sits between them, and its outlets start
+   this package's style scope again, so an isolated stylesheet would not see
+   the ancestor. Naming `:scope` lets the ancestor match outside the scope,
+   and `:where()` keeps the specificity; without isolation the compound
+   matches the elements in between. */
 .root[data-phase='active'] :where(:scope, *) .viewArea,
 .embeddedBody[data-content-phase='active'] :where(:scope, *) .viewArea {
   flex: 1 0 auto;
@@ -646,10 +645,10 @@
      box to stay a containing block in every engine. */
   overflow-x: hidden;
   overflow-y: auto;
-  /* The view owns its own scrollers (the trajectory ledger scrolls inside the
-     view), so this box never scrolls here; reserving a gutter would only
-     narrow the view's content by the bar's width. Chat keeps the reservation
-     on the same element, so the seat below compensates with the bar's width
+  /* The view owns its own scrollers (they scroll inside the view), so this
+     box never scrolls here; reserving a gutter would only narrow the view's
+     content by the bar's width. Chat keeps the reservation on the same
+     element, so the seat below compensates with the bar's width
      ([decision](../../../../../../.agents/notes/archived/bug-fix/2026-08-04-composer-tab-gutter-reservation.md)). */
   scrollbar-gutter: auto;
 }
@@ -700,23 +699,9 @@
   min-width: 0;
   margin-top: 4px;
   /* figma drew px 8; left nudged +12 so the chip's folder glyph lines up
-     closer to the card's inner controls below; right keeps the trailing
-     preset seat off the card edge. */
+     closer to the card's inner controls below; right keeps the row's end off
+     the card edge. */
   padding: 0 16px 0 20px;
-}
-
-/* Plugin options share the row, pushed to its right edge. */
-.heroOptions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  margin-left: auto;
-}
-
-.heroOptions:empty {
-  display: none;
 }
 
 /* Hero: the composer sits inside the session scroll body; center there so

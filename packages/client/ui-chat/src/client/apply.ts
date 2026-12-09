@@ -1,9 +1,7 @@
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /** Register the Chat Conversation target, renderers, stats, and details surface. */
 import type {} from '@deepseek-ai/dsh-client-ui-file-drag/client'
-import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context } from '@deepseek-ai/cordis'
-import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
@@ -12,8 +10,6 @@ import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-c
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
-// The `file` entry of `SidebarRightResourceParamsMap`, which types `{ params: { line } }` below.
-import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
 // Type-only service and declaration merges used by the apply world.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -36,7 +32,6 @@ import { ChatView } from './chat/ChatView.tsx'
 import { ChatFlow } from './chat/ChatFlow.tsx'
 import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
 import { UserContent } from './chat/UserContent.tsx'
-import { ActivityPill, UsagePill } from './chat/StatsPills.tsx'
 import { registerConversationNodes } from './conversation-nodes/register.ts'
 import type { ChatTurnTools } from './contract/turn-tools.ts'
 import { registerFenceLayers } from './fence/register.ts'
@@ -47,8 +42,6 @@ import { createChatStore } from './stores.ts'
 import { TranscriptViewPolicy } from './transcript-view.ts'
 import { derivePresentationPolicy } from './presentation-policy.ts'
 import { CHAT_SETTINGS_NAMESPACE, DEFAULT_TRANSCRIPT_VIEW_MODE, type ChatSettings } from '../chat-settings.ts'
-import { PerformanceUsageRow, type PerformanceUsageRowInjected } from './settings/PerformanceUsageRow.tsx'
-import { PerformanceUsagePolicy } from './performance-usage.ts'
 import { useTurnDataValue } from './chat/use-turn-data.ts'
 import { bindDisclosure } from './chat/use-disclosure.ts'
 import { useFlowHidden, useMotionHidden } from './chat/flow-motion.ts'
@@ -170,25 +163,9 @@ export function apply(ctx: Context): void {
   const chatSettings = ctx.configForms.get<ChatSettings>(CHAT_SETTINGS_NAMESPACE)
   const transcriptView = new TranscriptViewPolicy(chatSettings, 'dshDesktop' in globalThis ? 'standard' : DEFAULT_TRANSCRIPT_VIEW_MODE)
   const presentation = derivePresentationPolicy(transcriptView.mode, transcriptView.collapseTiming, transcriptView.foldedReplies)
-  const performancePolicy = new PerformanceUsagePolicy(chatSettings)
-  ctx.effect(() => () => { transcriptView.dispose(); performancePolicy.dispose() })
-  const performanceUsage = performancePolicy.mode
-  registerChatNodeRenderers(ctx, performanceUsage, presentation)
-  ctx.slots.registerFactory({
-    name: 'conversation.chat.user.content', scope: 'session', locale: NS,
-    children: { 'conversation.chat.user.images': { kind: 'single', scope: 'session' } },
-  }, UserContent)
-
-  ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
-    name: 'settings.general.group.display.item',
-    id: 'performance-usage',
-    order: 30,
-    locale: NS,
-    inject: (): PerformanceUsageRowInjected => ({
-      hooks: { performanceUsage },
-      setPerformanceUsage: (mode) => { performancePolicy.setMode(mode) },
-    }),
-  }, PerformanceUsageRow))
+  ctx.effect(() => () => { transcriptView.dispose() })
+  registerChatNodeRenderers(ctx, presentation)
+  ctx.slots.registerFactory({ name: 'conversation.chat.user.content', scope: 'session', locale: NS }, UserContent)
 
   ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
     name: 'settings.general.group.display.item',
@@ -251,7 +228,6 @@ export function apply(ctx: Context): void {
         const binding = ctx.sessions.binding(sessionId)
         if (binding === undefined) throw new Error(`ui-chat: unknown session "${sessionId}"`)
         const session = binding.session
-        const chat = chatSource(binding)
         return {
           ...nodeSources(binding),
           fileDrag: ctx.fileDrag.actions,
@@ -266,15 +242,9 @@ export function apply(ctx: Context): void {
           // carries the resolved path: the opened tab keeps its file across
           // later moves. Which tab type claims the address is the Sidebar's
           // decision, not this call site's.
-          // A line travels as a navigation parameter, not as part of the
-          // address: the file is one piece of content whether it is opened at
-          // its top or at line 400, so the same tab is revealed and told where
-          // to land.
-          openFile: async (path, options) => {
+          openFile: async (path) => {
             const directory = sessionDirectory(ctx.sessions, sessionId)
-            const url = fileAddressFor(sessionId, directory, path)
-            if (options?.line === undefined) ctx.sidebarRight.openResource(url)
-            else ctx.sidebarRight.openResource(url, { params: { line: options.line } })
+            ctx.sidebarRight.openResource(fileAddressFor(sessionId, directory, path))
             await Promise.resolve()
           },
           resolveFilePath: sessionFilePath(ctx, sessionId),
@@ -282,10 +252,6 @@ export function apply(ctx: Context): void {
           loadOlder: () => { void session.loadOlder({ deferConsumption: true }) },
           consumeOlder: () => session.consumeOlder(),
           loadThrough: seq => session.loadThrough(seq),
-          loadImage: Object.assign(
-            (attachment: ImageAttachmentRef) => ctx.uiConversation.imageUrl(sessionId, attachment),
-            { peek: (attachment: ImageAttachmentRef) => ctx.uiConversation.peekImageUrl(sessionId, attachment) },
-          ),
           chatScroll: {
             save: (position) => {
               if (position === null) chatScrollPositions.delete(sessionId)
@@ -294,11 +260,7 @@ export function apply(ctx: Context): void {
             read: () => chatScrollPositions.get(sessionId) ?? null,
           },
           forkAt: (seq) => {
-            const turn = [...chat.getSnapshot().timeline.turns.values()].find(turn => turn.end?.seq === seq)
-            const messageId = turn?.data.get('turn-tail')?.closing?.finalNode.messageId
-            ctx.uiWorkspace.forkSession(sessionId, (childId) => {
-              ctx.get('productAnalytics')?.track('branch_session_click', { session_id: childId, parent_session_id: sessionId, ...messageId === undefined ? {} : { parent_message_id: messageId }, click_position: 'footer' })
-            }, { atSeq: seq })
+            ctx.uiWorkspace.forkSession(sessionId, { atSeq: seq })
               .then((childId) => { ctx.uiWorkspace.openSession(childId) })
               .catch(() => {
                 // Fork or child-title failure leaves the source view unchanged.
@@ -329,17 +291,6 @@ export function apply(ctx: Context): void {
       },
     }),
   }, QuotaNoticeHost))
-
-  // One dock entry per pill, so a plugin replaces or adds a single pill by id.
-  const statPillInject = () => ({ hooks: { performanceUsage } })
-  ctx.slots.inject('conversation.composer.dock', function* () {
-    yield ctx.slots.register({
-      name: 'conversation.composer.dock', id: 'activity', order: 0, locale: NS, inject: statPillInject,
-    }, ActivityPill)
-    yield ctx.slots.register({
-      name: 'conversation.composer.dock', id: 'usage', order: 1, locale: NS, inject: statPillInject,
-    }, UsagePill)
-  })
 
   ctx.slots.inject('conversation.approval.detail', () =>
     ctx.slots.register({ name: 'conversation.approval.detail' }, ApprovalCommand))

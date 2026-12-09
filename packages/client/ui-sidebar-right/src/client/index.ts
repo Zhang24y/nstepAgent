@@ -22,7 +22,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
  * Tab types register in two stages: the type itself into `ctx.sidebarRightTabs`,
  * its body into the keyed `sidebar.right.pane.tab` seat under the same kind. The
  * guide registers through those stages unmodified, exactly as a type shipped
- * from another package does — `ui-sidebar-documentpreview` is the live proof.
+ * from another package does.
  */
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
 import { observeSidebarFocus } from './focus.ts'

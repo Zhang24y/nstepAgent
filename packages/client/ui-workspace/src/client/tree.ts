@@ -33,8 +33,8 @@ export function owningGroupKey(
     ?.workspaceId as string | undefined) ?? UNGROUPED_KEY
 }
 
-/** Pending interaction kinds with dedicated Workspace-row presentation. */
-export type SessionPendingInteractionStatus = 'approval' | 'plan-review' | 'question'
+/** Pending interaction kind with a dedicated Workspace-row presentation. */
+export type SessionPendingInteractionStatus = 'approval'
 type SessionStatuses = SessionStatusSnapshot
 
 /**
@@ -65,8 +65,6 @@ export interface SessionNode {
   /** A Session-scoped UI consumer is awaiting this user. */
   pendingInteraction?: SessionPendingInteractionStatus
   running: boolean
-  /** Running direct children in the loaded subagent catalog. */
-  runningSubagentCount: number
   /** Host-confirmed unread completion or explicit unread mark. */
   completed: boolean
   /** Latest unread completion ended with an execution error. */
@@ -110,8 +108,6 @@ export interface SearchResultNode {
   /** A Session-scoped UI consumer is awaiting this user. */
   pendingInteraction?: SessionPendingInteractionStatus
   running: boolean
-  /** Running direct children in the loaded subagent catalog. */
-  runningSubagentCount: number
   /** Host-confirmed unread completion or explicit unread mark. */
   completed: boolean
   /** Latest unread completion ended with an execution error. */
@@ -388,21 +384,7 @@ function groupByWorkspace(
 
 /** Keep navigation presentation independent from domain-owned interaction objects. */
 function visiblePendingKind(kind: string | undefined): SessionPendingInteractionStatus | undefined {
-  switch (kind) {
-    case 'approval':
-    case 'plan-review':
-    case 'question':
-      return kind
-    default:
-      return undefined
-  }
-}
-
-function runningChildCount(list: SessionListState, parentId: SessionId, statuses: SessionStatuses): number {
-  return list.projectionsBySession[parentId]?.values.subagentCatalog?.reduce(
-    (count, child) => count + ((statuses.get(child.id)?.running ?? list.byId[child.id]?.running) === true ? 1 : 0),
-    0,
-  ) ?? 0
+  return kind === 'approval' ? 'approval' : undefined
 }
 
 function sessionNode(
@@ -421,7 +403,6 @@ function sessionNode(
     title: sessionTitle(s),
     blank: s.blank,
     running: status?.running ?? s.running,
-    runningSubagentCount: runningChildCount(list, s.id, statuses),
     completed: status?.completionUnread === true,
     failed: status?.completionFailed === true,
     pinned: !archived.has(s.id) && pinned.has(s.id),
@@ -642,7 +623,6 @@ export function deriveSearchResults(
         title: sessionTitle(summary),
         workspace: labelOf(summary),
         running: status?.running ?? summary.running,
-        runningSubagentCount: runningChildCount(list, summary.id, statuses),
         ...(pendingInteraction === undefined
           ? {}
           : { pendingInteraction }),

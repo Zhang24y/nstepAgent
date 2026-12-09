@@ -43,20 +43,9 @@
       ".markdown li > *:last-child:not(:global(.md-code-block), .fenceSeat)": 1
     }
   },
-  "packages/client/ui-session-panel/src/client/SessionPanel.module.css": {
-    "has-outside-subject": {
-      ".head:hover:has(:scope > .grip) > .actions": 1,
-      ".panel :where([data-session-panel-row] > [data-row-part=\"body\"]:has([data-row-part=\"detail\"]) > [data-row-part=\"icon\"])": 1
-    }
-  },
   "packages/client/ui-shortcuts/src/client/Reference.module.css": {
     "has-outside-subject": {
       ".row:has(:focus-visible) .rowActions": 1
-    }
-  },
-  "packages/client/ui-sidebar-documentpreview/src/client/pdf/PdfBody.module.css": {
-    "unkeyed-costly-subject": {
-      ".text :global(.textLayer) > :not(:global(.markedContent))": 1
     }
   },
   "packages/client/ui-sidebar/src/client/SidebarRoot.module.css": {
@@ -75,18 +64,6 @@
   "packages/client/ui-workspace/src/client/rows/Rows.module.css": {
     "has-outside-subject": {
       ".sessionRow:has(.pinnedAction) .pinIndicator": 1
-    }
-  },
-  "packages/experimental/client-ui-forge/src/client/ChangedFiles.module.css": {
-    "unkeyed-costly-subject": {
-      ".viewed > :not(.chevron):not(.name):not(.threads)": 1
-    }
-  },
-  "packages/experimental/timeline/src/client/timeline.css": {
-    "has-outside-subject": {
-      "body:has(.dsh-timeline[data-timeline-dock-open=\"true\"]) .timeline-dock[data-current-tree=\"true\"] .timeline-dock-action svg": 1,
-      "body:has(.dsh-timeline[data-timeline-dock-open=\"true\"]) .timeline-dock[data-current-tree=\"true\"] .timeline-dock-close": 1,
-      "body:has(.dsh-timeline[data-timeline-dock-open=\"true\"]) .timeline-dock[data-current-tree=\"true\"] .timeline-dock-open": 1
     }
   }
 }

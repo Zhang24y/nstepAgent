@@ -1,24 +1,30 @@
-# DeepSeek Account
+# DeepSeek request authentication
 
 English | [中文](account.zh.md)
 
-The account service of [dsh-deepseek-account](../../packages/account/deepseek-account) signs the user in through the system browser, stores the resulting grant as a credential record of the [credential seam](credentials.md), and releases per-request account credentials to Host consumers. Consumers name the destination of one request and receive the headers that request carries; they never read the stored token, choose its header, or decide which origin may receive it. Clients observe account state through the `account` Remote namespace, which carries no credential.
+`ctx.deepseekAuth` of [dsh-deepseek-auth](../../packages/account/deepseek-auth) authenticates the requests Host plugins send to DeepSeek APIs. DeepSeek APIs accept two kinds of credential, the API key and the account sign-in, and each API accepts one or both. A consumer names the kinds its API accepts, the billing its settings choose, and the destination of one request; the service orders the kinds, binds each to the deployment its credential belongs to, and releases the request headers of the first kind that has a credential. It stores nothing: an API key is read through the [credential seam](credentials.md) or the launch environment, and the account sign-in is asked from an account service when one is mounted. An authorization carries a secret, so the request and authorization types are Host-only: none of them crosses a Remote boundary or enters a log.
 
-Source: [`packages/account/deepseek-account/src/index.ts`](../../packages/account/deepseek-account/src/index.ts)
+No plugin in this repository provides an account service. `ctx.get('deepseekAccount')` is absent in every composition, so the `account` kind never has a credential and every authorized request carries the API key. [dsh-llm-deepseek-api-key](../../packages/llm/llm-deepseek-api-key) is the consumer of the service: it connects the `api-key` kind to its `deepseek-official` route and asks for the key of its Messages, Files, and model-listing requests. That route, this service, [dsh-deepseek-llm-api-extensions](../../packages/llm/deepseek-llm-api-extensions), and [dsh-anonymous-user-id](../../packages/identity/anonymous-user-id) form the model-provider fixture of the core packages' tests. The bundle patch files mount none of them, and the `nstep` profile serves its models through [dsh-llm-pi-ai](../../packages/llm/llm-pi-ai).
 
-## Request credentials
+Source: [`packages/account/deepseek-auth/src/index.ts`](../../packages/account/deepseek-auth/src/index.ts)
 
-`resolveRequestCredential(url)` is Host-only. It answers `undefined` while signed out, during credential removal, and for any destination outside the configured `inferenceOrigin`; otherwise it returns an `AccountRequestCredential` whose `headers` carry the token as `x-dsh-auth-token` and whose `reject()` removes the stored grant only while it still matches that token, containing storage failures so the caller reports the destination's rejection. Its `revoked` signal aborts when the account signs out of the sign-in that token belongs to, by the user or after a rejection, once the `deepseek-account/signed-out` listeners have returned; the account model route and the DeepSeek web providers run each model, Files, Search, and Fetch request that carries the token under it, so a sign-out ends those requests even after the plugin that sent them has unloaded. Consumers do not call it themselves: [`ctx.deepseekAuth`](../../packages/account/deepseek-auth/README.md) asks for the credential on behalf of the `deepseek-account` model route and the DeepSeek web providers, for a destination under the origin of that route's base URL or, without that route, of `DEEPSEEK_BASE_URL`. `reject()` runs on the account service mounted when it is called, so a reload between a request and the destination's answer still removes the grant; without a mounted service it leaves the grant for the next one to reject. A credential released by an account service that has since been replaced keeps an unaborted signal, because the replacement withdraws only the credentials it released.
+## Billing order
 
-Model routes that bill the account register a running-task report with `registerRunningTaskReport(report)` inside `ctx.effect()`; `hasRunningAccountTasks()` answers true while any report does, so the sign-out confirmation can warn about work the sign-out interrupts. The route plugin owns cancellation of that work after `deepseek-account/signed-out`; a request that outlives the plugin ends through its credential's `revoked` signal, and the plugin's failure callback for that request cancels the work.
+`billing` selects which credential pays. `api-key` and `account` try that kind alone. `auto`, the default, follows the provider route of the conversation's latest model request: a route connected for the account sign-in tries the account sign-in and then the API key, a route connected for the API key tries the API key alone, and every other route, or a request outside a conversation, tries the API key and then the account sign-in. `accepts` then removes the kinds the destination API does not accept.
 
-## Embedded Platform credentials
+## Destination binding
 
-PlatformSession is a Host-only snapshot from getPlatformSession: origin names the configured Platform issuer and token contains its stored account credential. userId repeats the stable account ID from the most recent successful getProfile, and is null until one succeeds or when that profile carries no ID. The snapshot reuses that ID without issuing a profile request of its own, so an unknown ID leaves userId null instead of delaying the caller; a profile read whose stable ID first becomes available or changes notifies only Host subscribers using `watch(signal, true)`, which lets identity consumers re-read the snapshot. Consumers key persistent browser storage by origin and userId and fall back to temporary storage for null. Signed-out accounts and credentials changed during the credential read return no snapshot; a mismatched issuer fails. Native consumers own document invalidation when credentials change. This snapshot is excluded from account Remote API, AccountView, and AccountDetails.
+`destination` is a path appended to the origin of the chosen kind's deployment, or one absolute URL. A kind serves an absolute URL only when the URL is under the origin of that kind's deployment and embeds no credentials, so a key is never sent to another origin. The deployment of a connected kind comes from the connection its model route plugin registered through `connect(kind, route, connection)` from within `ctx.effect()`; the connection function is called for each request, so a settings change reaches the next request. The `api-key` connection names the `reference` the key is read under and the `owner` prefixed to the diagnostic of an unusable key. A request can carry its own `connections` of a kind in place of the connected or default one; [dsh-llm-deepseek-api-key](../../packages/llm/llm-deepseek-api-key) passes the configuration generation it captured for one model request this way.
 
-AccountDetails.balance projects recharge wallets in value and promotional wallets in bonusWallets, with independent currency and decimal balance strings. Failed queries contain no wallet arrays.
+## Candidates and authorization
 
-Notification queries return an AccountNotificationBatch with the server's nextPollAfterSeconds and its notifications in server order. Each AccountNotification carries an opaque id, createdAt, a nullable displayUntil, localized title and body, ordered actions, and optional JSON data, never credentials. getNotificationContent reads one notification by id, including consumed ones, and reportNotificationEvent reports displayed, cta_clicked, or dismissed for it. Notification operations use the initiating UI language through x-client-locale, without a language query parameter.
+`candidates(request)` returns the kinds in billing order, each bound to its `endpoint`, without reading a credential store. A candidate answers `configured()` for readiness checks and `resolve(signal)` for the credential, and names its `reference` for diagnostics. A kind whose connection does not resolve, because the connection function throws or `DEEPSEEK_BASE_URL` is no HTTP(S) URL, appears as an unresolved entry instead.
+
+`authorize(request, signal)` resolves the candidates in order and returns the authorization of the first one that has a credential; a later candidate is not read once an earlier one has a credential, fails to read, or does not resolve. It returns `undefined` when no candidate has a credential, and the consumer words that failure. An authorization carries the `kind`, the `endpoint`, and the request `headers`. An API key is sent as `Authorization: Bearer <key>` unless `apiKeyHeaders` names `x-api-key` or both. `reject()`, present for the account sign-in, invalidates the credential after the destination answered HTTP 401, and `revoked` aborts when the owner withdraws the credential; a consumer ends each request it authenticated under it and reports that end as its own failure. Neither is present on an API-key authorization.
+
+## Failures
+
+`DeepSeekAuthError` extends `HarnessError`, and its message never contains a credential. `INVALID_CREDENTIAL` reports a configured API key that is blank or holds characters no HTTP header can carry; the message names the owner and the reference to fix. `UNRESOLVED_CONNECTION` reports the connection or deployment an operation reached that does not resolve. `DUPLICATE_CONNECTION` reports a second `connect()` of one kind: one model route plugin owns each kind's deployment. Credential store failures propagate unchanged.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -27,145 +33,6 @@ Notification queries return an AccountNotificationBatch with the server's nextPo
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
-
-<a id="ctxdeepseekaccount--deepseekaccount"></a>
-
-### `ctx.deepseekAccount` — `DeepSeekAccount`
-
-Account login, credentials, and client-safe Remote operations.
-
-```ts cordis-catalog
-/**
- * Read stored-account presence and the latest login attempt.
- * @returns a snapshot without credentials or PKCE secrets.
- */
-@Remote async getState(): Promise<AccountView>
-
-/**
- * Query Platform profile independently of wallet balances.
- * A ready result whose stable profile ID first becomes available or changes notifies identity-enabled watch
- * consumers, so they re-read getPlatformSession; repeated IDs stay silent.
- * @param client - identity of the requesting UI for this call.
- * @returns profile outcome, or null if signed out or the grant changed during the query.
- */
-@Remote async getProfile(client: AccountClientMetadata): Promise<AccountDetails['profile'] | null>
-
-/**
- * Query Platform recharge and bonus wallet balances independently of profile data.
- * @param client - identity of the requesting UI for this call.
- * @returns balance outcome, or null if signed out or the grant changed during the query.
- */
-@Remote getBalance(client: AccountClientMetadata): Promise<AccountDetails['balance'] | null>
-
-/**
- * Query unconsumed account notifications in server order without reading profile data.
- * @param client - identity of the requesting UI for this call; its language selects the server-authored message.
- * @returns notifications with their next query delay, or null if signed out or the grant changed during the query.
- */
-@Remote async getNotifications(client: AccountClientMetadata): Promise<AccountNotificationBatch | null>
-
-/**
- * Query localized content of a notification, including one already consumed.
- * @param id - notification whose content is requested.
- * @param client - identity of the requesting UI; its language selects the localized content.
- * @returns content without changing consumption, or null if signed out or the grant changed.
- */
-@Remote async getNotificationContent(id: AccountNotificationId, client: AccountClientMetadata): Promise<AccountNotification | null>
-
-/**
- * Report a notification interaction; the backend decides consumption.
- * @param id - notification the user interacted with.
- * @param event - displayed frame, non-dismiss action click, or explicit dismissal.
- * @param client - identity of the requesting UI for this call.
- * @returns true once the server accepts the event; false if signed out or credentials changed during the call.
- */
-@Remote async reportNotificationEvent(id: AccountNotificationId, event: AccountNotificationEvent, client: AccountClientMetadata): Promise<boolean>
-
-/**
- * Read existing login identity without creating a device or returning credentials.
- * @returns optional device/account identifiers and the provider's OS version string.
- */
-async getDeviceIdentity(): Promise<{ deviceId?: string; userId?: AccountUserId; osVersion: string }>
-
-/**
- * Read credentials for the configured embedded-page origin, bound to their account environment, and
- * pair them with the account ID from the last successful profile read; no profile request is made.
- * @returns a Host-only snapshot, or null while signed out or when the credential changed during the read.
- */
-async getPlatformSession(): Promise<PlatformSession | null>
-
-/**
- * Release the account credential for one request to `url` as the request
- * carries it, together with its invalidation, which runs on the account
- * service mounted when it is called, and the signal this service aborts
- * when it signs out of that credential. Host-only.
- * @param url - actual request destination or API base URL.
- * @returns the request credential, or undefined for other origins or a signed-out account.
- */
-async resolveRequestCredential(url: string): Promise<AccountRequestCredential | undefined>
-
-/**
- * Join an active attempt or start browser authorization.
- * @param client - identity of the requesting UI; a new attempt captures it, and joining retains the original attempt's identity.
- * @param callbackOrigin - browser-accessible loopback HTTP origin, including any SSH local port.
- * @param loginSource - initiating UI, used to return from a failed exchange.
- * @returns the initial snapshot without waiting for browser approval.
- */
-@Remote async startSignIn(client: AccountClientMetadata, callbackOrigin: string, loginSource: 'web' | 'desktop'): Promise<AccountView>
-
-/**
- * Cancel only the named attempt; committing attempts settle before returning.
- * @param attemptId - attempt identity from this Host.
- * @returns state after cancellation or an already-started commit.
- */
-@Remote async cancelSignIn(attemptId: SignInAttemptId): Promise<AccountView>
-
-/**
- * Remove the local grant while retaining API keys; the provider revokes it in the background.
- * @param client - identity of the requesting UI, captured for the background revocation retries.
- * @returns the signed-out state after local removal; remote failures never restore the grant.
- */
-@Remote signOut(client: AccountClientMetadata): Promise<AccountView>
-
-/**
- * Register a report of running work that signing out would interrupt. The
- * plugin billing the account to a model route registers one from within
- * `ctx.effect()`; without any report nothing is known to be running.
- * @param report - answers whether such work is running now.
- * @returns the disposer removing the report.
- */
-registerRunningTaskReport(report: () => boolean): () => void
-
-/**
- * Inspect running work before sign-out.
- * @returns whether a registered report says a running task uses the account; false without reports.
- */
-@Remote hasRunningAccountTasks(): boolean
-
-/**
- * Subscribe to live credential expiry without replay.
- * @param signal - subscription lifetime; provider disposal also ends it.
- * @returns expiry notifications emitted during the subscription.
- */
-@Remote({ mode: 'stream' }) async *watchExpiry(signal: AbortSignal): AsyncIterable<'session-expired'>
-
-/**
- * Subscribe to ordered updates including a complete initial snapshot.
- * @param signal - subscription lifetime; ending it never cancels login.
- * @param includeIdentityChanges - also notify when cached Platform identity changes; defaults to false.
- * @returns complete state with snapshot or credentials-changed event type; credential changes take priority when updates coalesce.
- */
-watch(signal: AbortSignal, includeIdentityChanges: boolean = false): AsyncIterable<AccountUpdate>
-
-/**
- * Stream account state without the Host-only identity subscription option.
- * @param signal - subscription lifetime.
- * @returns initial state, login progress, and credential-change updates.
- */
-@Remote({ name: 'watch', mode: 'stream' }) watchState(signal: AbortSignal): AsyncIterable<AccountUpdate>
-```
-
-Source: [`packages/account/deepseek-account/src/index.ts`](../../packages/account/deepseek-account/src/index.ts)
 
 <a id="ctxdeepseekauth--deepseekauth"></a>
 
@@ -213,57 +80,5 @@ async authorize(request: DeepSeekAuthRequest, signal?: AbortSignal): Promise<Dee
 ```
 
 Source: [`packages/account/deepseek-auth/src/index.ts`](../../packages/account/deepseek-auth/src/index.ts)
-
-<a id="deepseek-account-events"></a>
-
-### `deepseek-account/*` events
-
-<a id="deepseek-accountmodel-sign-in-required--emit"></a>
-
-#### `deepseek-account/model-sign-in-required` — emit
-
-An account model request requires the user to sign in.
-
-```ts cordis-catalog
-/** An account model request requires the user to sign in.
- * @mode emit
- */
-'deepseek-account/model-sign-in-required'(): void
-```
-
-Source: [`packages/account/deepseek-account/src/types.ts`](../../packages/account/deepseek-account/src/types.ts)
-
-<a id="deepseek-accountsession-expired--emit"></a>
-
-#### `deepseek-account/session-expired` — emit
-
-Server rejection removed the current account credential; this notification is not replayed.
-
-```ts cordis-catalog
-/** Server rejection removed the current account credential; this notification is not replayed.
- * @mode emit
- */
-'deepseek-account/session-expired'(): void
-```
-
-Source: [`packages/account/deepseek-account/src/types.ts`](../../packages/account/deepseek-account/src/types.ts)
-
-<a id="deepseek-accountsigned-out--emit"></a>
-
-#### `deepseek-account/signed-out` — emit
-
-Local grant removal has completed. After the listeners return, the `revoked` signal of that grant's request credentials aborts.
-
-```ts cordis-catalog
-/** Local grant removal has completed. After the listeners return, the `revoked` signal of that grant's request credentials aborts.
- * @mode emit
- */
-'deepseek-account/signed-out'(): void
-```
-
-Source: [`packages/account/deepseek-account/src/index.ts`](../../packages/account/deepseek-account/src/index.ts)
 <!-- END GENERATED cordis-surface -->
-
-The account Service Definition exposes getState, getProfile, getBalance, getNotifications, getNotificationContent, reportNotificationEvent, startSignIn, cancelSignIn, signOut, watch, and Host-only resolveRequestCredential, registerRunningTaskReport, and getPlatformSession. The platform provider implements it with an AuthorizationFlow and a private GrantRecord. AccountView distinguishes stored presence from server validation; attempt IDs bind cancellation to one local flow. AccountUpdate carries a complete AccountView in state and a type of snapshot for initial or progress updates, or credentials-changed for credential writes and removal. Pending credential changes take priority over progress updates. See [the account package](../../packages/account/deepseek-account/README.md).
-
-`AccountClientMetadata` carries `version` from the caller’s `DSH_CLIENT_VERSION`, its active UI `locale`, and `timezoneOffsetSeconds` sampled when the operation begins. The offset is local time minus UTC in seconds: UTC+8 is `28800`. It contains no credentials. Login attempts retain their initiating metadata through exchange and cancellation; sign-out retains its metadata for revocation retries.
+`dsh-llm-deepseek-api-key` maps `INVALID_CREDENTIAL` of this service to the `LlmError` its route reports and lets every other failure through unchanged; see [the package](../../packages/llm/llm-deepseek-api-key/README.md).

@@ -14,9 +14,10 @@ vi.mock('../scripts/macos-signing-keychain.mjs', () => ({
 }))
 // This test fakes the host platform, so the real probes would report the absent Windows compilers rather than the failure under test.
 vi.mock('../scripts/desktop-toolchain-preflight.ts', () => ({ requireDesktopToolchain: async () => {} }))
-vi.mock('node:fs', async importOriginal => ({
-  ...await importOriginal<typeof import('node:fs')>(),
-  rmSync: () => { throw new AggregateError([new Error('credential-sentinel')], 'restore:mac-proxy recovery required') },
+// The first parent-side step of the platform stage fails the way a cleanup reports a rejected recovery.
+vi.mock('../scripts/desktop-build-paths.mjs', async importOriginal => ({
+  ...await importOriginal<typeof import('../scripts/desktop-build-paths.mjs')>(),
+  desktopTargetBuildPaths: () => { throw new AggregateError([new Error('credential-sentinel')], 'prepare:runtime recovery required') },
 }))
 vi.mock('../scripts/packaging-run.mjs', async (importOriginal) => {
   const original = await importOriginal<typeof import('../scripts/packaging-run.mjs')>()
@@ -46,7 +47,7 @@ it.each(['win32', 'darwin'] as const)('records and prints redacted parent failur
     const events = await readFile(join(state.directory, 'events.jsonl'), 'utf8')
     const output = stderr.mock.calls.map(([text]) => String(text)).join('')
     for (const diagnostic of [events, output]) {
-      expect(diagnostic).toContain('restore:mac-proxy recovery required')
+      expect(diagnostic).toContain('prepare:runtime recovery required')
       expect(diagnostic).toContain('[REDACTED]')
       expect(diagnostic).not.toContain('credential-sentinel')
     }

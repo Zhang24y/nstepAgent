@@ -428,9 +428,8 @@ export class UiConversation extends Service {
    * Canonicalize one `request/header` event against the previous prompt state
    * and the `system/message` node in force.
    *
-   * A pure interpretation shared by the Chat and Trajectory Definitions, exposed
-   * as a service method because cross-plugin value imports are forbidden in
-   * client bundles.
+   * A pure interpretation that a Conversation Definition receives as a service
+   * method because cross-plugin value imports are forbidden in client bundles.
    * @param previous - prompt recorded by the preceding loaded header, if any.
    * @param event - the `request/header` session event to interpret.
    * @param system - effective prompt after loaded surface replacements, if any.

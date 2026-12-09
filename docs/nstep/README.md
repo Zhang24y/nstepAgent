@@ -8,7 +8,7 @@ V1 做完了（2026-12-05）。模型默认走本机的喜鹊网关，不用密�
 
 ## 一个仓库
 
-项目根目录就是 DeepSeek Harness 的源码，学习产品在它的结构上二开，需要改哪就改哪。学习产品是一个 profile：`nstep`（`dsh-base` + `dsh-web-app` + `dsh-nstep-app`）；上游的 `web` profile 还在，浏览器那一部分跟着学习产品改了（见 `docs/nstep/实施记录.md` 1.16）。
+项目根目录就是 DeepSeek Harness 的源码，学习产品在它的结构上二开，需要改哪就改哪。学习产品是一个 profile：`nstep`（`dsh-base` + `dsh-web-app` + `dsh-nstep-app`），也是仓库里唯一的一个（上游的其余 profile 和学习产品用不到的上游代码在 2026-12-09 清掉了，见 `docs/nstep/实施记录.md` 1.17）；浏览器走 ego lite（见 1.16）。
 
 2026-12-07 之前这里是两层：外层一个仓库放文档和走查工具，`dsh/` 是另一个仓库。张岩定的原话：「我想要的是把所有代码放到项目目录下，dsh不要再单独存放，我就是要基于dsh的结构二开，需要改哪就改哪，我要的客户端是跟dsh一样的app形态」。现在只有一个仓库，没有远端，没有推送。
 
@@ -47,13 +47,13 @@ pnpm run nstep                              # http://127.0.0.1:3090，数据在 
 
 先开着喜鹊（本机的模型网关）：默认模型来自它。要换模型或加提供商，在设置的「模型」页。改完怎么测、怎么走查，见 `docs/nstep/实施记录.md` 第 4 节。
 
-不要用 `pnpm dsh web` 启动：那是上游的编码产品，用的是 dsh 默认的数据目录。
+仓库里只带 `nstep` 这一个 profile（2026-12-09 起，上游的其余 profile 随结构清理删了，见 `实施记录.md` 1.17）。不带参数的 `pnpm dsh` 用的是 dsh 默认的数据目录，启动产品请用 `pnpm run nstep`。
 
 **桌面版（Mac）**怎么从源码起、怎么打安装包，见 `docs/nstep/实施记录.md` 第 4 节的「桌面版」。
 
 ## 这台机器第一次准备桌面版时踩到的坑（2026-12-07）
 
-这台 Mac 上 GitHub 的大文件和 Python 官方源下得很慢或下不动（GitHub 发布件 60 秒 0 字节，`files.pythonhosted.org` 只有 47KB/s），小文件和目录列表是通的，所以用 `curl -I` 探测发现不了。要绕的有五处，前四处打安装包时都会碰到：
+这台 Mac 上 GitHub 的大文件和 Python 官方源下得很慢或下不动（GitHub 发布件 60 秒 0 字节，`files.pythonhosted.org` 只有 47KB/s），小文件和目录列表是通的，所以用 `curl -I` 探测发现不了。要绕的有四处，打安装包时都会碰到：
 
 - **Electron 的二进制**（`apps/desktop/node_modules/electron` 里没有，第一次要装）：用国内镜像。
   `cd apps/desktop && ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ node node_modules/electron/install.js`
@@ -61,8 +61,6 @@ pnpm run nstep                              # http://127.0.0.1:3090，数据在 
 - **打包工具自己的工具包**（做安装镜像用的 `dmgbuild`，22MB，在 GitHub 上）：加 `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`。不带的话应用本体已经打出来，停在 `building target=DMG`，十分钟后报 `Timeout awaiting 'request' for 600000ms`。它自己核对校验和，下过一次进 `~/Library/Caches/electron-builder/`。
 - **外壳自带的运行环境**（`pnpm --dir apps/desktop run prepare:primary-runtime`）：它按锁文件里的校验和下载 Node、Python 和一批 Python 库。Node 从 nodejs.org 能下下来；Python 包在 GitHub，要自己从 `https://registry.npmmirror.com/-/binary/python-build-standalone/<发布号>/` 下同一个文件，Python 库从清华镜像（`https://pypi.tuna.tsinghua.edu.cn/<pythonhosted 的路径>`，有 1.8MB/s），**逐个核对校验和**后放进它的下载缓存 `apps/desktop/.desktop-build/downloads/<sha256>`，文件名就是锁文件里的 sha256。校验不对它不会用。锁文件在 `scripts/primary-runtime/lock.json`。
 - **打安装包时的生产依赖**：`registry.npmjs.org` 连不上，加 `DSH_DESKTOP_NPM_REGISTRY=https://registry.npmmirror.com`。
-- **网页图标的端到端测试**（`apps/web/tests/pwa-manifest.e2e.ts`）要 Playwright 指定版本的无头 Chromium（这台机器上没有，只有更新的一版）。不动机器上的缓存，另建一个目录放一个软链指向已装的那版，再用 `PLAYWRIGHT_BROWSERS_PATH` 指过去：
-  `mkdir -p /tmp/pw && ln -s ~/Library/Caches/ms-playwright/chromium_headless_shell-1248 /tmp/pw/chromium_headless_shell-1228`
 
 三个镜像一起带上，这台机器上的打包命令是（缓存都热了之后全程约 5 分钟；第一次要二十分钟上下）：
 

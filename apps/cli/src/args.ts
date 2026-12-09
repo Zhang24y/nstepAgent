@@ -8,10 +8,9 @@
  * `@deepseek-ai/dsh-cmdline`). Launcher flags therefore come first: the first
  * token this parser does not recognize starts the inner arguments, so
  * `dsh --profile tui --resume abc` boots the tui profile with `--resume abc`,
- * and `dsh --profile web -h` prints the web app's help, not this one's.
+ * and `dsh --profile nstep -h` prints the nstep app's help, not this one's.
  *
- * `dsh <name>` abbreviates `dsh --profile <name>`; `plugin` manages a profile's
- * plugin dependencies by forwarding to pnpm.
+ * `dsh <name>` abbreviates `dsh --profile <name>`.
  * @module @deepseek-ai/dsh/args
  */
 
@@ -49,14 +48,6 @@ interface DumpConfigSchemaInvocation {
   patches: string[]
 }
 
-/** Manage a profile's plugins: forward `args` to pnpm inside the profile directory. */
-interface PluginInvocation {
-  mode: 'plugin'
-  profile: string
-  /** Raw pnpm arguments, verbatim. */
-  args: string[]
-}
-
 /**
  * {@link parseDshArgs} has already printed help, the version, or usage
  * diagnostics. The caller sets `process.exitCode` and returns so Node drains
@@ -68,7 +59,7 @@ interface ExitInvocation {
 }
 
 /** The resolved `dsh` invocation. */
-export type DshInvocation = ProfileInvocation | DumpConfigInvocation | DumpConfigSchemaInvocation | PluginInvocation | ExitInvocation
+export type DshInvocation = ProfileInvocation | DumpConfigInvocation | DumpConfigSchemaInvocation | ExitInvocation
 
 /** Launcher flags for profile boot and configuration dumps. */
 interface BootOptions {
@@ -99,14 +90,12 @@ function rejectElectronProfile(program: Command, profile: string): void {
 /** The launcher's own help text; each app prints its own. */
 const HELP_EXAMPLES = `
 Examples:
-  dsh web                                   boot the web profile (same as: dsh --profile web)
-  dsh rescue --from-default-profile web
-                                            recreate rescue from the shipped web template, then boot it
-  dsh headless "run the tests"              answer one task, print the result, and exit
+  dsh nstep                                 boot the nstep profile (same as: dsh --profile nstep)
+  dsh rescue --from-default-profile nstep
+                                            recreate rescue from the shipped nstep template, then boot it
   dsh tui --patch ./extra.yml               boot a custom profile with one extra overlay
   dsh tui --resume <session>                arguments after the launcher flags reach the app
-  dsh web --help                            the web app's own flags and help
-  dsh plugin --profile tui add <package>    install a plugin into the tui profile
+  dsh nstep --help                          the nstep app's own flags and help
 `
 
 /**
@@ -150,10 +139,9 @@ function resolveBoot(program: Command, profile: string, options: BootOptions, ar
  * before returning an `exit` invocation with the intended status code.
  * @param argv - arguments after the Node binary and script.
  * @param version - version string printed by `--version`.
- * @param manageDesktopProfile - permit Desktop's installed carrier to manage its reserved profile's plugins.
  * @returns the resolved invocation.
  */
-export function parseDshArgs(argv: readonly string[], version: string, manageDesktopProfile = false): DshInvocation {
+export function parseDshArgs(argv: readonly string[], version: string): DshInvocation {
   const first = argv[0]
   let resolved: DshInvocation | undefined
   // Annotated, not inferred: the actions below call back into `program`, and an
@@ -162,7 +150,7 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
   program
     .name('dsh')
     .version(version, '-V, --version', 'output the version number')
-    .usage('[--profile] <name> [options] [app-args...]\n       dsh plugin --profile <name> <pnpm-args...>')
+    .usage('[--profile] <name> [options] [app-args...]')
     .description('dsh: boot a DeepSeek Harness profile — an ordered stack of plugin-bundle patch layers under your own overrides.')
     .addHelpText('after', HELP_EXAMPLES)
     .exitOverride()
@@ -194,28 +182,8 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
       resolved = resolveBoot(program, profile, options, args)
     })
 
-  if (first === 'plugin') {
-    const plugin = program.command('plugin').description('manage a profile\'s plugins by forwarding the remaining arguments to pnpm in the profile directory')
-    plugin
-      // Commander copies the launcher's disabled help option into subcommands. The
-      // forwarder restores its own help and stops reading options at forwarded pnpm input.
-      .helpOption('-h, --help', 'show this help')
-      .passThroughOptions()
-      .requiredOption('--profile <name>', 'the profile whose plugins to manage (initialized on first use)', selectProfile)
-      .allowUnknownOption()
-      .argument('[args...]', 'pnpm arguments, forwarded verbatim (add <pkg>, remove <pkg>, why <pkg>, ...)')
-      .action((args: string[], options: { profile: string }) => {
-        if (options.profile === '') program.error('error: --profile needs a name')
-        if (!manageDesktopProfile) rejectElectronProfile(plugin, options.profile)
-        if (args.length === 0) program.error('error: plugin needs pnpm arguments to forward (e.g. add <package>)')
-        resolved = { mode: 'plugin', profile: options.profile.toLowerCase() === 'desktop' ? 'desktop' : options.profile, args }
-      })
-  }
-
   try {
-    const expanded = first !== undefined && !first.startsWith('-') && first !== 'plugin'
-      ? ['--profile', ...argv]
-      : argv
+    const expanded = first !== undefined && !first.startsWith('-') ? ['--profile', ...argv] : argv
     program.parse(expanded, { from: 'user' })
   } catch (error) {
     // `.exitOverride()` throws `CommanderError` after writing `--version`, `--help`,

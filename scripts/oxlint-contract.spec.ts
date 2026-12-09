@@ -112,13 +112,13 @@ describe('Oxlint executable contract', () => {
     const suffix = randomUUID()
     const configPath = await writeContractConfig(suffix)
     const probes = [
-      ['host package source', 'packages/fs/fs-observation-policy/src', 'packages/fs/fs-observation-policy/tsconfig.json'],
-      ['host package test', 'packages/fs/fs-observation-policy/tests', 'tsconfig.host.json'],
+      ['host package source', 'packages/fs/fs/src', 'packages/fs/fs/tsconfig.json'],
+      ['host package test', 'packages/fs/fs/tests', 'tsconfig.host.json'],
       ['client package source', 'packages/client/ui-primitives/src', 'packages/client/ui-primitives/tsconfig.json'],
       // A test under packages/client states its face in the filename, so the
       // probe carries the Client suffix to reach the Client aggregate.
-      ['client package test', 'packages/client/ui-trajectory/tests', 'tsconfig.client.json', '.client.ts'],
-      ['CLI profile test', 'apps/cli/tests/profiles/headless/tests', 'tsconfig.host.json'],
+      ['client package test', 'packages/client/ui-conversation/tests', 'tsconfig.client.json', '.client.ts'],
+      ['CLI test', 'apps/cli/tests', 'tsconfig.host.json'],
       ['website', 'website', 'tsconfig.host.json'],
     ] as const
     const source = `export function probePromise(): Promise<void> {
@@ -320,12 +320,9 @@ export const longProbe = 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 +
   it('allows Session history reads only in tests or with existing-call waivers', async () => {
     const suffix = randomUUID()
     const configPath = await writeContractConfig(suffix)
-    const exampleRoot = `examples/oxlint-contract-${suffix}`
-    const examplePath = `${exampleRoot}/tests/reads.ts`
     const testPaths = [
       `packages/core/session/tests/oxlint-contract-${suffix}.ts`,
       `apps/cli/tests/oxlint-contract-${suffix}.ts`,
-      examplePath,
       `scripts/oxlint-contract-${suffix}.spec.ts`,
     ]
     const productionPaths = [
@@ -362,11 +359,6 @@ export function unrelatedRead(): void {
 `
 
     try {
-      await mkdir(join(repositoryRoot, exampleRoot, 'tests'), { recursive: true })
-      await writeFile(join(repositoryRoot, exampleRoot, 'tsconfig.json'), JSON.stringify({
-        extends: '../../tsconfig.base.json',
-        include: ['tests/**/*.ts'],
-      }))
       await Promise.all([
         ...testPaths.map(path => writeFile(join(repositoryRoot, path), reads)),
         ...productionPaths.map(path => writeFile(join(repositoryRoot, path), existing)),
@@ -403,8 +395,7 @@ export function unrelatedRead(): void {
       )
     } finally {
       await Promise.all([
-        ...paths.filter(path => path !== examplePath).map(path => rm(join(repositoryRoot, path), { force: true })),
-        rm(join(repositoryRoot, exampleRoot), { recursive: true, force: true }),
+        ...paths.map(path => rm(join(repositoryRoot, path), { force: true })),
         rm(configPath, { force: true }),
       ])
     }

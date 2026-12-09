@@ -3,8 +3,6 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import SessionStore, { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SurfaceIntent } from '@deepseek-ai/dsh-session'
 import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
-import { snapshotSubagentDescriptor } from '@deepseek-ai/dsh-subagent'
-import { subagentIdentityProjectionDefinition } from '@deepseek-ai/dsh-subagent/src/projection.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HistoryController } from '../src/history/controller.ts'
 import { WebController } from '../src/web/controller.ts'
@@ -95,7 +93,6 @@ async function setup(): Promise<{ ctx: Context; history: HistoryController; web:
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   await installSessionReadTestServices(ctx)
-  await ctx.sessionProjections.register(subagentIdentityProjectionDefinition)
   return { ctx, ...controllers(ctx) }
 }
 
@@ -503,7 +500,7 @@ describe('Session history and Web follow', () => {
     await ctx.fiber.dispose()
   })
 
-  it('requires the durable parent and mode for a direct subagent address', async () => {
+  it('requires the durable parent for a direct child address', async () => {
     const { ctx, history } = await setup()
     const parentSessionId = brandString<SessionId>('parent')
     const childSessionId = brandString<SessionId>('child')
@@ -511,50 +508,19 @@ describe('Session history and Web follow', () => {
     const child = ctx.sessions.create(childSessionId, {
       meta: { cwd: '/workspace', origin: 'subagent', parentSession: parentSessionId },
     })
-    child.append('subagent/descriptor', snapshotSubagentDescriptor({
-      mode: 'continuable',
-      provider: 'test',
-      label: 'child',
-    }))
+    child.append('turn/start', { turn: 1 })
     const signal = new AbortController().signal
 
-    await expect(history.events({
-      address: {
-        kind: 'subagent',
-        parentSessionId,
-        childSessionId,
-        mode: 'continuable',
-      },
-      throughSeq: 0,
-    }, signal)).resolves.toMatchObject({
-      records: [{ type: 'event', event: { type: 'subagent/descriptor' } }],
-    })
-    await expect(history.events({
-      address: { kind: 'subagent', parentSessionId, childSessionId, mode: 'unknown' },
-      throughSeq: 0,
-    }, signal)).resolves.toMatchObject({
-      records: [{ type: 'event', event: { type: 'subagent/descriptor' } }],
-    })
+    for (const mode of ['continuable', 'unknown', 'one-shot'] as const) {
+      await expect(history.events({
+        address: { kind: 'subagent', parentSessionId, childSessionId, mode },
+        throughSeq: 0,
+      }, signal)).resolves.toMatchObject({
+        records: [{ type: 'event', event: { type: 'turn/start' } }],
+      })
+    }
     await expect(history.events({
       address: { kind: 'subagent', parentSessionId: brandString<SessionId>('other-parent'), childSessionId, mode: 'unknown' },
-      throughSeq: 0,
-    }, signal)).rejects.toMatchObject({ code: 'subagent/unauthorized' })
-    await expect(history.events({
-      address: {
-        kind: 'subagent',
-        parentSessionId: brandString<SessionId>('other-parent'),
-        childSessionId,
-        mode: 'continuable',
-      },
-      throughSeq: 0,
-    }, signal)).rejects.toMatchObject({ code: 'subagent/unauthorized' })
-    await expect(history.events({
-      address: {
-        kind: 'subagent',
-        parentSessionId,
-        childSessionId,
-        mode: 'one-shot',
-      },
       throughSeq: 0,
     }, signal)).rejects.toMatchObject({ code: 'subagent/unauthorized' })
     await expect(history.events({
@@ -693,7 +659,7 @@ describe('Session history and Web follow', () => {
       .rejects.toMatchObject({ code: 'session/not-found' })
   })
 
-  it('serves cold ordinary history and validates every durable subagent descriptor state', async () => {
+  it('serves cold ordinary and child history from header evidence', async () => {
     const ordinaryBench = await setup()
     const ordinaryId = brandString<SessionId>('cold-ordinary')
     const ordinaryHeader: SessionHeader = {
@@ -728,15 +694,10 @@ describe('Session history and Web follow', () => {
       childSessionId,
       mode: 'continuable' as const,
     }
-    const missing = await setup()
-    cold(missing.ctx, childHeader, [])
-    await expect(missing.history.events({ address: childAddress, throughSeq: -1 }, signal()))
-      .rejects.toMatchObject({ code: 'subagent/catalog-diagnostic', details: { reason: 'corrupt' } })
-
-    const corrupt = await setup()
-    cold(corrupt.ctx, childHeader, [event('subagent/descriptor', SessionSeq(0), { version: 'bad' })])
-    await expect(corrupt.history.events({ address: childAddress, throughSeq: 0 }, signal()))
-      .rejects.toMatchObject({ code: 'subagent/catalog-diagnostic', details: { reason: 'corrupt' } })
+    const child = await setup()
+    cold(child.ctx, childHeader, [event('turn/start', SessionSeq(0), { turn: 1 })])
+    await expect(child.history.events({ address: childAddress, throughSeq: 0 }, signal()))
+      .resolves.toMatchObject({ records: [{ type: 'event', event: { seq: 0 } }] })
 
     const ordinaryChild = await setup()
     const { origin: _origin, ...ordinaryChildHeader } = childHeader
@@ -745,48 +706,7 @@ describe('Session history and Web follow', () => {
       .rejects.toMatchObject({ code: 'subagent/unauthorized' })
   })
 
-  it('reports an unavailable descriptor when an observed child has no projection value', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const parentSessionId = brandString<SessionId>('missing-projection-parent')
-    const childSessionId = brandString<SessionId>('missing-projection-child')
-    const meta: SessionHeader = {
-      version: SESSION_FORMAT_VERSION,
-      id: childSessionId,
-      createdAt: 1,
-      cwd: '/workspace',
-      isSeeded: false,
-      origin: 'subagent',
-      parentSession: parentSessionId,
-    }
-    ctx.provide('sessionQuery', {
-      observeSession: () => Promise.resolve({
-        source: 'live',
-        header: meta,
-        inheritedEventCount: SessionLogOffset(0),
-        events: [],
-        cursor: -1,
-        projections: { asOfSeq: -1, values: {} },
-        retain: vi.fn(), [Symbol.dispose]: vi.fn(),
-      } as unknown as SessionObservation),
-    } as never)
-    const { history } = controllers(ctx, vi.fn())
-
-    await expect(history.events({
-      address: {
-        kind: 'subagent',
-        parentSessionId,
-        childSessionId,
-        mode: 'continuable',
-      },
-      throughSeq: -1,
-    }, signal())).rejects.toMatchObject({
-      code: 'subagent/catalog-diagnostic', details: { reason: 'unsupported' },
-    })
-    await ctx.fiber.dispose()
-  })
-
-  it('keeps pages projection-free and computes projections only for child authorization', async () => {
+  it('keeps pages projection-free', async () => {
     const ordinary = await setup()
     const session = ordinary.ctx.sessions.create(brandString<SessionId>('projected'), { meta: { cwd: '/workspace' } })
     session.append('turn/start', { turn: 1 })
@@ -804,9 +724,7 @@ describe('Session history and Web follow', () => {
     const childSession = child.ctx.sessions.create(childSessionId, {
       meta: { cwd: '/workspace', origin: 'subagent', parentSession: parentSessionId },
     })
-    childSession.append('subagent/descriptor', snapshotSubagentDescriptor({
-      mode: 'continuable', provider: 'test', label: 'child',
-    }))
+    childSession.append('turn/start', { turn: 1 })
     const childSnapshot = vi.spyOn(child.ctx.sessionProjections, 'snapshot')
     const page = await child.history.events({
       address: {
@@ -818,7 +736,7 @@ describe('Session history and Web follow', () => {
       throughSeq: 0,
     }, signal())
     expect('projections' in page).toBe(false)
-    expect(childSnapshot).toHaveBeenCalledWith(childSession)
+    expect(childSnapshot).not.toHaveBeenCalled()
   })
 
   it('keeps message-aligned pagination contiguous across replacement source-event references', async () => {

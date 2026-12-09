@@ -2,7 +2,7 @@
 
 English | [中文](workspace.zh.md)
 
-A workspace is the persistent record of a directory the user works in: a stable id over a canonical path, a display title, and the ordered account of sessions that belong to it. The subsystem is one package ([dsh-workspace](../../packages/workspace/workspace), `ctx.workspaceRegistry`) — an optional host-side capability, not part of the agent-loop spine, and adds no model-visible surface of its own (no tools, no prompt text, no session events); the optional [listing tools](../../packages/session-query/tool-session-list) expose Workspace IDs, titles, and paths to models that are granted them. It stores its records through the [storage domain form](storage.md) and validates session membership against [`SessionHeader.cwd`](persistence.md#sessionheader--metadata-beside-the-log), so `storageDomain` and `sessionPersistence` are mandatory startup dependencies: an unavailable persistence peer leaves the plugin pending rather than being mistaken for an empty history. Design record: [domain KV storage Agent Note](../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.md); bootstrap and GUI ordering: [Workspace UI product-flow Agent Note](../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md).
+A workspace is the persistent record of a directory the user works in: a stable id over a canonical path, a display title, and the ordered account of sessions that belong to it. The subsystem is one package ([dsh-workspace](../../packages/workspace/workspace), `ctx.workspaceRegistry`) — an optional host-side capability, not part of the agent-loop spine, and adds no model-visible surface of its own (no tools, no prompt text, no session events). It stores its records through the [storage domain form](storage.md) and validates session membership against [`SessionHeader.cwd`](persistence.md#sessionheader--metadata-beside-the-log), so `storageDomain` and `sessionPersistence` are mandatory startup dependencies: an unavailable persistence peer leaves the plugin pending rather than being mistaken for an empty history. Design record: [domain KV storage Agent Note](../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.md); bootstrap and GUI ordering: [Workspace UI product-flow Agent Note](../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md).
 
 Source: [`packages/workspace/workspace/src/types.ts`](../../packages/workspace/workspace/src/types.ts)
 
@@ -150,13 +150,12 @@ Archiving is a registry-global durable set, and the registry refuses to hide run
  * its Host and Client faces import, so a consumer that renders the families
  * sees exactly the keys its program compiled and falls through to a generic
  * description for any other. The shipped providers merge `turn` (the Agent
- * registry), `job` (the job registry seam), `subagent` (the Subagent
- * runtime), and `schedule` (the Schedule plugin).
+ * registry) and `job` (the job registry seam).
  */
 interface SessionActivityKindMap {}
 ```
 
-`SessionActivityKind` is `keyof SessionActivityKindMap`, so a program that compiled no provider sees no key at all. The shipped keys live in client-importable type modules: `turn` in the Agent registry's `types.ts`, `job` in the job registry seam's `view.ts`, `subagent` in the Subagent runtime's `control-types.ts`, `schedule` in the Schedule plugin's `types.ts`; a consumer that renders the families imports those modules for its cases and keeps a generic line for any other key. A provider answers the waterfall by prepending its `SessionActivity` entries to the result of `next()`; the registry's innermost callback returns an empty list, so a composition without providers archives freely.
+`SessionActivityKind` is `keyof SessionActivityKindMap`, so a program that compiled no provider sees no key at all. The shipped keys live in client-importable type modules: `turn` in the Agent registry's `types.ts` and `job` in the job registry seam's `view.ts`; a consumer that renders the families imports those modules for its cases and keeps a generic line for any other key. A provider answers the waterfall by prepending its `SessionActivity` entries to the result of `next()`; the registry's innermost callback returns an empty list, so a composition without providers archives freely.
 
 ```ts type-equiv
 /**
@@ -170,11 +169,14 @@ interface SessionActivity {
 }
 ```
 
-`SessionActivityItem` carries the family-specific `id` (a session, job, or schedule id) and an optional display `label`. `archiveSession(sessionId)` asks the waterfall once, after the existence check, and rejects a non-empty answer with `WorkspaceActiveSessionError` (`sessionId`, `activity`) without writing; the controller maps it to the `workspace/session-active` error, whose details carry the same two fields. `archiveSession(sessionId, { stopActivity: true })` — the `ArchiveSessionOptions` field the transport request exposes as `stopActivity` — skips the check, writes the archive, then dispatches `workspace/session-stop`; a rejecting provider is logged and the archive stays, and the stopped work is never awaited to settlement. An already archived id neither asks nor stops. The shipped providers, what they stop, and the `agent/pre-step` gate that keeps an archived Session from running a model step are documented with the [registry package](../../packages/workspace/workspace/README.md#api-behavior); the decision record is the [archive-stops-running-work Agent Note](../../.agents/notes/implemented/feature/2026-09-21-archive-stops-running-session-work.md).
+`SessionActivityItem` carries the family-specific `id` (a session or job id) and an optional display `label`. `archiveSession(sessionId)` asks the waterfall once, after the existence check, and rejects a non-empty answer with `WorkspaceActiveSessionError` (`sessionId`, `activity`) without writing; the controller maps it to the `workspace/session-active` error, whose details carry the same two fields. `archiveSession(sessionId, { stopActivity: true })` — the `ArchiveSessionOptions` field the transport request exposes as `stopActivity` — skips the check, writes the archive, then dispatches `workspace/session-stop`; a rejecting provider is logged and the archive stays, and the stopped work is never awaited to settlement. An already archived id neither asks nor stops. The shipped providers, what they stop, and the `agent/pre-step` gate that keeps an archived Session from running a model step are documented with the [registry package](../../packages/workspace/workspace/README.md#api-behavior); the decision record is the [archive-stops-running-work Agent Note](../../.agents/notes/implemented/feature/2026-09-21-archive-stops-running-session-work.md).
 
 ## Consumers
 
-[`dsh-workspace-controller`](../../packages/api/workspace-controller) serves workspace CRUD to GUI clients over `ctx.workspaceRegistry`, and [`dsh-session-controller`](../../packages/api/session-controller) performs the create-session-then-attach flow above. [dsh-agent-instructions](../../packages/context/agent-instructions) is **not** a consumer despite the name: it discovers AGENTS.md-style instruction files under an agent's own cwd and never touches `ctx.workspaceRegistry` — the shared word refers to the user's working directory, not to this registry's entities.
+[`dsh-workspace-controller`](../../packages/api/workspace-controller) serves workspace CRUD to GUI clients over `ctx.workspaceRegistry`, and [`dsh-session-controller`](../../packages/api/session-controller) performs the create-session-then-attach flow above.
+## Workspace files
+
+The Host `ctx.workspaceFiles` service and its `workspaceFiles` Remote namespace let a Client read files through a Session's filesystem backend without activating an Agent: metadata, paged UTF-8 text, complete files or byte windows, directory listings rooted at the workspace root, name and path search, and a change stream per file or directory. File reads and watches follow file-read authority; listings, directory watches, and search stay inside the workspace root. The package also registers the Client `file` resource provider behind `dsh-resource://file/…` addresses. [The package README](../../packages/api/workspace-files/README.md) owns the method contracts, caps, and failure codes.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -233,122 +235,6 @@ Host service backing the generated `ctx.remote.directoryPicker` namespace. The s
 ```
 
 Source: [`packages/api/workspace-controller/src/directory-picker.ts`](../../packages/api/workspace-controller/src/directory-picker.ts)
-
-<a id="ctxterminalcontroller--terminalcontroller"></a>
-
-### `ctx.terminalController` — `TerminalController`
-
-Typed Remote control of transient Session-owned terminal processes.
-
-```ts cordis-catalog
-/**
- * Read the Session's current directory and terminal limits without filesystem validation or shell lookup.
- * @param agent - Session owner supplied by the Gateway.
- * @param signal - request cancellation.
- * @returns the logged current directory and terminal limits; retained terminals keep their own process directories.
- */
-@Remote environment(agent: Agent, signal: AbortSignal): TerminalEnvironment
-
-/**
- * Discover installed shells in the Session's execution environment.
- * @param agent - Session owner supplied by the Gateway.
- * @param signal - request cancellation.
- * @returns verified profiles, with the configured or system default first.
- */
-@Remote shells(agent: Agent, signal: AbortSignal): Promise<TerminalShell[]>
-
-/**
- * List retained terminals without resolving or activating an Agent.
- * @param sessionId - displayed Session identity, including offline history.
- * @returns terminals retained for this Host lifetime.
- */
-@Remote list(sessionId: SessionId): WebTerminalInfo[]
-
-/**
- * Allocate a user shell once for a caller-generated identity, without Agent sandbox or approval restrictions.
- * @param agent - Session owner supplied by the Gateway.
- * @param request - initial dimensions and idempotency identity.
- * @param signal - allocation cancellation; committed terminals survive disconnection.
- * @returns the existing or newly committed terminal.
- */
-@Remote async create(agent: Agent, request: TerminalCreateRequest, signal: AbortSignal): Promise<WebTerminalInfo>
-
-/**
- * Open a terminal for the Session's Agent under a caller-resolved sandbox policy; it appears in every
- * window that watches the Session and passes to the person on the person's first typed input.
- * @param agent - Session owner whose Agent requests the terminal.
- * @param request - title, directory, dimensions, sandbox policy and shell preference.
- * @param signal - allocation cancellation; a committed terminal outlives it.
- * @returns the Agent's handle for the committed terminal.
- * @throws RemoteError `terminal/limit-reached` when the Session or Agent terminal limit is reached.
- * @throws Error when the title is blank or longer than 120 characters.
- */
-async openForAgent(agent: Agent, request: AgentTerminalRequest, signal: AbortSignal): Promise<AgentTerminal>
-
-/**
- * Render a page of any terminal in the Agent's Session, including terminals the person opened.
- * @param agent - Session owner.
- * @param id - terminal identity.
- * @param request - page position and byte bound.
- * @returns rendered screen text, including output received before the call.
- * @throws RemoteError `terminal/unavailable` when the terminal is missing or closes before the screen is read.
- */
-readScreen(agent: Agent, id: WebTerminalId, request: TerminalScreenRequest): Promise<TerminalScreenPage>
-
-/**
- * Observe whether a Session terminal's shell is running a command.
- * @param agent - Session owner.
- * @param id - terminal identity.
- * @returns idle, busy, or unknown for unsupported shells and sandboxed launches.
- */
-inspectActivity(agent: Agent, id: WebTerminalId): Promise<'idle' | 'busy' | 'unknown'>
-
-/**
- * Stream the Session's retained terminals as whole sets, without resolving or activating an Agent.
- * @param sessionId - watched Session identity.
- * @param signal - stream cancellation.
- * @returns the current set, then a new set after creation, removal or any published state change.
- */
-@Remote({ mode: 'stream' }) async *watch(sessionId: SessionId, signal: AbortSignal): AsyncIterable<WebTerminalInfo[]>
-
-/**
- * Retain an existing terminal for a window without activating its Agent or taking input control.
- * @param sessionId - owning Session identity, including an inactive saved layout.
- * @param id - retained Host terminal identity.
- * @param signal - physical Remote stream cancellation.
- * @returns a hold acknowledgement followed by an open lifetime stream.
- */
-@Remote({ mode: 'stream' }) retain(sessionId: SessionId, id: WebTerminalId, signal: AbortSignal): AsyncIterable<TerminalRetentionFrame>
-
-/**
- * Attach terminal input and output to one physical Remote stream.
- * @param agent - Session owner supplied by the Gateway.
- * @param id - terminal identity.
- * @param signal - attachment cancellation; the process remains alive and input is never replayed.
- * @returns screen recovery, output, writable state and provider-acceptance acknowledgements.
- */
-@Remote({ mode: 'stream' }) attach(agent: Agent, id: WebTerminalId, signal: AbortSignal): RemoteStream<TerminalFrame, TerminalInput>
-
-/**
- * Rename a terminal without changing its shell.
- * @param agent - Session owner supplied by the Gateway.
- * @param id - terminal identity.
- * @param title - nonempty display title, at most 120 characters.
- */
-@Remote rename(agent: Agent, id: WebTerminalId, title: string): void
-
-/**
- * Close an identity to future creation and kill its process range; repeated closes succeed.
- * @param agent - Session owner supplied by the Gateway.
- * @param id - terminal identity.
- * @returns after provider cleanup succeeds. A failure retains the terminal for retry.
- */
-@Remote async close(agent: Agent, id: WebTerminalId): Promise<void>
-```
-
-Types: [Agent](core.md) · [RemoteStream](typert.md) · [SessionId](core.md)
-
-Source: [`packages/api/terminal-controller/src/index.ts`](../../packages/api/terminal-controller/src/index.ts)
 
 <a id="ctxworkspacecontroller--workspacecontroller"></a>
 

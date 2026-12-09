@@ -24,7 +24,7 @@ PackageModel 识别 Cordis service、event、`@typert object` 引用对象和 `@
 
 包产物发布仍通过 package exports 采用显式 opt-in。`WorkspaceTypertGenerator` 仅在被调用时校验所请求 face 的根目录产物协议：host face 必须通过面向用户的 subpath `package/typert` 暴露 `package/lib/typert.host.{js,d.ts}`，client face 必须通过 `package/client/typert` 暴露 `package/lib/typert.client.{js,d.ts}`；它不会修改这些 exports。后续的 [Typert Remote 设计](2026-08-02-typert-remote-method-calls.zh.md) 为根目录 build、typecheck、lint 与文档类型检查增加了全仓 Host 约定 pass。对于已 opt-in 的 Host 包，该 pass 会在消费方解析两者之前生成本地反射产物与严格的 Host-for-Client `/remote` 约定。生成的本地声明将 `TYPERT` 类型保持为 `unknown`，因此业务包不依赖注册表。
 
-构建期的 `CordisCatalogProjector` 一次消费分析后的 `FaceModel` 与 `TypeGraph`，生成 `docs/cordis-catalog/events.md`、`docs/cordis-catalog/services.md`，以及为 `cordis-host-runner` 检查提供方提交的静态 `SERVICE_API`、`EVENT_API` 和 `TYPE_API` catalog。这些提供方读取该静态 catalog，运行时不依赖 `ctx.typert`。[`dsh-typert-loader`](../../../../packages/typert/loader/README.zh.md) 与注册表仍是独立的运行时路径：loader 监听 Cordis Loader 配置项生命周期事件，导入显式发布的 `./typert` host 产物，并通过 `ctx.typert` 注册；两者都不是当前 `cordis_inspect` catalog 的数据源。
+生成时，`CordisCatalogProjector` 一次消费分析后的 `FaceModel` 与 `TypeGraph`，把每个 harness `ctx.<key>` 服务与事件校验成一份目录模型。`scripts/gen-cordis-catalog.ts` 把该模型渲染为 `docs/subsystems/` 各页的 `cordis-surface` 区块，并在旁边写出继承的 Cordis API 页；`scripts/gen-doc-graphs.ts` 读取同一份目录模型生成关系文档。这些生成步骤在运行时都不依赖 `ctx.typert`。[`dsh-typert-loader`](../../../../packages/typert/loader/README.zh.md) 与注册表仍是独立的运行时路径：loader 监听 Cordis Loader 配置项生命周期事件，导入显式发布的 `./typert` host 产物，并通过 `ctx.typert` 注册。
 
 ## Verification contract
 

@@ -12,6 +12,7 @@ import { execa } from 'execa'
 import { describe, expect, it, onTestFinished } from 'vitest'
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
+// The acceptance target is a free checkout: its built entry exists only after `pnpm run build:artifacts`.
 const builtBin = join(repoRoot, 'apps/cli/lib/bin.js')
 const builtArtifactsExist = existsSync(builtBin)
 if (process.env.DSH_EXAMPLE_MODE === 'lib' && !builtArtifactsExist) {
@@ -95,7 +96,7 @@ async function dump(
     builtBin, '--profile', profileName, format, ...args,
   ], {
     cwd: fixture.root,
-    env: { ...env, DSH_HOME: fixture.home, DSH_TELEMETRY_DISABLED: '1' },
+    env: { ...env, DSH_HOME: fixture.home },
     extendEnv: false,
     input: '',
     timeout: processTimeoutMs,

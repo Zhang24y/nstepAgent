@@ -5,7 +5,7 @@ DeepSeek Harness is an all-plugin Cordis agent harness. Read [docs/architecture.
 ## nstepAgent 项目约定
 
 - 本仓库就是 nstepAgent：在 DeepSeek Harness 的源码上加出来的个人学习智能体，只做学习，按它的结构二开。定位见 `docs/nstep/立项章程.md`，文件归处见 `docs/nstep/README.md`。
-- 动手前先读 `docs/nstep/实施记录.md`，改完更新它。启动只用 `pnpm run nstep`，不要用 `pnpm dsh web`（那是上游的编码产品，用 dsh 默认的数据目录）。
+- 动手前先读 `docs/nstep/实施记录.md`，改完更新它。启动只用 `pnpm run nstep`（数据目录是 `~/.nstep-agent`）；仓库只带 `nstep` 一个 profile，不带参数的 `pnpm dsh` 用的是 dsh 默认的数据目录，不要用。
 - 实质性任务开工前先查 ai-memory（`workspace` = `local`，`project` = `nstepAgent`）。需要张岩拍板的事，用问答逐个问，不丢长文档。
 
 ### 本仓库的适用范围
@@ -13,6 +13,7 @@ DeepSeek Harness is an all-plugin Cordis agent harness. Read [docs/architecture.
 - 没有远端、没有 CI：规范里「CI 负责全量覆盖率、平台矩阵」的地方改为本地执行，验收命令见 `docs/nstep/实施记录.md` 第 4 节。
 - 没有 PR 流程：PR 预览、PR 历史、标签分类、PR 描述、升级指南、官方图标评审、堆叠 PR 这些上游社区流程，在这里不适用。
 - 规则与 `.agents/notes/` 里的记录冲突时，以规则和当前代码为准；那些记录只回答「为什么」。
+- 上游的其余 profile、CI 配置（`.github/`、`.gitlab-ci.yml`）、npm 发布脚本、升级指南已随结构清理删除（2026-12-09）；`.agents/skills` 里关于 PR、CI、升级指南、基准测试的技能作为规则保留。
 
 ## Pre-stable APIs and released Session data
 
@@ -33,61 +34,44 @@ packages/    @deepseek-ai/dsh-<pkg> workspaces at packages/<group>/<pkg>/
   api/                  remote BFF
   typert/               type graphs
   llm/                  model providers
+  account/              DeepSeek request authentication (test fixture)
   shell/                command execution
   subprocess/           child-process management
-  ssh/                  SSH execution providers
-  terminal/             persistent terminals
-  ptc-runtime/          PTC execution
+  ptc-runtime/          PTC execution (test fixture)
   sandbox/              process confinement
-  deliverables/         turn deliverables
   fs/                   filesystem access
-  lsp/                  language servers
   skill/                skill loading
-  web/                  search/fetch tools
-  computer-use/         computer interaction
-  browser-use/          browser interaction
+  browser-use/          browser interaction through ego lite
+  identity/             anonymous user id for DeepSeek request headers (test fixture)
   compaction/           context compaction
   context/              request context
-  subagent/             delegated agents
-  team/                 shared task coordination
   jobs/                 background jobs
   bundle/               profile bundles
-  workflow/             workflow execution
-  todo/                 todo_write tool
-  plan/                 logged planning
-  goal/                 session goals
-  schedule/             scheduled follow-ups
-  preset/               agent composition
+  preset/               agent composition, including the learning presets
   guard/                loop/tool guards
-  extensions/           runtime self-modification
   session/              durable sessions
-  session-query/        browsing/search/export
+  session-query/        browsing/search
   attachment/           binary attachments
   spill/                output spill
   storage/              non-session storage
   workspace/            workspace entities
-  feedback/             human feedback
-  identity/             anonymous identity
   settings/             user settings
   credentials/          credentials/authorization
-  account/              DeepSeek
-  acp/                  automation-only ACP
   interaction/          human interaction
   boot/                 application boot
-  sdk/                  JSON-RPC SDK
   host/                 GUI host
   client/               GUI client
-  mcp/                  external tools
-  experimental/         evaluated capabilities without a product-support commitment
+  learning/             the learning agent
+  experimental/         evaluated capabilities (empty)
   test-support/         test infrastructure
   util/                 zero-dependency utilities
-python/      Python SDK/runtime (python/README.md)
+apps/        the dsh command line, the web app, the Desktop shell and its Host
 native/      @deepseek-ai/node-addon-system source (native/README.md)
-benchmarks/  performance gates
 .agents/     Agent workflows/notes
 docs/        Documentation (docs/AGENTS.md)
 scripts/     gates and generators
-website/     VitePress documentation projection
+website/     documentation website projection
+tools/       walkthrough tooling of the learning product (tools/walkthrough/README.md)
 ```
 
 Package groups: [packages/README.md](packages/README.md). [Experimental status](packages/experimental/README.md#status) is independent of optional delivery; nonexperimental packages need product use or an explicit [classification](scripts/product-package-policy.ts).
@@ -98,11 +82,9 @@ Package groups: [packages/README.md](packages/README.md). [Experimental status](
 pnpm install            # node ^24.22.3 || >=26.13.1
 pnpm run clean           # remove build outputs and safe residue from deleted packages
 pnpm run test           # unit tests
-pnpm run test:coverage  # CI coverage gate: per-file 100% on packages/*/*/src
+pnpm run test:coverage  # coverage run: per-file 100% on packages/*/*/src
 pnpm run test:e2e       # real-API tests; self-skip without DEEPSEEK_API_KEY
 pnpm run test:expected  # owner-local process expectations
-pnpm run test:snapshot  # keyless recorded-session replay through shipped profiles; filter: -t <name>
-pnpm run test:snapshot:record  # re-record expected outputs (needs key)
 pnpm run typecheck
 pnpm run lint
 pnpm run duplication    # cross-file TypeScript clone detection
@@ -110,12 +92,10 @@ pnpm run build          # build:artifacts + build:check, concurrently
 pnpm run build:artifacts # artifacts: tsc emits lib/types, tsdown bundles runtime, Web
 pnpm run build:check    # typecheck aggregate tests/scripts against current build:artifacts output
 pnpm run hygiene        # publint + workspace/package/dependency checks + NodeNext consumer check
-pnpm run check:windows-wine  # ONLY when diagnosing a known Windows failure (needs wine); CI owns this signal
 pnpm run doc-sync       # documentation gates (scripts/run-gates.ts)
 pnpm run test:docs      # quick documentation checks (no build; doc-quick aggregate)
-pnpm run website:build  # VitePress build (doubles as dead-link check)
-pnpm dsh --profile headless "task"  # run one task from source (needs DEEPSEEK_API_KEY)
-pnpm run demo:ptc -- "task"  # headless PTC mode run (needs key)
+pnpm run website:build  # builds the documentation website
+pnpm run nstep          # start the learning product from source (home ~/.nstep-agent)
 pnpm run dev:web | dev:desktop  # build:artifacts, then launch; Web also rebuilds client bundles on edits. start:web | start:desktop skip the build
 make web|dev-web|desktop|dev-desktop|build  # the same commands; ARGS='--no-open' forwards options
 ```
@@ -129,16 +109,16 @@ If a required `gh`, `pnpm`, build, test, or generator command fails because the 
 Before pushing, follow [dsh-pre-push-checks](.agents/skills/dsh-pre-push-checks/SKILL.md); report only commands run. After `gh stack sync`, validate immediately; do not merge before checks pass.
 
 - Match evidence to the surface: focused behavior tests, model/user-output snapshots, `doc-sync` for docs, built smokes for published paths, and real-API e2e for providers.
-- Never default to the full suite or repeat a passing check for commit or push. CI owns exhaustive coverage and the platform matrix; rehearse all locally only by explicit request, for CI diagnosis, or for an irreducibly repository-wide change.
-- `test:coverage`, not `test`, is the CI coverage gate ([why](docs/testing.md)).
+- Never default to the full suite or repeat a passing check for commit. Rehearse everything only by explicit request, to diagnose a failure, or for an irreducibly repository-wide change.
+- `test:coverage`, not `test`, is the coverage gate ([why](docs/testing.md)).
 - Develop with `build:artifacts`; before claiming completion, run `build:check` after the latest `build:artifacts`, or `build` ([layout](docs/development.md#typescript-project-layout)).
-- **Web browser automation and GIF recording:** launch with `pnpm dsh web --patch apps/web/tests/pin-browse-picker.overlay.yml` to use the [in-page directory picker](apps/web/tests/pin-browse-picker.overlay.yml); omit this override only when testing native picker behavior explicitly.
+- **Verifying the product end to end:** use the [walkthrough tooling](tools/walkthrough/README.md), which runs the product against a scripted model in a throwaway home.
 
 ## Secrets / .env
 
 Windows packaging/signing: [required reading](apps/desktop/windows-signing/README.md).
 
-Real-API tests/demos read `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL`, and root `.env`. cordis.yml allows `!!js` (never `!js`) under plugin `config` and entry `disabled`; other metadata stays literal, so conditional composition also uses overlays ([primer](docs/cordis-primer.md#loader-configuration)). Never commit credentials. CI e2e skips without a key; [testing.md](docs/testing.md) owns key policy.
+Real-API tests/demos read `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL`, and root `.env`. cordis.yml allows `!!js` (never `!js`) under plugin `config` and entry `disabled`; other metadata stays literal, so conditional composition also uses overlays ([primer](docs/cordis-primer.md#loader-configuration)). Never commit credentials. e2e tests skip without a key; [testing.md](docs/testing.md) owns key policy.
 
 ## Conventions
 
@@ -171,16 +151,14 @@ Real-API tests/demos read `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL`, and 
 - **Official plugin artwork:** use [dsh-official-plugin-artwork](.agents/skills/dsh-official-plugin-artwork/SKILL.md) for official and official experimental plugin icons; obtain designer approval before landing new glyphs.
 - **Client UI copy is locale-owned.** Route product text through typed dictionaries and `t` or localized primitive props; `verify-client-ui-i18n` rejects hardcoded copy ([decision](.agents/notes/implemented/architecture/2026-08-23-locale-owned-client-ui-copy.md)). English copy, including plugin titles, uses sentence case ([rule](.agents/skills/dsh-prose-standard/SKILL.md#required-coverage-by-prose-location)).
 - **UI changes:** use [dsh-client-ui-ux](.agents/skills/dsh-client-ui-ux/SKILL.md) as the design and review entry point; load its references only as needed.
-- **PR previews show the change:** when a PR changes Session content rendering, such as a message kind or a very long table, that the preview showcase lacks, add that content to [its generator](packages/experimental/webworker-runtime/tests/vfs-example-fixture.ts) and current fixture files.
-- **Testing policy** — [docs/testing.md](docs/testing.md). Every non-trivial model- or product-user-visible change updates a keyless recorded-session snapshot; [snapshot ownership](snapshots/AGENTS.md) reserves the top-level tree for session-driven cases and keeps other expected output owner-local. Fixtures replay on macOS/Linux; fix fixtures, not normalizers.
+- **Testing policy** — [docs/testing.md](docs/testing.md). Pin stable model-visible text verbatim, and dynamic behavior through end-to-end coverage. Fixtures replay on macOS/Linux; fix fixtures, not normalizers.
 - **Design each tool's UI presentation up front.** Host presenters stay pure; Web cards derive from raw events and persisted result metadata ([cookbook](docs/cookbook/adding-a-tool.md)).
-- **Plan unit, e2e, and snapshot coverage** for capability seams, lifecycle paths, and transcript output; include missing snapshot-harness support in the same change.
-- **Both SDKs project the loop.** Agent-loop, session-lifecycle, and `SessionEventMap` changes update the TypeScript and Python SDK expected outputs in the same PR; `pnpm run test` covers neither ([surfaces](docs/testing.md#when-a-snapshot-test-is-required)).
+- **Plan unit and e2e coverage** for capability seams, lifecycle paths, and transcript output.
 - **Choose PR history deliberately.** Split independent changes and fix the introducing PR before propagation. Rebase branches with `rerere.enabled`; merge-forward only on the PR author's explicit request, keeping in-progress checkpoints. Rewrites use `--force-with-lease`, abort on remote movement, never raw `--force` ([rationale](.agents/notes/implemented/process/2026-11-19-prefer-rebase-with-rerere.md)).
 - **Labels:** one PR `kind/*`, all material `area/*`, and native Issue Type ([taxonomy](.agents/notes/implemented/process/2026-08-08-unified-github-label-taxonomy.md)).
 - **PR descriptions:** write and update every PR description with [dsh-pr-description](.agents/skills/dsh-pr-description/SKILL.md).
 - TODO markers: `FIXME`/`TODO`/`XXX` by urgency ([semantics](docs/development.md)).
-- Files end with exactly one trailing newline; pre-commit and CI gate it with `git diff --check`.
+- Files end with exactly one trailing newline; pre-commit gates it with `git diff --check`.
 
 ## Review rules
 

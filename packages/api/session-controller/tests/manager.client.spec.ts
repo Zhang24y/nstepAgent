@@ -6,7 +6,6 @@
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
-import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { ok, type RemoteMock } from '@deepseek-ai/dsh-remote-mock'
@@ -14,6 +13,7 @@ import {
   createClientTest, type ClientTestFixtures, webApp,
 } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import type {} from '@deepseek-ai/dsh-session-title/client'
+import type { SessionChildAddress } from '../src/client/contract/sessions.ts'
 import { SessionManager } from '../src/client/sessions/manager.ts'
 import { ClientSessions } from '../src/client/sessions/service.ts'
 import type { SessionRemotes } from '../src/client/sessions/remotes.ts'
@@ -23,7 +23,7 @@ import { FOLLOW, err, followScript, sessionWorld } from './remote/session.client
 
 const S1 = 'fk-m1' as SessionId
 const S2 = 'fk-m2' as SessionId
-/** Gateway Client cone used by the subagent-catalog and connected-generation cases. */
+/** Gateway Client cone used by the child-address and connected-generation cases. */
 const API_ROSTER = webApp.closure(['@deepseek-ai/dsh-api-gateway'])
 const it = createClientTest({ roster: API_ROSTER })
 
@@ -95,7 +95,7 @@ describe('SessionManager instances', () => {
   })
 
   it('retains running for an unlisted child with only a retained address', async ({ mock, remote }) => {
-    const address: SubagentAddress = { parentSessionId: S1, childSessionId: S2, mode: 'continuable' }
+    const address: SessionChildAddress = { parentSessionId: S1, childSessionId: S2, mode: 'continuable' }
     const manager = makeManager(mock, remote)
     onTestFinished(() => manager.dispose())
     manager.resolveTarget(address)
@@ -424,15 +424,15 @@ describe('SessionManager query lifetime', () => {
   it.for([false, true])('preserves a rejected Remote projection failure with prior values %s', async (warm, { mock, remote }) => {
     const manager = makeManager(mock, remote)
     const failure = new RemoteError('gateway/internal', 'projection unavailable', {})
-    const entries = [{ id: S2, createdAt: 1, mode: 'one-shot' as const }]
+    const entries = { title: 'warm title' }
     try {
       if (warm) {
-        manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'subagentCatalog', val: entries }], seq: 0 })
+        manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'title', val: entries.title }], seq: 0 })
       }
       remote.session.projections.mockRejectedValueOnce(failure)
       await manager.refreshProjections(S1)
       expect(manager.getListSnapshot().projectionsBySession[S1]).toMatchObject({
-        state: 'error', error: failure, values: warm ? { subagentCatalog: entries } : {},
+        state: 'error', error: failure, values: warm ? entries : {},
       })
     } finally {
       await manager.dispose()
@@ -756,38 +756,7 @@ describe('Host Remote event routing', () => {
   })
 })
 
-describe('subagent catalogs', () => {
-  it('retains external membership without creating a local browsing address', ({ mock, remote }) => {
-    const manager = makeManager(mock, remote)
-    onTestFinished(() => manager.dispose())
-    const entries = [{ id: S2, createdAt: 1, mode: 'external' as const, label: 'external task' }]
-    manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'subagentCatalog', val: entries }], seq: 0 })
-
-    expect(manager.getListSnapshot().projectionsBySession[S1]?.values.subagentCatalog).toEqual(entries)
-    expect(manager.subagentAddress(S2)).toBeUndefined()
-    expect(manager.getListSnapshot().items).toEqual([])
-  })
-
-  it('prefers retained and catalog addresses to header-derived unknown modes', ({ mock, remote }) => {
-    const manager = makeManager(mock, remote)
-    onTestFinished(() => manager.dispose())
-    manager.handleSessionAdded(summary(S2, { parentSessionId: S1, origin: 'subagent' }))
-    manager.handleControlFrame({
-      type: 'projection', sessionId: S1, seq: 0, changes: [
-        { key: 'subagentCatalog', val: [{ id: S2, createdAt: 1, mode: 'continuable', label: 'worker' }] },
-      ],
-    })
-
-    expect(manager.subagentAddress(S2)).toEqual({
-      parentSessionId: S1, childSessionId: S2, mode: 'continuable',
-    })
-    const retained: SubagentAddress = { parentSessionId: S1, childSessionId: S2, mode: 'one-shot' }
-    manager.resolveTarget(retained)
-    expect(manager.subagentAddress(S2)).toBe(retained)
-    expect(remote.session.list).not.toHaveBeenCalled()
-    expect(remote.session.projections).not.toHaveBeenCalled()
-  })
-
+describe('child addresses', () => {
   it.for([
     ['ordinary session', {}],
     ['ordinary fork', { parentSessionId: S1 }],
@@ -807,10 +776,10 @@ describe('subagent catalogs', () => {
 
   it('retains a header-discovered ancestor through subagent follow without discovery reads', async ({ mock, remote, start }) => {
     const grandchild = 'header-grandchild' as SessionId
-    const descendantAddress: SubagentAddress = {
+    const descendantAddress: SessionChildAddress = {
       parentSessionId: S2, childSessionId: grandchild, mode: 'continuable',
     }
-    const ancestorAddress: SubagentAddress = { parentSessionId: S1, childSessionId: S2, mode: 'unknown' }
+    const ancestorAddress: SessionChildAddress = { parentSessionId: S1, childSessionId: S2, mode: 'unknown' }
     mock.load(sessionWorld)
     remote.session.list.mockResolvedValueOnce(ok({ items: [
       summary(S1),
@@ -840,130 +809,10 @@ describe('subagent catalogs', () => {
     expect(mock.log.requests('session/page')).toEqual([])
   })
 
-  it('keeps a catalog-discovered child address across identity resolution and status frames', async ({ mock, remote, start }) => {
-    remote.session.list.mockImplementation(() => Promise.resolve(ok({ items: [
-      summary(S1),
-      summary(S2, { parentSessionId: S1, origin: 'subagent' }),
-    ] as never[] })))
-    remote.session.projections.mockImplementation(() => Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [{ createdAt: 1,
-      id: S2, mode: 'continuable', label: 'worker',
-    }] } })))
-    mock.load(sessionWorld)
-    const client = await start()
-    const manager = new SessionManager(client.ctx.remote)
-    await manager.refreshList()
-    await manager.refreshProjections(S1)
-    manager.resolveTarget({ parentSessionId: S1, childSessionId: S2, mode: 'continuable' })
-
-    expect(manager.subagentAddress(S2)).toEqual({
-      parentSessionId: S1, childSessionId: S2, mode: 'continuable',
-    })
-    expect(manager.get(S2).getSnapshot().subagent).toEqual({
-      address: {
-        parentSessionId: S1, childSessionId: S2, mode: 'continuable',
-      },
-    })
-    // Clicking the same child through an ordinary list-selection path must not
-    // erase the catalog-derived address and fall back to session.* transport.
-    manager.resolveTarget(S2)
-    expect(manager.subagentAddress(S2)).toEqual({
-      parentSessionId: S1, childSessionId: S2, mode: 'continuable',
-    })
-    expect(manager.get(S2).getSnapshot().subagent).toEqual({
-      address: {
-        parentSessionId: S1, childSessionId: S2, mode: 'continuable',
-      },
-    })
-    await manager.get(S2).open()
-    await manager.get(S2).prompt([{ type: 'text', text: 'continue' }], 'queue')
-    expect(mock.log.requests(FOLLOW)).toEqual([
-      {
-        address: {
-          kind: 'subagent',
-          parentSessionId: S1,
-          childSessionId: S2,
-          mode: 'continuable',
-        },
-        activate: true, assistantStream: true,
-        maxMessages: 500,
-        turnWindow: { minMessages: 50, minTurns: 2 },
-      },
-    ])
-    expect(mock.log.requests('session/page')).toEqual([])
-    expect(remote.subagents.prompt.mock.calls.map(([request]) => request)).toEqual([
-      {
-        requestId: expect.any(String) as unknown as string,
-        childSessionId: S2,
-        delivery: 'queue',
-        content: [{ type: 'text', text: 'continue' }],
-        clientTimeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
-      },
-    ])
-    expect(mock.log.requests('session/page')).toEqual([])
-    expect(remote.session.prompt.mock.calls.map(([request]) => request)).toEqual([])
-    const listCalls = remote.session.projections.mock.calls.map(([request]) => request).length
-    manager.handleSessionStatus(S2, false)
-    expect(manager.getListSnapshot().projectionsBySession[S1]?.values.subagentCatalog?.[0]).toMatchObject({
-      id: S2,
-    })
-    expect(remote.session.projections.mock.calls.map(([request]) => request)).toHaveLength(listCalls)
-
-    manager.handleSessionRemoved(S2)
-    expect(manager.getListSnapshot().items.find(item => item.sessionId === S2)).toMatchObject({
-      origin: 'subagent', parentSessionId: S1, running: false,
-    })
-    expect(manager.get(S2).getSnapshot()).toMatchObject({
-      removed: false,
-      subagent: {
-        address: {
-          parentSessionId: S1, childSessionId: S2, mode: 'continuable',
-        },
-      },
-    })
-  })
-
-  it('resolves an unknown browsing mode from the child projection without changing parent membership', async ({ mock, start }) => {
-    mock.load(sessionWorld)
-    const client = await start()
-    const manager = new SessionManager(client.ctx.remote)
-    const entries = [{ id: S2, createdAt: 1, mode: 'unknown' as const }]
-    manager.handleControlFrame({ type: 'projection', sessionId: S1, changes: [{ key: 'subagentCatalog', val: entries }], seq: 0 })
-    const address = manager.subagentAddress(S2)!
-    expect(address).toEqual({ parentSessionId: S1, childSessionId: S2, mode: 'unknown' })
-    manager.resolveTarget(address)
-    const child = manager.get(S2)
-    expect(child.getSnapshot().subagent?.address.mode).toBe('unknown')
-    manager.handleControlFrame({
-      type: 'projection', sessionId: S2, seq: 0, changes: [
-        { key: 'subagent', val: { seq: SessionSeq(0), mode: 'continuable', label: 'repaired child' } },
-      ],
-    })
-    await child.open()
-    expect(child.getSnapshot().subagent?.address).toEqual({ ...address, mode: 'continuable' })
-    expect(manager.getListSnapshot().projectionsBySession[S1]?.values.subagentCatalog).toEqual(entries)
-    await manager.dispose()
-  })
-
-  it('publishes pushed membership without a catalog request or an instantiated parent', ({ mock, remote }) => {
-    const manager = makeManager(mock, remote)
-    manager.handleSessionAdded(summary(S2, { origin: 'subagent', parentSessionId: S1, running: true }))
-    manager.handleControlFrame({
-      type: 'projection', sessionId: S1, seq: 4, changes: [
-        { key: 'subagentCatalog', val: [{ id: S2, createdAt: 1, mode: 'continuable', label: 'worker' }] },
-      ],
-    })
-    expect(manager.getListSnapshot().projectionsBySession[S1]?.values.subagentCatalog).toEqual([
-      { id: S2, createdAt: 1, mode: 'continuable', label: 'worker' },
-    ])
-    expect(manager.subagentAddress(S2)).toEqual({ parentSessionId: S1, childSessionId: S2, mode: 'continuable' })
-    expect(remote.session.projections.mock.calls.map(([request]) => request)).toEqual([])
-  })
-
   it.for(['control', 'follow'] as const)('replaces cached projection hints with the %s baseline', async (source, { mock, remote, start }) => {
     mock.load(sessionWorld)
     remote.session.projections.mockResolvedValueOnce(ok({ kind: 'migration-required', values: {
       title: 'Cached title',
-      subagentCatalog: [{ id: S2, createdAt: 1, mode: 'unknown' }],
     } }))
     const client = await start()
     const manager = new SessionManager(client.ctx.remote)
@@ -972,14 +821,12 @@ describe('subagent catalogs', () => {
     await manager.refreshProjections(S1)
     expect(manager.getListSnapshot().projectionsBySession[S1]).toMatchObject({
       state: 'migration-required', error: null,
-      values: { title: 'Cached title', subagentCatalog: [{ id: S2, mode: 'unknown' }] },
+      values: { title: 'Cached title' },
     })
     expect(remote.session.follow).not.toHaveBeenCalled()
     const session = manager.get(S1)
-    expect(session.projections.seqOf('subagentCatalog')).toBeUndefined()
-    const baseline = { asOfSeq: 0, values: {
-      subagentCatalog: [{ id: S2, createdAt: 1, mode: 'one-shot' as const, label: 'Loaded child' }],
-    } }
+    expect(session.projections.seqOf('title')).toBeUndefined()
+    const baseline = { asOfSeq: 0, values: { title: 'Loaded title' } }
     if (source === 'control') {
       manager.handleControlFrame({ type: 'baseline', value: { projections: { [S1]: baseline } } })
     } else {
@@ -988,8 +835,8 @@ describe('subagent catalogs', () => {
     }
 
     expect(manager.getListSnapshot().projectionsBySession[S1]?.values).toEqual(baseline.values)
-    expect(session.projections.seqOf('subagentCatalog')).toBe(0)
-    expect(session.projections.get('title')).toBeUndefined()
+    expect(session.projections.seqOf('title')).toBe(0)
+    expect(session.projections.get('title')).toBe('Loaded title')
   })
 
   it.for(['control', 'follow'] as const)('keeps %s projections when a cached read arrives late', async (source, { mock, remote, start }) => {
@@ -999,10 +846,7 @@ describe('subagent catalogs', () => {
     const client = await start()
     const manager = new SessionManager(client.ctx.remote)
     const read = manager.refreshProjections(S1)
-    const baseline = { asOfSeq: 4, values: {
-      title: 'Loaded title',
-      subagentCatalog: [{ id: S2, createdAt: 1, mode: 'continuable' as const, label: 'Loaded child' }],
-    } }
+    const baseline = { asOfSeq: 4, values: { title: 'Loaded title' } }
     try {
       expect(remote.session.projections).toHaveBeenCalledOnce()
       if (source === 'control') {
@@ -1012,14 +856,15 @@ describe('subagent catalogs', () => {
         await manager.get(S1).open()
       }
       response.resolve(ok({ kind: 'migration-required', values: {
-        title: 'Cached title', subagentCatalog: [{ id: S2, createdAt: 1, mode: 'unknown' }],
+        title: 'Cached title',
       } }))
       await read
 
       expect(manager.getListSnapshot().projectionsBySession[S1]).toMatchObject({
         state: 'migration-required', error: null, values: baseline.values,
       })
-      expect(manager.get(S1).projections.seqOf('subagentCatalog')).toBe(4)
+      expect(manager.get(S1).projections.seqOf('title')).toBe(4)
+      expect(manager.get(S1).projections.get('title')).toBe('Loaded title')
     } finally {
       response.resolve(ok(null))
       await read
@@ -1027,55 +872,53 @@ describe('subagent catalogs', () => {
     }
   })
 
-  it('keeps newer pushed membership when the initial read returns an older baseline', async ({ mock, remote }) => {
+  it('keeps a newer pushed value when the initial read returns an older baseline', async ({ mock, remote }) => {
     const response = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.projections>>>()
     remote.session.projections.mockImplementation(() => response.promise)
     const manager = makeManager(mock, remote)
     const read = manager.refreshProjections(S1)
     manager.handleControlFrame({
       type: 'projection', sessionId: S1, seq: 5, changes: [
-        { key: 'subagentCatalog', val: [{ id: S2, createdAt: 1, mode: 'continuable', label: 'pushed' }] },
+        { key: 'title', val: 'pushed title' },
       ],
     })
-    response.resolve(ok({ kind: 'sequenced', asOfSeq: 3, values: { subagentCatalog: [] } }))
+    response.resolve(ok({ kind: 'sequenced', asOfSeq: 3, values: { title: 'stale title' } }))
     await read
-    expect(manager.getListSnapshot().projectionsBySession[S1]?.values.subagentCatalog?.[0]?.label).toBe('pushed')
+    expect(manager.getListSnapshot().projectionsBySession[S1]?.values.title).toBe('pushed title')
     expect(remote.session.projections.mock.calls.map(([request]) => request)).toHaveLength(1)
   })
 
-  it('retries a migration-deferred projection read and accepts the completed catalog', async ({ mock, remote }) => {
+  it('retries a migration-deferred projection read and accepts the completed values', async ({ mock, remote }) => {
     const manager = makeManager(mock, remote)
     remote.session.projections.mockResolvedValueOnce(ok({ kind: 'migration-required', values: {} }))
     await manager.refreshProjections(S1)
     expect(manager.getListSnapshot().projectionsBySession[S1]).toMatchObject({
       state: 'migration-required', values: {},
     })
-    remote.session.projections.mockResolvedValueOnce(ok({ kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [] } }))
+    remote.session.projections.mockResolvedValueOnce(ok({ kind: 'sequenced', asOfSeq: 0, values: { title: 'cold title' } }))
     await manager.refreshProjections(S1)
     expect(manager.getListSnapshot().projectionsBySession[S1]).toMatchObject({
-      state: 'ready', values: { subagentCatalog: [] },
+      state: 'ready', values: { title: 'cold title' },
     })
     expect(remote.session.projections).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps a pushed catalog when an earlier initial read reports the parent missing', async ({ mock, remote }) => {
+  it('keeps a pushed value when an earlier initial read reports the Session missing', async ({ mock, remote }) => {
     const response = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.projections>>>()
     remote.session.projections.mockImplementation(() => response.promise)
     const manager = makeManager(mock, remote)
     const read = manager.refreshProjections(S1)
     manager.handleControlFrame({
       type: 'projection', sessionId: S1, seq: 1, changes: [
-        { key: 'subagentCatalog', val: [{ id: S2, createdAt: 1, mode: 'one-shot' }] },
+        { key: 'title', val: 'pushed title' },
       ],
     })
     response.resolve(ok(null))
     await read
-    expect(manager.getListSnapshot().projectionsBySession[S1]?.values.subagentCatalog).toEqual([
-      { id: S2, createdAt: 1, mode: 'one-shot' },
-    ])
+    expect(manager.getListSnapshot().projectionsBySession[S1]?.values.title).toBe('pushed title')
   })
 
-  it('shares cold initial loading and reuses the loaded catalog when reopened', async ({ mock, remote }) => {
+  it('shares cold initial loading and reuses the loaded values when reopened', async ({ mock, remote }) => {
     const response = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.projections>>>()
     remote.session.projections.mockImplementation(() => response.promise)
     const manager = makeManager(mock, remote)
@@ -1083,7 +926,6 @@ describe('subagent catalogs', () => {
     expect(manager.refreshProjections(S1)).toBe(read)
     expect(manager.getListSnapshot().projectionsBySession[S1]?.state).toBe('loading')
     response.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: {
-      subagentCatalog: [{ id: S2, createdAt: 1, mode: 'one-shot' }],
       title: 'cold parent',
     } }))
     await read
@@ -1091,12 +933,12 @@ describe('subagent catalogs', () => {
     manager.handleSessionAdded(summary(S1))
     expect(manager.getListSnapshot().items[0]?.title).toBe('cold parent')
     expect(manager.getListSnapshot().projectionsBySession[S1]).toMatchObject({
-      values: { subagentCatalog: [{ id: S2, createdAt: 1, mode: 'one-shot' }] }, state: 'ready',
+      values: { title: 'cold parent' }, state: 'ready',
     })
     expect(remote.session.projections.mock.calls.map(([request]) => request)).toHaveLength(1)
   })
 
-  it('uses current Session status rather than the time an initial catalog read started', async ({ mock, remote }) => {
+  it('uses current Session status rather than the time an initial projection read started', async ({ mock, remote }) => {
     const response = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.projections>>>()
     remote.session.projections.mockImplementation(() => response.promise)
     const manager = makeManager(mock, remote)
@@ -1104,24 +946,20 @@ describe('subagent catalogs', () => {
     manager.handleSessionAdded(summary(S2, { origin: 'subagent', parentSessionId: S1 }))
     manager.handleSessionStatus(S2, true)
     response.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: {
-      subagentCatalog: [{ id: S2, createdAt: 1, mode: 'continuable', label: 'worker' }],
+      title: 'cold parent',
     } }))
     await read
     expect(manager.getListSnapshot().items.find(item => item.sessionId === S2)?.running).toBe(true)
     manager.handleSessionStatus(S2, false)
     expect(manager.getListSnapshot().items.find(item => item.sessionId === S2)?.running).toBe(false)
+    expect(manager.getListSnapshot().projectionsBySession[S1]?.values.title).toBe('cold parent')
     expect(remote.session.projections.mock.calls.map(([request]) => request)).toHaveLength(1)
   })
 
-  it('keeps completed unselected child metadata with its durable catalog row', ({ mock, remote }) => {
+  it('keeps completed unselected child metadata after removal', ({ mock, remote }) => {
     const manager = makeManager(mock, remote)
     manager.handleSessionAdded(summary(S2, { origin: 'subagent', parentSessionId: S1, running: true }))
     manager.handleControlFrame({ type: 'projection', sessionId: S2, changes: [{ key: 'title', val: 'finished child' }], seq: 2 })
-    manager.handleControlFrame({
-      type: 'projection', sessionId: S1, seq: 1, changes: [
-        { key: 'subagentCatalog', val: [{ id: S2, createdAt: 1, mode: 'one-shot' }] },
-      ],
-    })
     manager.handleSessionRemoved(S2)
     expect(manager.getListSnapshot().items[0]).toMatchObject({ title: 'finished child', running: false })
     expect(manager.getListSnapshot().items.find(item => item.sessionId === S2)?.running).toBe(false)
@@ -1138,29 +976,30 @@ describe('subagent catalogs', () => {
     const manager = makeManager(mock, remote)
     manager.handleControlFrame({
       type: 'projection', sessionId: S1, seq: 2, changes: [
-        { key: 'subagentCatalog', val: [{ id: S2, createdAt: 1, mode: 'one-shot' }] },
+        { key: 'title', val: 'pushed title' },
       ],
     })
     await manager.refreshProjections(S1)
-    expect(manager.getListSnapshot().projectionsBySession[S1]).toMatchObject({ state: 'error', values: { subagentCatalog: [{ id: S2 }] } })
-    remote.session.projections.mockImplementation(() => Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 2, values: { subagentCatalog: [] } })))
+    expect(manager.getListSnapshot().projectionsBySession[S1]).toMatchObject({ state: 'error', values: { title: 'pushed title' } })
+    remote.session.projections.mockImplementation(() => Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 2, values: { title: 'cold title' } })))
     await manager.refreshProjections(S1)
-    expect(manager.getListSnapshot().projectionsBySession[S1]).toMatchObject({ state: 'ready', values: { subagentCatalog: [{ id: S2 }] } })
+    expect(manager.getListSnapshot().projectionsBySession[S1]).toMatchObject({ state: 'ready', values: { title: 'pushed title' } })
   })
 
-  it('ignores a late response after parent removal without a trailing request', async ({ mock, remote }) => {
+  it('ignores a late response after Session removal without a trailing request', async ({ mock, remote }) => {
     const response = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.projections>>>()
     remote.session.projections.mockImplementation(() => response.promise)
     const manager = makeManager(mock, remote)
     const read = manager.refreshProjections(S1)
     manager.handleSessionRemoved(S1)
-    response.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [] } }))
+    response.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { title: 'late title' } }))
     await read
     expect(manager.getListSnapshot().items.some(item => item.sessionId === S1)).toBe(false)
+    expect(manager.getListSnapshot().projectionsBySession[S1]).toBeUndefined()
     expect(remote.session.projections.mock.calls.map(([request]) => request)).toHaveLength(1)
   })
 
-  it('represents a missing parent as an empty unavailable catalog', async ({ mock, remote }) => {
+  it('represents a missing Session as an empty unavailable snapshot', async ({ mock, remote }) => {
     remote.session.projections.mockImplementation(() => Promise.resolve(ok(null)))
     const manager = makeManager(mock, remote)
     await manager.refreshProjections(S1)
@@ -1493,13 +1332,13 @@ describe('connected generation', () => {
     }
   })
 
-  it.for([false, true])('refreshes an unselected cached catalog after offline activity changes: %s', async (running, { mock, remote }) => {
+  it.for([false, true])('refreshes an unselected cached read after offline activity changes: %s', async (running, { mock, remote }) => {
     let hostRunning = !running
     remote.session.list.mockImplementation(() => Promise.resolve(ok({ items: [
       summary(S1),
       summary(S2, { parentSessionId: S1, origin: 'subagent', running: hostRunning }),
     ] as never[] })))
-    remote.session.projections.mockImplementation(() => Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [{ createdAt: 1, id: S2, mode: 'continuable', label: 'worker' }] } })))
+    remote.session.projections.mockImplementation(() => Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { title: 'cold parent' } })))
     const manager = makeManager(mock, remote)
     try {
       await manager.refreshList()
@@ -1519,21 +1358,21 @@ describe('connected generation', () => {
     }
   })
 
-  it('starts a fresh catalog read on reconnect and ignores the previous response', async ({ mock, remote }) => {
+  it('starts a fresh projection read on reconnect and ignores the previous response', async ({ mock, remote }) => {
     const previous = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.projections>>>()
     remote.session.projections
       .mockReturnValueOnce(previous.promise)
-      .mockResolvedValue(ok({ kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [] } }))
+      .mockResolvedValue(ok({ kind: 'sequenced', asOfSeq: 0, values: { title: 'cold parent' } }))
     const manager = makeManager(mock, remote)
     try {
       const read = manager.refreshProjections(S1)
       manager.handleConnected()
       expect(remote.session.projections.mock.calls.map(([request]) => request)).toHaveLength(2)
-      previous.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [{ createdAt: 1, id: S2, mode: 'continuable', label: 'worker' }] } }))
+      previous.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { title: 'stale title' } }))
       await read
       await vi.waitFor(() => {
         expect(manager.getListSnapshot().projectionsBySession[S1]).toMatchObject({
-          values: {}, state: 'ready',
+          values: { title: 'cold parent' }, state: 'ready',
         })
       })
       expect(remote.session.projections.mock.calls.map(([request]) => request)).toHaveLength(2)
@@ -1578,9 +1417,7 @@ describe('connected generation', () => {
 
     manager.handleConnected()
     expect(manager.get(S2).getSnapshot().subagent).toEqual({ address })
-    parent.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [{ createdAt: 1,
-      id: S2, mode: 'continuable', label: 'worker',
-    }] } }))
+    parent.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { title: 'cold parent' } }))
 
     await vi.waitFor(() => {
       expect(remote.session.list.mock.calls.map(([request]) => request)).toHaveLength(1)

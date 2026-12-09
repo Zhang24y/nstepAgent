@@ -9,17 +9,13 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { TurnEndReason } from '@deepseek-ai/dsh-session/types'
-import type { TurnTokenUsage } from '../src/client/contract/chat-nodes.ts'
 import {
   sameTurnNavigationItem, turnNavigationItem,
 } from '../src/client/conversation-nodes/turn-navigation.ts'
 import { orderedVisibleChatNodes } from '../src/client/conversation-nodes/chat-snapshot-builder.ts'
 import { ChatTurnProcessProjector } from '../src/client/conversation-nodes/turn-process-presentation.ts'
 import { hasAssistantReplyContent } from '../src/client/contract/assistant-content.ts'
-import {
-  isSubagentDelegationTool, sameTurnProcessSpec,
-  type TurnProcessSpec,
-} from '../src/client/contract/turn-process.ts'
+import { sameTurnProcessSpec, type TurnProcessSpec } from '../src/client/contract/turn-process.ts'
 import { isAtOrOutside, type ChatGroupTree } from '../src/client/contract/group-tree.ts'
 
 const EMPTY: readonly never[] = []
@@ -71,10 +67,6 @@ function nodeSource(node: ChatConversationViewNode): unknown {
   if (node.kind === 'turn-tail') return (node.data as { readonly seq: number }).seq
   if (node.kind === 'turn-process') return node.data
   return node.data
-}
-
-function toolCallName(call: ToolCallBlock): string | null {
-  return 'kind' in call ? call.call?.name ?? null : call.name
 }
 
 class FixtureSource<Value> {
@@ -310,8 +302,6 @@ export function chatSnapshotFixture(input: {
   readonly turnEnds?: LegacyConversationSlice['turnEnds']
   /** End reasons by turn; absent turns end `completed`. */
   readonly turnEndReasons?: ReadonlyMap<number, TurnEndReason>
-  /** Per-turn usage buckets; production derives these from session events. */
-  readonly turnUsages?: ReadonlyMap<number, TurnTokenUsage> | undefined
 } = {}, previous?: ChatSnapshot): ChatSnapshot {
   const legacy: LegacyConversationSlice = {
     nodes: input.nodes ?? EMPTY,
@@ -455,14 +445,7 @@ export function chatSnapshotFixture(input: {
         ? assistants.filter(candidate => hasAssistantReplyContent(candidate.blocks)).length
         : assistants.filter(candidate => candidate.step < answer.step
           && hasAssistantReplyContent(candidate.blocks)).length,
-      toolCallCount: toolCalls.filter((call) => {
-        const name = toolCallName(call)
-        return name === null || !isSubagentDelegationTool(name)
-      }).length,
-      subagentCount: toolCalls.filter((call) => {
-        const name = toolCallName(call)
-        return name !== null && isSubagentDelegationTool(name)
-      }).length,
+      toolCallCount: toolCalls.length,
     }
     const previousSpec = dataStore.get('turn-process')
     const spec = previousSpec !== undefined && sameTurnProcessSpec(previousSpec, candidate)
@@ -499,7 +482,6 @@ export function chatSnapshotFixture(input: {
       return (location.kind === 'turn' || location.kind === 'step')
         && location.turn.turn === turnNumber
     })
-    const tokenUsage = input.turnUsages?.get(turnNumber)
     const tailData = {
       turn: turnNumber,
       seq: endSeq,
@@ -508,7 +490,6 @@ export function chatSnapshotFixture(input: {
       branchUnavailable: closing === null
         || preceding?.kind !== 'assistant-step'
         || (preceding.data as ReturnType<typeof assistantData>).finalNode.seq !== closing.finalNode.seq,
-      ...tokenUsage === undefined ? {} : { tokenUsage },
     }
     dataStore.set('turn-tail', tailData)
     nodes.push({

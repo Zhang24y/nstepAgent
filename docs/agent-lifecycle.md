@@ -15,16 +15,16 @@ sequenceDiagram
   participant LLM as ctx.llm
   participant Tools as ctx.tools
   participant Session
-  participant SDK as UI or SDK listener
+  participant Listener as UI or plugin listener
   User->>Agent: followup(content)
-  Agent-->>SDK: <code>agent/inbox/spliced</code>
-  Agent-->>SDK: <code>agent/inbox/inserted</code> { message }
+  Agent-->>Listener: <code>agent/inbox/spliced</code>
+  Agent-->>Listener: <code>agent/inbox/inserted</code> { message }
   Agent->>Driver: queued work wakes driver
-  Driver-->>SDK: <code>agent/status</code> running
+  Driver-->>Listener: <code>agent/status</code> running
   Driver->>Session: <code>turn/start</code>
   Note over Agent,Driver: claim pending next-step input plus one queued prompt
-  Driver-->>SDK: <code>agent/inbox/spliced</code> pure deletion
-  Driver-->>SDK: <code>agent/inbox/claimed</code> { message, turn } per message
+  Driver-->>Listener: <code>agent/inbox/spliced</code> pure deletion
+  Driver-->>Listener: <code>agent/inbox/claimed</code> { message, turn } per message
   Driver->>Tools: capture the root's entries as the step's ToolStep
   Driver->>Prompt: <code>system-prompt/assemble</code> waterfall with the ToolStep
   Driver->>Hooks: <code>agent/pre-step</code> waterfall
@@ -43,16 +43,16 @@ sequenceDiagram
   Driver->>Driver: derive and freeze request from the log
   Driver->>LLM: bound prepared call through <code>llm/stream</code> waterfall
   LLM-->>Driver: StreamChunk*
-  Driver-->>SDK: <code>agent/assistant-stream</code> chunk*
+  Driver-->>Listener: <code>agent/assistant-stream</code> chunk*
   alt final adapter or terminal in-band request failure
     Driver->>Session: <code>assistant/attempt</code>
-    Driver-->>SDK: <code>agent/assistant-stream</code> committed end
+    Driver-->>Listener: <code>agent/assistant-stream</code> committed end
     Driver->>Hooks: <code>agent/request-error</code> waterfall
     Hooks-->>Driver: return retry action or preserve the original error
     Note over Driver,LLM: retry in the open step: prepare and reconcile the same rendered assembly without repeating pre-step or users
   else model request succeeded
   Driver->>Session: <code>assistant/message</code>
-  Driver-->>SDK: <code>agent/assistant-stream</code> committed end
+  Driver-->>Listener: <code>agent/assistant-stream</code> committed end
   Driver->>Tools: classify pending call by executionMode
   loop barriers and bounded rolling pool, reclassify before start
     opt call starts
@@ -71,14 +71,14 @@ sequenceDiagram
   end
   opt next-step input is pending
     Driver-->>Driver: claim pending next-step input
-    Driver-->>SDK: <code>agent/inbox/claimed</code> { message, turn } per message
+    Driver-->>Listener: <code>agent/inbox/claimed</code> { message, turn } per message
     Driver->>Hooks: <code>agent/pre-step</code> waterfall
     Hooks-->>Driver: authoritative reject or enter(messages)
   end
   end
   end
   Driver->>Session: <code>turn/end</code>
-  Driver-->>SDK: <code>agent/status</code> idle
+  Driver-->>Listener: <code>agent/status</code> idle
 ```
 
 The `assistant/message` event records every successful provider call, including content-less and `max-tokens` finishes, and embeds the exact compact timed stream. Empty content stays out of derived history. A failed, retried, cancelled, or stream-error attempt that reaches settlement without a surface message records its stream as `assistant/attempt`. Live `agent/assistant-stream` chunk frames are transient; replay reads either durable settlement, and a hard process loss before settlement leaves no durable attempt stream.
@@ -87,6 +87,6 @@ The `assistant/message` event records every successful provider call, including 
 
 The returned `agent/pre-step` decision is authoritative; listeners wrapping `next()` preserve downstream messages and `startsRequestSeries` unless replacement is intentional. Steering and injected context pass through the same waterfall after a later claim operation takes their next-step batch.
 
-SDK users that need replayable transcript data should consume `session/event`; `agent/*` is the live coordination API for queue/status, prompt interception, request construction, steering, continuation, and errors.
+Listeners that need replayable transcript data should consume `session/event`; `agent/*` is the live coordination API for queue/status, prompt interception, request construction, steering, continuation, and errors.
 
 Maintenance mode: curated Mermaid sequence; exact event signatures live in the generated Cordis catalog.

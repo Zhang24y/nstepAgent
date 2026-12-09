@@ -43,7 +43,7 @@ kind: "package-reference"
 | `LearningTurnProcess` | `conversation.chat.node` 的 `turn-process` 键，优先级 −10 | 结束的一轮上方的那一行：正常结束的一轮不画任何东西，被停止或失败的一轮留一行说明。 |
 | `StepTailNote` | `conversation.chat.turnTail` 的 `learning-step-tail` | 一步的对话最后一轮下面的一行：标准都有证据时说可以完成了，「完成这一步」就在这里；一步做完后说做完了、下一步在哪——正在定、没定下来（按钮是「重试」，窄窗口下右栏看不见，这一行自己说）、在今天页，或者目标已完成、没有下一步；被支线搁置的一步说它先搁下了、补完支线会回来（按钮通向今天页），被换掉的一步说它已经换掉了，随支线一起结束的一步说支线结束了。 |
 | `LearningCardView` | `tool.call.toolview` 的 `show_card` | 学习对话每一轮收尾的那张卡片：带快捷回应的讲解、在页面上作答的题，或只有快捷回应的提问。 |
-| `Nothing` | `conversation.input.permission`、`conversation.input.model`；`conversation.composer.dock` 的 `activity`、`usage`；`conversation.input.overlay` 的 `command-popup`、`slash-menu`；`settings.general.group.display.item` 的 `permission`、`transcript-view`、`performance-usage`；`settings.general.group.updates.item` 的 `current-version`；优先级都是 −10 | 不画任何东西。每一处都顶替编码产品的一个控件。 |
+| `Nothing` | `conversation.input.overlay` 的 `slash-menu`；`settings.general.group.display.item` 的 `transcript-view`；优先级都是 −10 | 不画任何东西。每一处都顶替编码产品的一个控件。 |
 
 `main` 的两处注册一旦存在，这个包就选中今天面板，产品因此打开在今天页。组合替它关掉了界面自带的会话控制：`ui-workspace` 配 `sessionControls: false`，启动时不恢复对话，也不注册会话和工作区的快捷键；`ui-sidebar` 配 `newSession: false`，不提供新会话。
 
@@ -71,7 +71,7 @@ kind: "package-reference"
 
 ### 学习对话留下什么
 
-学习对话留下编辑器和发送按钮，只收文字。权限预设和按对话选模型的控件是编码产品的，因为模型只在「模型」页设一次，所以 `Nothing` 以优先级 −10 顶替这两个位置；输入框的指令菜单和按键触发的菜单里是文件、压缩、权限预设和按对话选模型，同样让位。输入框下方的速度和缓存读数也让位：第三项读数由组合把 `ui-conversation` 配成 `contextMeter: false` 关掉，添加按钮和一切收文件的入口由 `attachments: false` 关掉，`ui-attachment` 整行不挂载。设置里留下语言、外观、回车行为、快捷键、模型和学习数据；工具调用展示、默认权限、用量明细和已安装版本这几行同样让位。占位文案的 chain 注册按当前对话的种类说该写什么。
+学习对话留下编辑器和发送按钮，只收文字：组合把 `ui-conversation` 配成 `contextMeter: false`，关掉输入框下方的上下文用量读数；配成 `attachments: false`，关掉添加按钮和一切收文件的入口；按键触发的菜单里是文件、压缩和其他指令，同样让位，由 `Nothing` 以优先级 −10 顶替 `slash-menu` 这一层。设置里留下语言、外观、回车行为、快捷键、模型和学习数据；工具调用展示这一行同样让位。占位文案的 chain 注册按当前对话的种类说该写什么。
 
 编码产品在每轮结束处上方画的那一行——用时和展开这一轮过程的入口——同样让位：`LearningTurnProcess` 以优先级 −10 注册在它下面，正常结束的一轮上方不画任何东西，只向读屏软件播报一声。被停止或失败的一轮仍然留一行说明。最后一轮的下面，`StepTailNote`（`conversation.chat.turnTail` 的一个条目）在学习者有下一步可做时说明现在到哪了：标准都有通过证据的一步从这里完成，做完的一步从这里走向下一步。位置会告诉它这一轮是不是对话的最后一轮，它只在最后一轮下面出现。
 

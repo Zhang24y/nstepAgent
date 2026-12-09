@@ -1,6 +1,6 @@
-/** MCP admission, token retention, recovery files, and PTC forwarding together. */
+/** Token retention, recovery files, and PTC forwarding over text and image tool content. */
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { executeToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { defineContentToolFixture, executeModelToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -16,18 +16,15 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ImageAttachmentRef, SaveImageAttachment, StoredImageAttachment } from '@deepseek-ai/dsh-attachment'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
 import { LlmAdapter, LlmRuntime, type ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, StreamChunk, ImageBlock, LlmImageRequestPricing, LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, GenerateOptions, StreamChunk, ImageBlock, LlmImageRequestPricing, LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
 import { deepSeekImageTokens } from '@deepseek-ai/dsh-llm-deepseek'
 import { estimateContent } from '@deepseek-ai/dsh-token-meter/estimate'
-import { createMcpToolDefinition } from '@deepseek-ai/dsh-mcp-client'
 import { Session, type SessionId } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import LocalSpillStore from '@deepseek-ai/dsh-spill-local'
-import { PtcInspectableValue, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
+import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcRunRequest, PtcRunSpec, PtcRunResult } from '@deepseek-ai/dsh-ptc-runtime'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import * as SpillPolicy from '../src/index.ts'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWNgZGIGAAAOAAeCcsnOAAAAAElFTkSuQmCC', 'base64')
@@ -69,7 +66,10 @@ class VisionAdapter extends LlmAdapter {
   stream(_options: GenerateOptions): AsyncIterable<StreamChunk> { throw new Error('fixture does not stream') }
 }
 
-async function setup(content: JsonValue[], maxInlineTokens: number, mode: 'native' | 'ptc' = 'native') {
+/** One fresh durable image per call, as a producing tool admits one. */
+type ImageProducer = () => Promise<ImageBlock>
+
+async function setup(content: (image: ImageProducer) => Promise<ContentBlock[]>, maxInlineTokens: number, mode: 'native' | 'ptc' = 'native') {
   const root = await mkdtemp(join(tmpdir(), 'dsh-multimodal-spill-'))
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, root)
@@ -86,9 +86,10 @@ async function setup(content: JsonValue[], maxInlineTokens: number, mode: 'nativ
   await ctx.plugin(LlmRuntime)
   ctx.llm.registerAdapter(['vision'], new VisionAdapter())
   await ctx.plugin(SpillPolicy, { maxInlineTokens })
-  ctx.tools.register(createMcpToolDefinition(ctx, {
-    name: 'inspect', rawName: 'inspect', description: 'Return text and screenshots',
-    inputSchema: { type: 'object' }, call: async () => ({ content }),
+  const image: ImageProducer = async () => ({ type: 'image', attachment: await ctx.attachments.saveImage({ data: PNG, mediaType: 'image/png' }) })
+  ctx.tools.register(defineContentToolFixture({
+    name: 'inspect', description: 'Return text and screenshots', parameters: {},
+    async execute() { return content(image) },
   }))
   const session = Session.create(brandString<SessionId>('mixed-spill'))
   const agent = { ctx, session, options: { provider: 'vision', model: 'vision' } } as Agent
@@ -99,8 +100,7 @@ async function setup(content: JsonValue[], maxInlineTokens: number, mode: 'nativ
   return { ctx, execute, session, fsFiber }
 }
 
-const image = (): JsonValue => ({ type: 'image', data: PNG.toString('base64'), mimeType: 'image/png' })
-const text = (value: string): JsonValue => ({ type: 'text', text: value })
+const text = (value: string): ContentBlock => ({ type: 'text', text: value })
 
 async function savedResult(content: readonly { type: string; text?: string }[]): Promise<string> {
   const flattened = content.map(block => block.text ?? '').join('')
@@ -111,17 +111,11 @@ async function savedResult(content: readonly { type: string; text?: string }[]):
 
 describe('multimodal spill', () => {
   it('retains ordered end images and saves readable image addresses among the complete text', async () => {
-    const original = [text('A'), image(), text('B'.repeat(20000)), image(), text('C')]
-    const { execute } = await setup(original, 1000)
+    const { execute } = await setup(async image => [text('A'), await image(), text('B'.repeat(20000)), await image(), text('C')], 1000)
     const result = await execute()
     expect(result.isError).toBe(false)
-    if (result.isError) throw new Error('expected MCP success')
+    if (result.isError) throw new Error('expected tool success')
     expect(result.content.map(block => block.type)).toEqual(['text', 'image', 'text', 'image', 'text'])
-    const [first, second] = result.content.filter((block): block is ImageBlock => block.type === 'image')
-    expect(result.value).toEqual({ content: [
-      original[0], { ...original[1] as object, attachment: first!.attachment },
-      original[2], { ...original[3] as object, attachment: second!.attachment }, original[4],
-    ] })
     const saved = await savedResult(result.content)
     expect(saved).toContain('B'.repeat(20000))
     expect(saved).not.toContain(PNG.toString('base64'))
@@ -134,7 +128,7 @@ describe('multimodal spill', () => {
   })
 
   it('omits a middle image as a whole and leaves its address in the complete result', async () => {
-    const { execute } = await setup([text('A'.repeat(4000)), image(), text('C'.repeat(4000))], 200)
+    const { execute } = await setup(async image => [text('A'.repeat(4000)), await image(), text('C'.repeat(4000))], 200)
     const result = await execute()
     expect(result.content.every(block => block.type === 'text')).toBe(true)
     expect(JSON.stringify(result.content)).toContain('Omitted 1 images.')
@@ -142,7 +136,7 @@ describe('multimodal spill', () => {
   })
 
   it('keeps original images when their recovery paths cannot be resolved', async () => {
-    const { ctx, execute } = await setup([text('A'.repeat(4000)), image()], 200)
+    const { ctx, execute } = await setup(async image => [text('A'.repeat(4000)), await image()], 200)
     vi.spyOn(ctx.fs, 'processPathFromHostPath').mockReturnValue(undefined)
     const warning = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const result = await execute()
@@ -151,7 +145,7 @@ describe('multimodal spill', () => {
   })
 
   it('keeps original images when the route has no visual token calculator', async () => {
-    const { ctx, execute } = await setup([text('A'.repeat(4000)), image()], 200)
+    const { ctx, execute } = await setup(async image => [text('A'.repeat(4000)), await image()], 200)
     vi.spyOn(ctx.llm, 'imageRequestPricing').mockReturnValue(undefined)
     const warning = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const result = await execute()
@@ -160,7 +154,7 @@ describe('multimodal spill', () => {
   })
 
   it('preserves images after the execution filesystem is unmounted', async () => {
-    const { ctx, execute, fsFiber } = await setup([text('A'.repeat(4000)), image()], 200)
+    const { ctx, execute, fsFiber } = await setup(async image => [text('A'.repeat(4000)), await image()], 200)
     await fsFiber.dispose()
     const warning = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const result = await execute()
@@ -169,7 +163,7 @@ describe('multimodal spill', () => {
   })
 
   it('preserves direct programmatic image results without an active model route', async () => {
-    const { ctx } = await setup([], 200)
+    const { ctx } = await setup(async () => [], 200)
     const attachment = await ctx.attachments.saveImage({ data: PNG, mediaType: 'image/png' })
     ctx.tools.register(defineContentToolFixture({
       name: 'offline_image', description: 'Read a durable image', parameters: {},
@@ -183,7 +177,7 @@ describe('multimodal spill', () => {
   })
 
   it('preserves content when the image calculator loses an occurrence', async () => {
-    const { ctx, execute } = await setup([text('A'.repeat(4000)), image()], 200)
+    const { ctx, execute } = await setup(async image => [text('A'.repeat(4000)), await image()], 200)
     vi.spyOn(ctx.llm, 'imageRequestPricing').mockReturnValue({ priceImages: () => [] })
     const warning = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const result = await execute()
@@ -192,8 +186,7 @@ describe('multimodal spill', () => {
   })
 
   it.each([false, true])('forwards omitted-image recovery only for successful PTC results (failure: %s)', async (failure) => {
-    const original = [text('A'.repeat(4000)), image(), text('C'.repeat(4000))]
-    const { ctx, execute, session } = await setup(original, 200, 'ptc')
+    const { ctx, execute, session } = await setup(async image => [text('A'.repeat(4000)), await image(), text('C'.repeat(4000))], 200, 'ptc')
     if (failure) {
       const attachment = await ctx.attachments.saveImage({ data: PNG, mediaType: 'image/png' })
       ctx.on('tools/execute', async (exec, next) => {
@@ -212,15 +205,9 @@ describe('multimodal spill', () => {
       async run(spec: PtcRunSpec): Promise<PtcRunResult> {
         const binding = spec.bindings.find(item => item.global === 'tools')?.functions.inspect
         if (binding === undefined) throw new Error('missing inspect binding')
+        // A failed call rejects into the program; a successful one resolves before its content is finalized.
         if (failure) await expect(binding({})).rejects.toThrow('capture failed')
-        else {
-          const resolved = await binding({})
-          // The omitted image stays JSON: its reference is not part of the finalized content.
-          const omitted: unknown = expect.objectContaining({ mediaType: 'image/png' })
-          expect(resolved instanceof PtcInspectableValue ? resolved.value : resolved).toEqual({ content: [
-            original[0], { ...original[1] as object, attachment: omitted }, original[2],
-          ] })
-        }
+        else await binding({})
         return { output: [], value: 'complete' }
       }
     }

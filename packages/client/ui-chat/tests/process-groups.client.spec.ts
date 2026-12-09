@@ -211,9 +211,8 @@ describe('Definition-owned Chat process groups', () => {
 
   it.each([
     ['read', 'read'], ['read_image', 'readImage'], ['write', 'write'], ['edit', 'edit'], ['apply_patch', 'edit'],
-    ['run_code', 'code'], ['cua_run_code', 'code'],
-    ['todo_write', 'plan'], ['create_goal', 'plan'], ['update_goal', 'plan'], ['get_goal', 'plan'],
-    ['list_mcp_resources', 'tools'], ['list_mcp_resource_templates', 'tools'], ['read_mcp_resource', 'tools'],
+    ['run_code', 'code'],
+    ['browser_screenshot', 'tools'], ['show_card', 'tools'], ['submit_verification', 'tools'],
   ] as const)('%s keeps its activity category through preparation, dispatch, and result', (name, kind) => {
     const started = tool('call', 2, name)
     const args = new PartialArguments()
@@ -268,7 +267,7 @@ describe('Definition-owned Chat process groups', () => {
       location: { kind: 'turn', turn }, visibility: 'visible', groupTree: 'turn',
       data: {
         turn: 1, controlAnchorSeq: 1, processStartSeq: 1, answerAnchorSeq: null,
-        answerStep: null, inlineReasoning: false, messageCount: 0, toolCallCount: 1, subagentCount: 0,
+        answerStep: null, inlineReasoning: false, messageCount: 0, toolCallCount: 1,
       },
     }
     const h = harness([control, tool('first', 6), tool('after', 8)])
@@ -283,7 +282,7 @@ describe('Definition-owned Chat process groups', () => {
       location: { kind: 'turn', turn }, visibility: 'visible', groupTree: 'turn',
       data: {
         turn: 1, controlAnchorSeq: 6, processStartSeq: 1, answerAnchorSeq: null,
-        answerStep: null, inlineReasoning: false, messageCount: 0, toolCallCount: 1, subagentCount: 0,
+        answerStep: null, inlineReasoning: false, messageCount: 0, toolCallCount: 1,
       },
     }
     const h = harness([tool('reply', 6), control, tool('after', 8)])

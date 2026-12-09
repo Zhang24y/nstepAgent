@@ -12,20 +12,13 @@ function fixture(files: Record<string, string | Record<string, unknown>>): strin
   roots.push(root)
   for (const [relative, value] of Object.entries(files)) {
     const preset = /^preset:(.+)$/.exec(relative)
-    const path = join(root, preset === null ? relative : `packages/bundle/web-app/presets/${preset[1]}.patch.yml`)
+    const path = join(root, preset === null ? relative : `packages/bundle/nstep-app/presets/${preset[1]}.patch.yml`)
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, preset === null ? (typeof value === 'string' ? value : `${JSON.stringify(value, null, 2)}\n`) : JSON.stringify([{ insert: [{ name: '@deepseek-ai/dsh-agent-preset', config: { id: preset[1], plugins: typeof value === 'string' ? loadCordisYaml(value) : value } }] }]))
   }
   return root
 }
 
-const platforms = {
-  'linux-x64': { tag: 'manylinux_2_28_x86_64', executable: 'runtime-linux-x64' },
-  'linux-arm64': { tag: 'manylinux_2_28_aarch64', executable: 'runtime-linux-arm64' },
-  'macos-arm64': { tag: 'macosx_14_0_arm64', executable: 'runtime-macos-arm64' },
-  'macos-x64': { tag: 'macosx_14_0_x86_64', executable: 'runtime-macos-x64' },
-  'win-x64': { tag: 'win_amd64', executable: 'runtime-win-x64.exe' },
-}
 
 function workspace(root: string, name: string, manifest: Record<string, unknown>): void {
   const packageName = name.replace('@scope/', '')
@@ -45,7 +38,7 @@ describe('verifyRuntimeClosure', () => {
   })
 
   it('checks a private worker closure without requiring application presets', async () => {
-    const manifestPath = 'packages/ssh/ssh-helper-runtime/package.json'
+    const manifestPath = 'runtime/package.json'
     const root = fixture({ [manifestPath]: { name: 'helper', dependencies: { '@scope/worker': 'workspace:^' } } })
     workspace(root, '@scope/worker', { peerDependencies: { '@scope/peer': 'workspace:^' } })
     workspace(root, '@scope/peer', {})
@@ -56,8 +49,7 @@ describe('verifyRuntimeClosure', () => {
 
   it('requires only plugins active for each published target', async () => {
     const root = fixture({
-      'python/sdk-runtime/package.json': { name: 'runtime', dependencies: { '@scope/shared': 'workspace:^' } },
-      'python/sdk-runtime/platforms.json': platforms,
+      'runtime/package.json': { name: 'runtime', dependencies: { '@scope/shared': 'workspace:^' } },
       'preset:standard': `
 - id: tools
   name: cordis:group
@@ -77,7 +69,7 @@ describe('verifyRuntimeClosure', () => {
 `,
     })
 
-    const result = await verifyRuntimeClosure(root)
+    const result = await verifyRuntimeClosure(root, 'runtime/package.json')
 
     expect(result.presetCount).toBe(1)
     expect(result.failures).toEqual([
@@ -89,8 +81,7 @@ describe('verifyRuntimeClosure', () => {
 
   it('treats an unsupported disabled expression as active on every target', async () => {
     const root = fixture({
-      'python/sdk-runtime/package.json': { name: 'runtime', dependencies: {} },
-      'python/sdk-runtime/platforms.json': platforms,
+      'runtime/package.json': { name: 'runtime', dependencies: {} },
       'preset:standard': `
 - id: conditional
   name: '@scope/conditional'
@@ -98,7 +89,7 @@ describe('verifyRuntimeClosure', () => {
 `,
     })
 
-    const result = await verifyRuntimeClosure(root)
+    const result = await verifyRuntimeClosure(root, 'runtime/package.json')
 
     expect(result.failures).toEqual([
       'standard preset -> @scope/conditional (linux-arm64, linux-x64, macos-arm64, macos-x64, win-x64)',
@@ -107,8 +98,7 @@ describe('verifyRuntimeClosure', () => {
 
   it('does not interpret an ordinary plugin array config as nested Loader entries', async () => {
     const root = fixture({
-      'python/sdk-runtime/package.json': { name: 'runtime', dependencies: { '@scope/plugin': 'workspace:^' } },
-      'python/sdk-runtime/platforms.json': platforms,
+      'runtime/package.json': { name: 'runtime', dependencies: { '@scope/plugin': 'workspace:^' } },
       'preset:standard': `
 - id: plugin
   name: '@scope/plugin'
@@ -117,22 +107,21 @@ describe('verifyRuntimeClosure', () => {
 `,
     })
 
-    const result = await verifyRuntimeClosure(root)
+    const result = await verifyRuntimeClosure(root, 'runtime/package.json')
 
     expect(result.failures).toEqual([])
   })
 
   it('requires preset plugins to be linked from the workspace', async () => {
     const root = fixture({
-      'python/sdk-runtime/package.json': { name: 'runtime', dependencies: { '@scope/plugin': '1.2.3' } },
-      'python/sdk-runtime/platforms.json': platforms,
+      'runtime/package.json': { name: 'runtime', dependencies: { '@scope/plugin': '1.2.3' } },
       'preset:standard': `
 - id: plugin
   name: '@scope/plugin'
 `,
     })
 
-    const result = await verifyRuntimeClosure(root)
+    const result = await verifyRuntimeClosure(root, 'runtime/package.json')
 
     expect(result.failures).toEqual([
       'standard preset -> @scope/plugin [runtime dependency is "1.2.3"; expected workspace:] (linux-arm64, linux-x64, macos-arm64, macos-x64, win-x64)',
@@ -141,36 +130,28 @@ describe('verifyRuntimeClosure', () => {
 
   it('fails when no shipped preset is discovered', async () => {
     const root = fixture({
-      'python/sdk-runtime/package.json': { name: 'runtime', dependencies: {} },
-      'python/sdk-runtime/platforms.json': platforms,
+      'runtime/package.json': { name: 'runtime', dependencies: {} },
     })
 
-    const result = await verifyRuntimeClosure(root)
+    const result = await verifyRuntimeClosure(root, 'runtime/package.json')
 
     expect(result.presetCount).toBe(0)
     expect(result.failures).toEqual([
-      'no agent presets matched packages/bundle/web-app/presets/*.patch.yml',
+      'no agent presets matched packages/bundle/nstep-app/presets/*.patch.yml',
     ])
   })
 
-  it('fails when the runtime platform manifest has no targets', async () => {
-    const root = fixture({
-      'python/sdk-runtime/package.json': { name: 'runtime', dependencies: {} },
-      'python/sdk-runtime/platforms.json': {},
-      'preset:standard': '[]\n',
-    })
+  it('fails when the preset corpus is empty', async () => {
+    const root = fixture({ 'runtime/package.json': { name: 'runtime', dependencies: {} } })
 
-    const result = await verifyRuntimeClosure(root)
+    const result = await verifyRuntimeClosure(root, 'runtime/package.json')
 
-    expect(result.failures).toEqual([
-      'python/sdk-runtime/platforms.json defines no runtime targets',
-    ])
+    expect(result.failures).toEqual(['no agent presets matched packages/bundle/nstep-app/presets/*.patch.yml'])
   })
 
   it('retains the required workspace-peer closure check', async () => {
     const root = fixture({
-      'python/sdk-runtime/package.json': { name: 'runtime', dependencies: { '@scope/root': 'workspace:^' } },
-      'python/sdk-runtime/platforms.json': platforms,
+      'runtime/package.json': { name: 'runtime', dependencies: { '@scope/root': 'workspace:^' } },
       'preset:minimal': '[]\n',
     })
     workspace(root, '@scope/root', {
@@ -180,7 +161,7 @@ describe('verifyRuntimeClosure', () => {
     workspace(root, '@scope/required', {})
     workspace(root, '@scope/optional', {})
 
-    const result = await verifyRuntimeClosure(root)
+    const result = await verifyRuntimeClosure(root, 'runtime/package.json')
 
     expect(result.workspacePackageCount).toBe(1)
     expect(result.failures).toEqual(['runtime -> @scope/root -> @scope/required'])

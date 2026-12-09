@@ -1,13 +1,12 @@
 /**
- * Enforced JSON Schema subset shared by tool outputs, generated PTC mode
- * types, subagents, and workflows. The subset accepts any JSON root, an
- * annotation-only schema for unconstrained JSON, one scalar `type`, object
- * `properties`/`required`/boolean `additionalProperties`, array `items`,
- * type-correct scalar `enum`/`const`, and exact-one `oneOf`.
+ * Enforced JSON Schema subset shared by tool outputs, tool parameter schemas,
+ * and the PTC tool registry's generated mode types. The subset accepts any
+ * JSON root, an annotation-only schema for unconstrained JSON, one scalar
+ * `type`, object `properties`/`required`/boolean `additionalProperties`, array
+ * `items`, type-correct scalar `enum`/`const`, and exact-one `oneOf`.
  *
  * Unsupported or misplaced keywords reject rather than being accepted without
- * enforcement. Consumers that require an object root apply
- * {@link assertObjectJsonSchema} before accepting input.
+ * enforcement.
  * @module dsh-tools/json-schema
  */
 
@@ -55,7 +54,7 @@ export interface JsonSchemaNode {
   examples?: JsonValue
 }
 
-/** A consumer-constrained object-rooted schema. */
+/** A schema constrained to an object root; the form of every tool parameter schema. */
 export type ObjectJsonSchema = JsonSchemaNode & { type: 'object' }
 
 /**
@@ -378,29 +377,13 @@ function checkSchemaNode(root: unknown, rootPath: string, violations: string[], 
 /**
  * Assert that an arbitrary raw schema uses only the enforced subset.
  * Annotation-only schemas are accepted as the standard unconstrained-JSON
- * form; callers that require an object root use {@link assertObjectJsonSchema}.
+ * form.
  * @param schema - untrusted raw JSON Schema.
  * @returns Assertion that the schema belongs to the supported subset.
  */
 export function assertSupportedJsonSchema(schema: unknown): asserts schema is JsonSchemaNode {
   const violations: string[] = []
   checkSchemaNode(schema, 'schema', violations, new Set())
-  if (violations.length > 0) throw new JsonSchemaError(violations)
-}
-
-/**
- * Assert the enforced subset plus the object-root constraint retained by
- * subagent and workflow structured outputs.
- * @param schema - untrusted caller-supplied schema.
- * @returns Assertion that the schema belongs to the supported subset and has an object root.
- */
-export function assertObjectJsonSchema(schema: unknown): asserts schema is ObjectJsonSchema {
-  const violations: string[] = []
-  checkSchemaNode(schema, 'schema', violations, new Set())
-  if (violations.length === 0
-    && (!isJsonSchemaRecord(schema) || !Object.hasOwn(schema, 'type') || schema.type !== 'object')) {
-    violations.push('schema.type must be "object" (structured output is object-rooted)')
-  }
   if (violations.length > 0) throw new JsonSchemaError(violations)
 }
 

@@ -76,7 +76,7 @@ const footer = formatRetentionNotice(
 
 ### 按字符预算截断预览
 
-`truncateWithoutSplittingSurrogatePair` 按 UTF-16 码元限制预览文本。切口落在代理对内部时丢弃不成对的半个码元，而不是返回孤立高位代理项，因此保留文本仍是前缀。持久 `bash`、`pwsh` 与 `str_replace_editor` 用它处理各自的字符预算预览；截断提示与 `incomplete` 前缀仍由各工具自行负责。
+`truncateWithoutSplittingSurrogatePair` 按 UTF-16 码元限制预览文本。切口落在代理对内部时丢弃不成对的半个码元，而不是返回孤立高位代理项，因此保留文本仍是前缀。渲染字符预算预览的调用方自行负责其截断提示。
 
 ### `truncated` 意味着什么
 
@@ -88,9 +88,8 @@ const footer = formatRetentionNotice(
 |---|---|---|
 | `glob` | `ItemRetainer`，`head` | spill 文件收集、路径映射、已跳过候选项、`incomplete` |
 | `grep` | `ItemRetainer`，`head` | spill 文件收集、逐匹配预览截断、分组、排序 |
-| `bash` | `TextRetainer`，`tail` 或 `headTail` | spill 文件、退出状态、信号、超时、后台任务 |
-| `web_fetch` | `TextRetainer`，`head` 或 `headTail` | 提供方与资源上限、错误状态 |
-| `web_search` | `ItemRetainer`，`head` | 「来源已达上限」通知措辞与提供方事实 |
+| `job_output` | `TextRetainer`，`tail` 或 `head` | 等待处理、流式与最终输出的区分、状态行 |
+| 会话引用快照 | `TextRetainer`，`headTail` | 省略字节数提示与全文的保存 |
 
 `read` 不属于本库：它的行窗口分页（`offset`/`limit`、行号、`totalLines`）是文件专属渲染器，单个省略计数无法表示该窗口的两侧。
 

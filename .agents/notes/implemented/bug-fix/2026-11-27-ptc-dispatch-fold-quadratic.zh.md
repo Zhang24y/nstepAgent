@@ -8,7 +8,7 @@ Status: implemented
 
 在 Web GUI 中打开一个真实的 computer-use Session 时，对话要等数秒才出现。会话 JSONL 解压后有 50,294 个事件，其中 49,258 个是嵌套 PTC 分发事件：24,629 个 `tool/ptc-dispatch-start` 和 24,629 个 `tool/ptc-dispatch`，单个父调用下最多有 20,480 个子调用。客户端以 `maxMessages: 500` 和 `turnWindow { minMessages: 50, minTurns: 2 }` 请求有界尾部，实际窗口却有 50,260 个事件，几乎是整个日志。[Chat Tool Definition](../../../../packages/client/ui-chat/src/client/conversation-nodes/tool.ts) 折叠该窗口用时 8,950 ms。它的 `updateDispatch` 对每个分发事件都用 `findIndex` 查找子调用、复制父调用的整个子节点数组，并把全部父子关系复制进新的 `Map`，因此单个父调用下 n 个子调用的成本为 O(n²)。
 
-[Trajectory Tool Definition](../../../../packages/client/ui-trajectory/src/client/trajectory-tool-definition.ts) 有同样的结构。它的 `updateDispatch` 对每个分发事件都用 `indexOf` 搜索父调用的子调用 id 列表并复制调用 Map；首次挂载时还复制子节点 Map、父节点 Map 和父调用的子调用 id 列表。每个根 `tool/result` 再复制一次调用 Map。[Web 组合](../../../../packages/bundle/web-app/cordis.patch.yml)默认启用 ui-trajectory，而 Assembler 无论目标是否激活都会更新所有已注册的 Definition，因此这项成本作用于每次打开 Chat，而不仅是 Trajectory 标签页。
+Trajectory Tool Definition 有同样的结构。它的 `updateDispatch` 对每个分发事件都用 `indexOf` 搜索父调用的子调用 id 列表并复制调用 Map；首次挂载时还复制子节点 Map、父节点 Map 和父调用的子调用 id 列表。每个根 `tool/result` 再复制一次调用 Map。[Web 组合](../../../../packages/bundle/web-app/cordis.patch.yml)默认启用 ui-trajectory，而 Assembler 无论目标是否激活都会更新所有已注册的 Definition，因此这项成本作用于每次打开 Chat，而不仅是 Trajectory 标签页。
 
 ## 决策
 
@@ -20,7 +20,7 @@ Trajectory 的树保留该 Definition 原有的索引：一个按调用 id 保�
 
 两个目标发布出的 Tool 调用块都持有自己的数组，绝不与分发树共享引用，下游代码保留不可变值语义。每个事件按逻辑 `seq` 顺序只折叠一次。
 
-[conversation-fold 基准](../../../../benchmarks/conversation-fold/conversation-fold.bench.client.ts)的用例 `conversation-fold/ptc-dispatch-fan-out` 运行其 [worker](../../../../benchmarks/conversation-fold/conversation-fold.worker.client.ts) 的 `ptc` 入口。worker 在 Chat Definitions 之外注册 Trajectory Tool Definition 和 Trajectory 视图，与默认 Web 组合一致。用例合成两个根调用，每个根调用有 10,000 个已结算的嵌套分发：每个子调用包含一个 start 事件和一个 settle 事件，共 40,004 个事件。它分别在激活 Chat 和激活 Trajectory 时各折叠窗口三次，各取最快样本。它断言每个目标的快照都包含 20,000 个子调用且全部为已结算 tool-result。两个目标共用一个 100 ms 的参考机预期，经 `ciTimeBudget(100)` 得到 250 ms 预算，即共享的 2× CI 时间倍率与 1.25× 余量。[前端性能预算](../testing/2026-09-06-frontend-performance-budgets.zh.md)记录将此用例列入 conversation-fold 基准。
+conversation-fold 基准的用例 `conversation-fold/ptc-dispatch-fan-out` 运行其 worker 的 `ptc` 入口。worker 在 Chat Definitions 之外注册 Trajectory Tool Definition 和 Trajectory 视图，与默认 Web 组合一致。用例合成两个根调用，每个根调用有 10,000 个已结算的嵌套分发：每个子调用包含一个 start 事件和一个 settle 事件，共 40,004 个事件。它分别在激活 Chat 和激活 Trajectory 时各折叠窗口三次，各取最快样本。它断言每个目标的快照都包含 20,000 个子调用且全部为已结算 tool-result。两个目标共用一个 100 ms 的参考机预期，经 `ciTimeBudget(100)` 得到 250 ms 预算，即共享的 2× CI 时间倍率与 1.25× 余量。前端性能预算记录将此用例列入 conversation-fold 基准。
 
 ## 校准
 
@@ -52,4 +52,4 @@ Trajectory 的树保留该 Definition 原有的索引：一个按调用 id 保�
 
 任一逐事件复制回归时，该用例都会在一次基准运行内让 CI 失败。它覆盖冷折叠中两个根调用下的已结算嵌套分发；不覆盖每次分发后都重新发布的实时追加、仍在流式到达的分发事件、错误结果或接近 256 层深度上限的调用树。墙钟预算仍需在新参考机上重新校准；250 ms 的 CI 预算来自共享倍率，而不是本用例的托管实测。
 
-现有 1,066 项 ui-chat 测试（包括 [turns 与 tool-call-tree](../../../../packages/client/ui-chat/tests/tool-call-tree.client.spec.ts)）和现有 ui-trajectory 测试全部通过。[Trajectory 对话 Definition 测试](../../../../packages/client/ui-trajectory/tests/conversation-definitions.client.spec.ts)新增挂载顺序、重复 start、环、改挂父调用、收养游离子树以及由结果重建根调用的用例；这些用例在逐事件复制实现上同样通过。两个 Definition 文件都因 `vitest.config.ts` 对 ui-chat 对话节点和 ui-trajectory 源码的排除项而不在逐文件覆盖率门禁内；用各自包的测试测量，`tool.ts` 行覆盖率为 98.56%，`trajectory-tool-definition.ts` 为 97.84%，其余缺口是防御性路径和非分发路径。真实会话日志仅用于本地诊断，没有任何日志内容进入仓库或 fixture。
+现有 1,066 项 ui-chat 测试（包括 [turns 与 tool-call-tree](../../../../packages/client/ui-chat/tests/tool-call-tree.client.spec.ts)）和现有 ui-trajectory 测试全部通过。Trajectory 对话 Definition 测试新增挂载顺序、重复 start、环、改挂父调用、收养游离子树以及由结果重建根调用的用例；这些用例在逐事件复制实现上同样通过。两个 Definition 文件都因 `vitest.config.ts` 对 ui-chat 对话节点和 ui-trajectory 源码的排除项而不在逐文件覆盖率门禁内；用各自包的测试测量，`tool.ts` 行覆盖率为 98.56%，`trajectory-tool-definition.ts` 为 97.84%，其余缺口是防御性路径和非分发路径。真实会话日志仅用于本地诊断，没有任何日志内容进入仓库或 fixture。

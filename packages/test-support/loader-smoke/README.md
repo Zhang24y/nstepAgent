@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh-loader-smoke` to boot an application fixture from its real bin and `cordis.yml` in an isolated temporary directory, with captured output and cleanup. `runFixtureTurn` drives one task through the configured root agent and returns the final assistant text plus token usage. Tests can select zero-build source execution or built-package execution, so local and CI smoke tests use the intended consumer path for each environment. This support-tier library is for test authors, not product integrations.
+Use `dsh-loader-smoke` to boot an application fixture from its real bin and `cordis.yml` in an isolated temporary directory, with captured output and cleanup. `runFixtureTurn` drives one task through the configured root agent and returns the final assistant text plus token usage. Tests can select zero-build source execution or built-package execution, so a dev run and the built-package check each use their intended consumer path. This support-tier library is for test authors, not product integrations.
 
 ## Table of Contents
 
@@ -53,7 +53,7 @@ Profile integration drivers use the repository-only `tests/fixtures/production-p
 
 ### Source or built mode
 
-`resolveExampleLaunch` picks the artifact an example bin boots from. `src` mode runs the bin under tsx with `TSX_TSCONFIG_PATH` set, so workspace imports resolve through the tsconfig `paths` map — the zero-build dev path. `lib` mode runs the built `lib/` bin under plain Node, so bare package plugins resolve through real package `exports`, exactly as an installed consumer resolves them. The mode comes from an explicit value or `DSH_EXAMPLE_MODE` (CI sets `lib`, dev leaves it unset); anything else fails loud.
+`resolveExampleLaunch` picks the artifact an example bin boots from. `src` mode runs the bin under tsx with `TSX_TSCONFIG_PATH` set, so workspace imports resolve through the tsconfig `paths` map — the zero-build dev path. `lib` mode runs the built `lib/` bin under plain Node, so bare package plugins resolve through real package `exports`, exactly as an installed consumer resolves them. The mode comes from an explicit value or `DSH_EXAMPLE_MODE` (the `test:expected` gate sets `lib`, a plain dev run leaves it unset); anything else fails loud.
 
 ### What can go wrong
 
@@ -92,9 +92,8 @@ The harness is built on one separation: the smoke runs in a child process under 
 
 Read these pages when the package-level contract is not enough. They move from the harness to the composition it boots and the fixtures it serves.
 
-- [llm-replay](../llm-replay/README.md) — the keyless model fixture smoke compositions mount to run without a provider key.
 - [Agent package](../../core/agent/README.md) — the root agent `runFixtureTurn` drives.
-- [Testing policy](../../../docs/testing.md) — the keyless snapshot and smoke tiers.
+- [Testing policy](../../../docs/testing.md) — the test tiers and how specs execute.
 - [Test-support group map](../README.md) — sibling harnesses and support packages.
 
 -----

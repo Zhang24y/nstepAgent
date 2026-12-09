@@ -32,7 +32,7 @@ Rejected or cancelled preparation commits nothing. A later assembly compares cur
 
 Ordinary route, tool, request-series and restart changes do not consolidate instructions. This preserves the [unchanged-prefix guarantee](../bug-fix/2026-10-22-series-start-unchanged-prompt-prefix.md) and the timing of guidance. All retained system messages count as system tokens; adapters preserve additions through native system messages, reminders or a combined system field. The [surface-node representation](2026-09-02-system-prompt-as-surface-node.md) remains the durable representation.
 
-Plan mode retains conditional policy and changes a separate status section on exit and reentry, avoiding repeated policy text. User-switch notices follow committed user-selected transitions, not request headers: headers describe request configuration and need not change with system sections. Cancelled selections emit no notice; approved tool exits use their tool result. Initial entry and committed idle transitions are announced without a second last-announced mode.
+User-switch notices follow committed user-selected transitions, not request headers: headers describe request configuration and need not change with system sections. Cancelled selections emit no notice; approved tool exits use their tool result. Initial entry and committed idle transitions are announced without a second last-announced mode.
 
 ## Alternatives considered
 

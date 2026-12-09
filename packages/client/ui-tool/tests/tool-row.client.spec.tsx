@@ -9,7 +9,6 @@ import { cleanup, fireEvent, render } from '@testing-library/react'
 import type { StartedToolCall, ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
-import { localizeAutoReviewDenial, normalizeAutoReviewReason } from '../src/client/tool/models/auto-review-denial.ts'
 import {
   classifyTool, formatToolBody, resultText, toolRowModel,
 } from '../src/client/tool/models/tool-call-model.ts'
@@ -50,51 +49,25 @@ describe('tool-call-model', () => {
     expect(classifyTool('bash')).toBe('bash')
     expect(classifyTool('pwsh')).toBe('bash')
     expect(classifyTool('read')).toBe('read')
-    expect(classifyTool('web_fetch')).toBe('read')
-    expect(classifyTool('web_search')).toBe('search')
+    expect(classifyTool('read_image')).toBe('read')
     expect(classifyTool('grep')).toBe('search')
+    expect(classifyTool('glob')).toBe('search')
     expect(classifyTool('write')).toBe('write')
     expect(classifyTool('edit')).toBe('edit')
+    expect(classifyTool('apply_patch')).toBe('edit')
     expect(classifyTool('run_code')).toBe('code')
-    expect(classifyTool('cua_run_code')).toBe('code')
-    expect(classifyTool('cua_run_code_extra')).toBe('others')
-    expect(classifyTool('cordis_runtime_inspect')).toBe('read')
-    // The v3 run-control verbs: `others` is the decided intent, not an
-    // unclassified default (there is no program to show and no file to open).
-    expect(classifyTool('cordis_run')).toBe('others')
-    expect(classifyTool('cordis_stop')).toBe('others')
-    expect(classifyTool('cordis_undefine')).toBe('others')
-    expect(classifyTool('todo_write')).toBe('others')
+    // Tools without an entry, such as the browser and learning tools, use the generic row.
+    expect(classifyTool('browser_open')).toBe('others')
+    expect(classifyTool('show_card')).toBe('others')
   })
 
-  it('names each cordis verb instead of leaving it a bare tool call', () => {
-    // Every define/run pair the model makes puts a row in the flow, so the
-    // generic "Tool call · cordis_run · dyn-1" fallback is user-visible slop.
-    const titleOf = (name: string) => toolRowModel(name, running({ name, argsRaw: '{"id":"dyn-1"}' }))
-    expect(t(titleOf('cordis_run').titleKey)).toBe('运行 Cordis 插件')
-    expect(t(titleOf('cordis_stop').titleKey)).toBe('停止 Cordis 插件')
-    expect(t(titleOf('cordis_undefine').titleKey)).toBe('移除 Cordis 插件')
-    // An owned title takes the tool name out of the summary slot, leaving the
-    // package id as the only mutable text.
-    expect(titleOf('cordis_run').summary).toBe('dyn-1')
-  })
-
-  it('leaves cordis_define to its own keyed toolview', () => {
-    // ui-cordis registers a keyed `tool.call.toolview` entry for cordis_define,
-    // and a keyed hit replaces the generic row (this model is only reached
-    // through the dispatch fallback). A mapping here would be unreachable, and a
-    // title here would be a second answer to what the card already renders.
-    const model = toolRowModel('cordis_define', running({ name: 'cordis_define', argsRaw: '{"name":"clock"}' }))
-    expect(model.variant).toBe('others')
-    expect(t(model.titleKey)).toBe('工具调用')
-  })
-
-  it('renders cordis mount verbs no shipped tool implements as generic calls', () => {
-    // No shipped tool implements these cordis mount verbs, so a mapping would
-    // be unreachable.
-    expect(classifyTool('cordis_mount')).toBe('others')
-    expect(t(toolRowModel('cordis_mount', running({ name: 'cordis_mount', argsRaw: '{}' })).titleKey)).toBe('工具调用')
-    expect(t(toolRowModel('cordis_unmount', running({ name: 'cordis_unmount', argsRaw: '{}' })).titleKey)).toBe('工具调用')
+  it('names the background-job tools without putting the wire name in the summary', () => {
+    const job = toolRowModel('job_list', running({ name: 'job_list', argsRaw: '{"n":1}' }))
+    expect(t(job.titleKey)).toBe('查看后台任务')
+    expect(job.summary).toBe('{"n":1}')
+    const generic = toolRowModel('browser_open', running({ name: 'browser_open', argsRaw: '{"n":1}' }))
+    expect(t(generic.titleKey)).toBe('工具调用')
+    expect(generic.summary).toBe('browser_open · {"n":1}')
   })
 
   it('gives the pwsh shell row the bash family treatment and localized command title', () => {
@@ -118,12 +91,12 @@ describe('tool-call-model', () => {
   })
 
   it.each([
-    { name: 'web_search', variant: 'search', prefix: '' },
+    { name: 'grep', variant: 'search', prefix: '' },
     { name: 'custom-tool', variant: 'others', prefix: 'custom-tool · ' },
   ])('prefers description for $variant summaries and retains the raw-argument fallback', ({ name, variant, prefix }) => {
     for (const withDescription of [true, false]) {
       const argsRaw = JSON.stringify({
-        query: 'First argument',
+        pattern: 'First argument',
         ...withDescription ? { description: 'Preferred description\nSecond line' } : {},
       })
       for (const block of [running({ name, argsRaw }), result({ call: { name, argsRaw } })]) {
@@ -147,19 +120,10 @@ describe('tool-call-model', () => {
     expect(toolRowModel('', running({ argsRaw: '' })).summary).toBe('c1')
   })
 
-  it('joins multi-query web search arguments in the summary', () => {
-    expect(toolRowModel('web_search', running({
-      name: 'web_search',
-      argsRaw: '{"queries":["first query","second\\nquery"]}',
-    })).summary).toBe('first query, second')
-  })
-
   it('exposes filePath for path/file_path args and skips URL-only reads', () => {
     expect(toolRowModel('read', result({ call: { name: 'read', argsRaw: '{"path":"src/a.ts"}' } })).filePath).toBe('src/a.ts')
     expect(toolRowModel('write', result({ call: { name: 'write', argsRaw: '{"file_path":"src/a.ts"}' } })).filePath).toBe('src/a.ts')
     expect(toolRowModel('edit', result({ call: { name: 'edit', argsRaw: '{"file_path":"src/a.ts"}' } })).filePath).toBe('src/a.ts')
-    expect(toolRowModel('web_fetch', running({ name: 'web_fetch', argsRaw: '{"url":"https://example.com"}' })).filePath)
-      .toBeUndefined()
     expect(toolRowModel('bash', running()).filePath).toBeUndefined()
   })
 
@@ -181,7 +145,7 @@ describe('tool-call-model', () => {
       expect(model.summary).toBe('note.txt')
       const openFile = vi.fn()
       const view = render(<GenericToolCard
-        getFileTriggerProps={() => ({})} useDisclosure={useDisclosure} phase="result" callId="c1" toolName={name} block={block} cwd={cwd} openFile={openFile} loadImage={vi.fn(async () => '')} t={t} />)
+        getFileTriggerProps={() => ({})} useDisclosure={useDisclosure} phase="result" callId="c1" toolName={name} block={block} cwd={cwd} openFile={openFile} t={t} />)
       fireEvent.click(view.getByText('note.txt'))
       expect(openFile).toHaveBeenCalledWith('/workspace/b/note.txt')
       view.unmount()
@@ -291,72 +255,6 @@ describe('tool-call-model', () => {
     expect(toolRowModel('bash', result({ content: [], isError: true })).errorSummary).toBeNull()
     expect(toolRowModel('bash', running()).errorSummary).toBeNull()
   })
-
-  it('derives Auto-review denial only from the exact structured error identity', () => {
-    const denied = result({
-      parentCallId: 'outer:code:1',
-      isError: true,
-      error: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED', reason: ' raw\nreason ' },
-    })
-    expect(toolRowModel('bash', denied).autoReviewDenial).toEqual({ reason: ' raw\nreason ' })
-    expect(toolRowModel('bash', result({
-      isError: true,
-      error: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED' },
-    })).autoReviewDenial).toEqual({ reason: null })
-    expect(toolRowModel('bash', result({
-      isError: true,
-      error: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED', reason: 42 },
-    } as never)).autoReviewDenial).toEqual({ reason: null })
-    expect(toolRowModel('bash', result({
-      isError: true,
-      error: { name: 'AutoReviewDeniedError', code: 'OTHER' },
-    })).autoReviewDenial).toBeNull()
-    expect(toolRowModel('bash', result({
-      isError: true,
-      error: { name: 'OtherError', code: 'AUTO_REVIEW_DENIED' },
-    })).autoReviewDenial).toBeNull()
-    expect(toolRowModel('bash', result({
-      isError: false,
-      error: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED' },
-    })).autoReviewDenial).toBeNull()
-    expect(toolRowModel('bash', running()).autoReviewDenial).toBeNull()
-  })
-
-  it('normalizes Auto-review reasons only for localized display and falls back when blank', () => {
-    expect(normalizeAutoReviewReason('  first\r\n\nsecond\u2028\u2029third  ')).toBe('first second third')
-    expect(normalizeAutoReviewReason(' \r\n\u2028 ')).toBeNull()
-    expect(normalizeAutoReviewReason(null)).toBeNull()
-    expect(localizeAutoReviewDenial({ reason: null }, t)).toEqual({
-      summary: 'Auto review 已拒绝',
-      output: '工具未执行。原因：Auto review 未授权此次操作',
-    })
-  })
-
-  it('gives Cordis lifecycle tools action titles over their generic variants', () => {
-    expect(toolRowModel('cordis_runtime_inspect', running({
-      name: 'cordis_runtime_inspect',
-      argsRaw: '{"what":"api","name":"tools"}',
-    }))).toMatchObject({
-      variant: 'read',
-      titleKey: 'tool.title.inspect',
-      summary: 'api',
-    })
-    expect(toolRowModel('cordis_run', running({
-      name: 'cordis_run',
-      argsRaw: '{"id":"dyn-2"}',
-    }))).toMatchObject({
-      variant: 'others',
-      titleKey: 'tool.title.runCordis',
-      summary: 'dyn-2',
-    })
-    expect(toolRowModel('cordis_undefine', result({
-      call: { name: 'cordis_undefine', argsRaw: '{"id":"dyn-2"}' },
-    }))).toMatchObject({
-      variant: 'others',
-      titleKey: 'tool.title.removeCordis',
-      summary: 'dyn-2',
-    })
-  })
 })
 
 describe('ToolRow', () => {
@@ -367,7 +265,7 @@ describe('ToolRow', () => {
     summary: 'List files', bodyRaw: '{"a":1}', state: 'ok' as const,
   }
 
-  it('declares file and URL menus without losing line numbers or toggling the row', () => {
+  it('declares the file menu without losing line numbers or toggling the row', () => {
     const open = vi.fn(), openFile = vi.fn()
     const view = render(<ToolRow fileContextMenuProps={contextMenuHook(open)().getTriggerProps({ kind: 'file', value: { sessionId: 'original' as SessionId, path: '/workspace/file.ts', line: 42 } })} {...rowProps} variant="read" summary="file.ts:42" filePath="/workspace/file.ts" filePathLine={42} onOpenFile={openFile} />)
     const file = view.getByRole('button', { name: 'file.ts:42' })
@@ -380,13 +278,6 @@ describe('ToolRow', () => {
     ])
     expect(view.container.querySelector('[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false')
     expect(openFile).not.toHaveBeenCalled()
-    view.rerender(<ToolRow urlContextMenuProps={contextMenuHook(open)().getTriggerProps({ kind: 'url', value: { url: 'https://example.com?q=1#part' } })} {...rowProps} summary="Website" href="https://example.com?q=1#part" />)
-    const link = view.getByRole('link')
-    fireEvent.contextMenu(link, { clientX: 40, clientY: 50 })
-    expect(open).toHaveBeenLastCalledWith({ kind: 'url', value: { url: 'https://example.com?q=1#part' } }, { x: 40, y: 50 })
-    fireEvent.keyDown(link, { key: 'F10', shiftKey: true })
-    expect(open).toHaveBeenLastCalledWith({ kind: 'url', value: { url: 'https://example.com?q=1#part' } }, { x: 0, y: 0 })
-    expect(view.container.querySelector('[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('renders leading icon, title and summary while collapsed', () => {
@@ -576,26 +467,6 @@ describe('ToolRow', () => {
     expect(view.container.querySelector('[class*="fileLink"]')).toBeNull()
   })
 
-  it('the expanded body carries a hover Inspect pill that fires the callback', () => {
-    const inspect = vi.fn()
-    const view = render(<ToolRow {...rowProps} inspect={inspect} />)
-    // Collapsed: no pill.
-    expect(view.queryByText('查看')).toBeNull()
-    fireEvent.click(view.getByRole('button', { name: /Bash/ }))
-    const pill = view.getByText('查看')
-    expect(pill.closest('[data-inspect-scope]')).not.toBeNull()
-    fireEvent.click(pill)
-    expect(inspect).toHaveBeenCalledTimes(1)
-    // The pill click must not collapse the row (body is a .row sibling).
-    expect(view.getByRole('button', { name: /Bash/ }).getAttribute('aria-expanded')).toBe('true')
-  })
-
-  it('no inspect callback, no pill', () => {
-    const view = render(<ToolRow {...rowProps} />)
-    fireEvent.click(view.getByRole('button'))
-    expect(view.queryByText('查看')).toBeNull()
-  })
-
   it('the expanded card gutter-labels each section it carries (IN / OUT)', () => {
     const both = render(<ToolRow {...rowProps} output="result text" />)
     fireEvent.click(both.getByRole('button'))
@@ -619,7 +490,6 @@ describe('ToolRow', () => {
 describe('GenericToolCard', () => {
   const props = (toolName: string, block: StartedToolCall | ToolResultNode): GenericToolCardProps => ({
     getFileTriggerProps: () => ({}),
-    loadImage: vi.fn(() => Promise.reject(new Error('not used'))),
     useDisclosure, callId: 'c1', toolName, ...('kind' in block ? { phase: 'result' as const, block: block } : { phase: block.phase, block: block }), openFile: vi.fn(), t,
   })
 
@@ -711,15 +581,6 @@ describe('GenericToolCard', () => {
     expect(view.container.querySelector('svg')).not.toBeNull()
   })
 
-  it('passes the owner inspect callback through to the expanded row pill', () => {
-    const inspect = vi.fn()
-    const view = render(<GenericToolCard {...props('bash', result())} inspect={inspect}
-      getFileTriggerProps={() => ({})} />)
-    fireEvent.click(view.getByRole('button', { name: /运行命令/ }))
-    fireEvent.click(view.getByText('查看'))
-    expect(inspect).toHaveBeenCalledTimes(1)
-  })
-
   it('file-path summary click reaches openFile; bash summary does not', () => {
     const file = props('read', result({ call: { name: 'read', argsRaw: '{"path":"src/x.ts"}' } }))
     const fileView = render(<GenericToolCard {...file}
@@ -732,28 +593,5 @@ describe('GenericToolCard', () => {
       getFileTriggerProps={() => ({})} />)
     fireEvent.click(bashView.getByText('List files'))
     expect(bash.openFile).not.toHaveBeenCalled()
-  })
-
-  it('renders a nested Auto denial as one localized OUT line without formatting its input', () => {
-    const stringify = vi.spyOn(JSON, 'stringify')
-    const denied = result({
-      parentCallId: 'outer',
-      call: { name: 'mystery', argsRaw: '{"path":"secret"}' },
-      content: [{ type: 'text', text: 'Tool execution rejected by user' }],
-      isError: true,
-      error: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED', reason: '  scope\r\nwas not authorized  ' },
-    })
-    const view = render(<GenericToolCard {...props('mystery', denied)}
-      getFileTriggerProps={() => ({})} />)
-    expect(view.getByText('Auto review 已拒绝')).toBeTruthy()
-    fireEvent.click(view.getByRole('button'))
-    expect(view.getByText('工具未执行。原因：scope was not authorized')).toBeTruthy()
-    expect(view.queryByText('输入')).toBeNull()
-    expect(view.getAllByText('输出')).toHaveLength(1)
-    expect(stringify.mock.calls.some(([value]) => (
-      typeof value === 'object' && value !== null && 'path' in value
-    ))).toBe(false)
-    expect(view.queryByText('Tool execution rejected by user')).toBeNull()
-    expect(view.queryByText(/"path"/)).toBeNull()
   })
 })

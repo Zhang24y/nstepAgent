@@ -17,7 +17,6 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import { credentialRef, credentialRefConfigured, normalizeApiKey, resolveCredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { ApiKeyRejection } from '@deepseek-ai/dsh-credentials'
-import type {} from '@deepseek-ai/dsh-deepseek-account'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import type {
@@ -27,8 +26,22 @@ import type {
 
 export type * from './types.ts'
 
+/** The account credential released for one request destination: its token headers, sign-out signal, and invalidation. */
+export interface AccountRequestCredential {
+  /** Request headers carrying the account token. */
+  readonly headers: Readonly<Record<string, string>>
+  /** Remove the stored token after the destination rejected it. */
+  reject(): Promise<void>
+  /** Aborts when the account signs out of the sign-in this token belongs to. */
+  readonly revoked: AbortSignal
+}
+
 declare module '@deepseek-ai/cordis' {
-  interface Context { deepseekAuth: DeepSeekAuth }
+  interface Context {
+    deepseekAuth: DeepSeekAuth
+    /** Account sign-in service read for its request credential; absent when no account plugin is mounted. */
+    deepseekAccount: { resolveRequestCredential(url: string): Promise<AccountRequestCredential | undefined> }
+  }
 }
 
 /** Base URL of the official DeepSeek API, where `DEEPSEEK_API_KEY` is sent without a connected API-key route. */

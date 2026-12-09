@@ -65,8 +65,6 @@ export function WorkspaceChip({ buttonRef, label, menuOpen = false, onClick, t }
 export interface HeroShellProps {
   /** The owner's locale seat, passed down as a plain prop. */
   t: HeroTranslate
-  /** Authorized renderer for the hero brand-mark slot. */
-  renderSlot: ConversationContentProps['renderSlot']
   /** Text shown instead of the default headline and preview badge. */
   headline?: string | undefined
   /** Overlay content after the stack (modals). */
@@ -131,7 +129,7 @@ function HeroFish({ hovering }: { hovering: boolean }) {
  * @param props - see {@link HeroShellProps}.
  * @returns the centered hero element tree.
  */
-export function HeroShell({ t, renderSlot, headline, children }: HeroShellProps) {
+export function HeroShell({ t, headline, children }: HeroShellProps) {
   const [hovering, setHovering] = useState(false)
   return (
     <div className={css.root}>
@@ -148,9 +146,7 @@ export function HeroShell({ t, renderSlot, headline, children }: HeroShellProps)
             }}
             onPointerLeave={() => { setHovering(false) }}
           >
-            {renderSlot('conversation.hero.brand.mark', { size: 34 }, {
-              fallback: <HeroFish hovering={hovering} />,
-            })}
+            <HeroFish hovering={hovering} />
           </span>
           <span className={css.titleGroup}>
             {/* Own element: keeps the headline text addressable apart from the badge. */}

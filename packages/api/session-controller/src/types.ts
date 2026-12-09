@@ -176,8 +176,6 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'session/observation-ended': Record<string, never>
     /** No state arrived before the deadline; a timeout after a state returns its value instead. */
     'session/wait-timeout': Record<string, never>
-    'session/provider-credentials-unavailable': Record<string, never>
-    'session/provider-models-unavailable': { readonly provider: string }
     'session/model-unavailable': { readonly provider: string; readonly model: string }
     'session/conflict': {
       readonly sessionId: SessionId
@@ -203,36 +201,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly parentSessionId: SessionId
       readonly childSessionId: SessionId
     }
-    'subagent/catalog-diagnostic': {
-      readonly parentSessionId: SessionId
-      readonly childSessionId: SessionId
-      readonly reason: 'corrupt' | 'unsupported' | 'unavailable'
-    }
+    /** The addressed child does not belong to the supplied parent. */
+    'subagent/unauthorized': { readonly childSessionId: SessionId }
   }
-}
-
-/** Session-addressed request for the human-invocable skill catalog. */
-export interface SkillListRequest {
-  readonly sessionId: SessionId
-}
-
-/** One skill available to the Session's human-facing composer. */
-export interface SkillEntry {
-  /** Absolute SKILL.md path when supplied by a filesystem provider. */
-  readonly path?: string
-  /** Kebab-case identifier referenced as `/name`. */
-  readonly name: string
-  /** Short routing description. */
-  readonly description: string
-  /** Optional extra routing guidance. */
-  readonly whenToUse?: string
-  /** Whether the same skill is also advertised to the model. */
-  readonly modelInvocable: boolean
-}
-
-/** Human-invocable skills visible through one Session's composition. */
-export interface SkillListValue {
-  readonly skills: readonly SkillEntry[]
 }
 
 /** Session list request. */
@@ -599,7 +570,7 @@ export interface SessionQueuedItem {
 }
 
 /** State-owned classification of pending forwarded Remote events. */
-export type SessionPendingInput = 'approval' | 'question' | 'other'
+export type SessionPendingInput = 'approval' | 'other'
 
 /** Passive Session state; a missing live Agent has no readable queue. */
 export interface SessionState {

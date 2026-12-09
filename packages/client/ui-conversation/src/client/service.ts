@@ -422,7 +422,7 @@ export class ConversationController extends Service implements IConversation {
           }
           const { error } = result
           // A Host refusal keeps its reason: retrying the same bytes cannot succeed.
-          draft[attachment.id] = error.code === 'session/attachment-invalid' || error.code === 'subagent/attachment-invalid'
+          draft[attachment.id] = error.code === 'session/attachment-invalid'
             ? { status: 'error', message: error.message, reason: error.details.reason }
             : { status: 'error', message: error.message }
         })

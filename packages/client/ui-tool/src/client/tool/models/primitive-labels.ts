@@ -3,10 +3,8 @@
 import type {
   CodeToolbarLabels,
   DiffBlockLabels,
-  MarkdownLabels,
   ReadBlockLabels,
   SearchBlockLabels,
-  WebBlockLabels,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 
@@ -19,18 +17,6 @@ type T = TranslateNS<'conversation'>
  */
 export function codeToolbarLabels(t: T): CodeToolbarLabels {
   return { codeLabel: t('codeBlock.title'), wrapLabel: t('codeBlock.wrap'), unwrapLabel: t('codeBlock.unwrap') }
-}
-
-/**
- * Build localized Markdown chrome labels.
- * @param t - Conversation locale seat.
- * @returns Markdown chrome labels.
- */
-export function markdownLabels(t: T): MarkdownLabels {
-  return {
-    code: { copyLabel: t('copy'), copiedLabel: t('copied'), toolbarLabels: codeToolbarLabels(t) },
-    footnotes: t('markdown.footnotes'),
-  }
 }
 
 /**
@@ -90,20 +76,5 @@ export function searchBlockLabels(t: T): SearchBlockLabels {
     expandAria: count => t('search.expandAria', { count }),
     collapse: t('collapse'),
     expand: count => t('search.expandRest', { count }),
-  }
-}
-
-/**
- * Build localized web-card chrome labels.
- * @param t - Conversation locale seat.
- * @returns Web-card chrome labels.
- */
-export function webBlockLabels(t: T): WebBlockLabels {
-  return {
-    noResults: t('web.noResults'),
-    sourcesTruncated: t('web.sourcesTruncated'),
-    http: t('web.http'),
-    contentTruncated: t('web.contentTruncated'),
-    markdown: markdownLabels(t),
   }
 }

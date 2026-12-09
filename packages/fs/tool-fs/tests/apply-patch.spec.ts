@@ -79,22 +79,13 @@ it('returns the empty patch confirmation', async () => {
     content: [{ type: 'text', text: 'Success. No operations in patch.' }], meta: { diffs: [], stopped: false } })
 })
 
-it('throws typed syntax and aggregated unread-file refusals without diffs', async () => {
+it('throws a typed syntax refusal without diffs', async () => {
   const t = await setup()
   const syntax = await call(t, 'invalid')
   expect(syntax.isError).toBe(true)
   expect(syntax.error?.info).toEqual({ name: 'PatchToolError', code: 'PATCH_SYNTAX' })
   expect(syntax.content).toEqual([{ type: 'text', text: "Error: Invalid patch at line 1: Expected '*** Begin Patch'" }])
-  await t.file('a', 'old\n', false)
-  await t.file('b', 'old\n', false)
-  const result = await call(t, patch(update('a'), update('b')))
-  expect(result.isError).toBe(true)
-  expect(result.error?.info).toEqual({ name: 'FsError', code: 'FS_NOT_OBSERVED' })
-  expect(result.content).toEqual([{ type: 'text', text: 'Error: Patch rejected before any change (2 problems):\n'
-    + `- operation 1 (update ${resolve(t.workspace, 'a')}, patch line 2): cannot modify "${resolve(t.workspace, 'a')}": file has not been read — read the file, then retry\n`
-    + `- operation 2 (update ${resolve(t.workspace, 'b')}, patch line 6): cannot modify "${resolve(t.workspace, 'b')}": file has not been read — read the file, then retry` }])
-  expect(result.meta).toBeUndefined()
-  expect(await t.bytes('a')).toBe('old\n')
+  expect(syntax.meta).toBeUndefined()
 })
 
 it.skipIf(process.platform === 'win32')('preserves the symbolic-link refusal code', async () => {
@@ -170,8 +161,8 @@ class PatchPtcRuntime extends PtcRuntime {
 }
 
 it('dispatches native and PTC patch calls with identical values', async () => {
-  const t = await setup({ policy: false })
-  const p = await setup({ toolMode: 'ptc', policy: false })
+  const t = await setup()
+  const p = await setup({ toolMode: 'ptc' })
   await p.ctx.plugin(PatchPtcRuntime)
   const runtime = p.ctx.ptcRuntime as PatchPtcRuntime
   runtime.patch = patch(update(resolve(t.workspace, 'a')))

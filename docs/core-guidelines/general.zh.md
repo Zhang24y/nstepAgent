@@ -63,7 +63,7 @@ Callbacks caused bugs before, so prefer other designs where possible.
 ### 原因
 
 - 难以阅读和推理。回调参数的类型没有说明被调用方何时调用它、调用几次，以及它抛异常时会怎样。
-- 无法序列化。函数无法跨越进程边界，因此这样的接口不能作为 `@Remote` 方法或 SDK 方法。
+- 无法序列化。函数无法跨越进程边界，因此这样的接口不能作为 `@Remote` 方法。
 
 ### 反例
 
@@ -110,7 +110,7 @@ export declare function upload(data: Uint8Array): AsyncIterable<UploadEvent>
 
 ### 注解
 
-公共接口指包入口导出、Cordis 服务方法、`@Remote` 方法或 SDK 方法。
+公共接口指包入口导出、Cordis 服务方法或 `@Remote` 方法。
 
 ### 检查方式
 

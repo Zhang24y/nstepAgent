@@ -1,5 +1,5 @@
 ---
-description: "共享核心、浏览器 GUI、一次性任务、ACP（Agent Client Protocol）与 SDK 应用表层的现成 dsh profile 组合包。"
+description: "本仓库随附的 profile 插件组合包：共享核心、浏览器应用，以及 nstep profile 叠在其上的 nstepAgent 层，供浏览本组的人看。"
 kind: "package-group"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-本组列出 `dsh --profile` 使用的可安装 patch 层。每个包都声明 `dsh.bundle.patch`；启动器会叠放这些 patch 文档来组装具名 profile。`web`、`headless`、`acp` 与 `sdk` profile 以 `dsh-base` 为基础；`nstep` profile 在 `web` profile 之上再加学习产品的一层；`sdk-minimal` 则由一个组合包提供完整配置树。领域包也可以在本目录之外声明附加层。
+本组是 `nstep` profile 的三层 patch。每个包都声明 `dsh.bundle.patch`；启动器按 profile 列出的顺序叠放这些 patch 文档，再把 profile 自己的 patch 应用在结果之上。`base` 挂载共享核心，`web-app` 挂载浏览器应用，`nstep-app` 在两者之上挂载学习产品。
 
 ## 目录
 
@@ -20,17 +20,15 @@ kind: "package-group"
 <a id="packages"></a>
 ## 包
 
-| 包 | 职责 | ctx key |
-|---|---|---|
-| [`base`](base/README.zh.md) | 基于 base 的 profile 共享核心 | —（仅 patch） |
-| [`acp-app`](acp-app/README.zh.md) | 基于 base、仅用于自动化的 ACP stdio 应用 | 挂载 ACP bridge |
-| [`web-app`](web-app/README.zh.md) | 基于 base 的浏览器应用层 | 挂载多条 Web 配置行 |
-| [`headless`](headless/README.zh.md) | 基于 base 的一次性命令行任务应用 | `headless-runner` |
-| [`sdk-app`](sdk-app/README.zh.md) | 基于 base 的 SDK JSON-RPC stdio 应用 | 挂载 SDK 服务器 |
-| [`sdk-minimal`](sdk-minimal/README.zh.md) | 不使用 base 或 Web 的独立极简 SDK 应用 | —（完整 patch 树） |
-| [`nstep-app`](nstep-app/README.zh.md) | 学习产品 nstepAgent：在 base 和浏览器应用之上挂它的智能体和页面，供 `nstep` profile 使用 | 挂载学习用的行 |
+每个包都是 `nstep` profile 的一层：
 
-内置组合包从 dsh 安装目录解析；树外（out-of-tree）组合包通过 `dsh plugin --profile <name> add <package>` 安装进 profile。
+| 包 | 职责 |
+|---|---|
+| [`base`](base/README.zh.md) | 共享核心：模型访问、持久会话与存储、工具注册表、沙箱与权限策略 |
+| [`web-app`](web-app/README.zh.md) | 核心之上的浏览器应用：Web 服务器、浏览器传输层、页面的插件名单 |
+| [`nstep-app`](nstep-app/README.zh.md) | 学习产品 nstepAgent：它的 agent（智能体）、页面、模型路线和对话预设 |
+
+profile 的组合包列表中列出的组合包先从 dsh 安装目录解析，再从该 profile 自己的 `node_modules` 解析。
 
 <a id="related-documentation"></a>
 ## 相关文档
@@ -38,7 +36,7 @@ kind: "package-group"
 - [dsh 应用](../../apps/cli/README.zh.md)——启动 profile 的 `dsh` 命令。
 - [app-boot](../boot/app-boot/README.zh.md)——profile 如何解析、分层与定制。
 - [Profile 插件组合包设计笔记](../../.agents/notes/implemented/architecture/2026-08-05-profile-plugin-bundles.zh.md)——profile 与组合包的组合设计。
-- [生成组合图](../../apps/cli/composition.md)——每个随发行版交付的 profile 使用的确切组合。
+- [生成组合图](../../apps/cli/composition.md)——由源码生成的各组合包 patch 文件的图。
 
 <a id="dev-note"></a>
 ## 开发备注

@@ -4,12 +4,11 @@ import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 
-const [kind, trigger, root] = process.argv.slice(2)
-if ((kind !== 'ordinary' && kind !== 'terminal')
-  || (trigger !== 'direct' && trigger !== 'uncaught-exception'
+const [trigger, root] = process.argv.slice(2)
+if ((trigger !== 'direct' && trigger !== 'uncaught-exception'
     && trigger !== 'unhandled-rejection' && trigger !== 'dispose')
   || root === undefined) {
-  throw new Error('usage: process-exit-host.ts <ordinary|terminal> <direct|uncaught-exception|unhandled-rejection|dispose> <root>')
+  throw new Error('usage: process-exit-host.ts <direct|uncaught-exception|unhandled-rejection|dispose> <root>')
 }
 
 const treeState = join(root, 'tree.json')
@@ -34,27 +33,16 @@ const ownedListeners = process.listeners('exit').filter(listener => !listenersBe
 // Independent process-lifetime listeners may be installed after this provider.
 const unrelatedListener = (): void => {}
 if (trigger === 'dispose') process.once('exit', unrelatedListener)
-if (kind === 'ordinary') {
-  ctx.subprocess.spawn({
-    argv: [process.execPath, managedTree, treeState],
-    cwd: process.cwd(),
-    stdio: {
-      stdin: 'ignore',
-      stdout: { maxBytes: 1024 },
-      stderr: { maxBytes: 1024 },
-    },
-    graceMs: trigger === 'dispose' ? 100 : 30_000,
-  })
-} else {
-  await ctx.subprocess.spawnTerminal({
-    argv: [process.execPath, managedTree, treeState],
-    cwd: process.cwd(),
-    rows: 24,
-    cols: 80,
-    terminalType: 'dumb',
-    graceMs: 30_000,
-  })
-}
+ctx.subprocess.spawn({
+  argv: [process.execPath, managedTree, treeState],
+  cwd: process.cwd(),
+  stdio: {
+    stdin: 'ignore',
+    stdout: { maxBytes: 1024 },
+    stderr: { maxBytes: 1024 },
+  },
+  graceMs: trigger === 'dispose' ? 100 : 30_000,
+})
 
 await waitForFile(treeState)
 const published = JSON.parse(await readFile(treeState, 'utf8')) as { root?: unknown; descendant?: unknown }

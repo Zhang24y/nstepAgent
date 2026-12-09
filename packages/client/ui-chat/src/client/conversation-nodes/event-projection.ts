@@ -5,8 +5,6 @@ import type {
   AssistantBlock, ContextProducerView, KnownContextForm,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 
-/* jscpd:ignore-start -- Chat and Trajectory own independent event-to-view projections. */
-
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -175,5 +173,3 @@ export function isTokenDelta(chunk: StreamChunk): boolean {
       return false
   }
 }
-
-/* jscpd:ignore-end */

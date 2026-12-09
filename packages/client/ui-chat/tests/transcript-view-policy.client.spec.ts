@@ -58,9 +58,7 @@ describe('TranscriptViewPolicy', () => {
       policy.setFoldedReplies('final')
       expect(policy.foldedReplies.getSnapshot()).toBe('final')
       expect(host.set).toHaveBeenCalledExactlyOnceWith('foldedReplies', 'final')
-      host.publish({ value: { performanceUsage: 'detailed', foldedReplies: 'all' }, revision: 2 })
-      expect(policy.foldedReplies.getSnapshot()).toBe('all')
-      host.publish({ value: { performanceUsage: 'detailed' }, revision: 3 })
+      host.publish({ value: { foldedReplies: 'all' }, revision: 2 })
       expect(policy.foldedReplies.getSnapshot()).toBe('all')
       expect(changed).toHaveBeenCalledTimes(2)
       expect(host.set).toHaveBeenCalledTimes(1)
@@ -72,11 +70,11 @@ describe('TranscriptViewPolicy', () => {
 
   it('restores both saved preferences in each new instance', () => {
     const host = stubConfigForm<ChatSettings>()
-    host.publish({ status: 'ready', value: { transcriptView: 'standard', performanceUsage: 'detailed' }, revision: 1, writable: true })
+    host.publish({ status: 'ready', value: { transcriptView: 'standard' }, revision: 1, writable: true })
     const first = new TranscriptViewPolicy(host.scope)
     try {
       first.setCollapseTiming('next-input')
-      host.publish({ value: { transcriptView: 'standard', performanceUsage: 'detailed', collapseTiming: 'next-input' }, revision: 2 })
+      host.publish({ value: { transcriptView: 'standard', collapseTiming: 'next-input' }, revision: 2 })
       const second = new TranscriptViewPolicy(host.scope)
       try {
         expect(first.collapseTiming.getSnapshot()).toBe('next-input')
@@ -97,13 +95,13 @@ describe('TranscriptViewPolicy', () => {
     const policy = new TranscriptViewPolicy(host.scope)
     try {
       policy.setCollapseTiming('next-input')
-      host.publish({ status: 'ready', value: { transcriptView: 'compact', performanceUsage: 'detailed', collapseTiming: 'next-input' }, revision: 1, writable: true })
+      host.publish({ status: 'ready', value: { transcriptView: 'compact', collapseTiming: 'next-input' }, revision: 1, writable: true })
       expect(policy.mode.getSnapshot()).toBe('compact')
       expect(policy.collapseTiming.getSnapshot()).toBe('next-input')
       policy.setMode('verbose')
       expect(policy.collapseTiming.getSnapshot()).toBe('next-input')
       expect(host.set).toHaveBeenNthCalledWith(2, 'transcriptView', 'verbose')
-      host.publish({ value: { transcriptView: 'standard', performanceUsage: 'detailed' }, revision: 2 })
+      host.publish({ value: { transcriptView: 'standard' }, revision: 2 })
       expect(policy.mode.getSnapshot()).toBe('standard')
       expect(policy.collapseTiming.getSnapshot()).toBe('completion')
       expect(host.set).toHaveBeenCalledTimes(2)
@@ -138,11 +136,11 @@ describe('TranscriptViewPolicy', () => {
     const host = stubConfigForm<ChatSettings>()
     const policy = new TranscriptViewPolicy(host.scope, defaultMode)
     expect(policy.mode.getSnapshot()).toBe(defaultMode)
-    host.publish({ value: { performanceUsage: 'detailed' } })
+    host.publish({ value: { foldedReplies: 'all' } })
     expect(policy.mode.getSnapshot()).toBe(defaultMode)
-    host.publish({ value: { transcriptView: 'compact', performanceUsage: 'detailed' } })
+    host.publish({ value: { transcriptView: 'compact' } })
     expect(policy.mode.getSnapshot()).toBe('compact')
-    host.publish({ value: { transcriptView: null, performanceUsage: 'detailed' } })
+    host.publish({ value: { transcriptView: null } })
     expect(policy.mode.getSnapshot()).toBe(defaultMode)
     expect(host.set).not.toHaveBeenCalled()
     policy.dispose()
@@ -152,7 +150,7 @@ describe('TranscriptViewPolicy', () => {
     const host = stubConfigForm<ChatSettings>()
     const policy = new TranscriptViewPolicy(host.scope, 'standard')
 
-    host.publish({ status: 'ready', value: { transcriptView: mode, performanceUsage: 'detailed' }, revision: 1, writable: true })
+    host.publish({ status: 'ready', value: { transcriptView: mode }, revision: 1, writable: true })
     expect(policy.mode.getSnapshot()).toBe('detailed')
     expect(host.set).not.toHaveBeenCalled()
     policy.setMode('detailed')
@@ -162,14 +160,14 @@ describe('TranscriptViewPolicy', () => {
     expect(policy.mode.getSnapshot()).toBe('standard')
     expect(host.set).toHaveBeenCalledExactlyOnceWith('transcriptView', 'standard')
 
-    host.publish({ value: { transcriptView: 'compact', performanceUsage: 'detailed' }, revision: 2 })
+    host.publish({ value: { transcriptView: 'compact' }, revision: 2 })
     expect(policy.mode.getSnapshot()).toBe('compact')
     policy.dispose()
   })
 
   it.each(['normal', 'expanded'] as const)('reads an initial Host %s setting as Detailed without writing it back', (mode) => {
     const host = stubConfigForm<ChatSettings>()
-    host.publish({ status: 'ready', value: { transcriptView: mode, performanceUsage: 'detailed' }, revision: 1, writable: true })
+    host.publish({ status: 'ready', value: { transcriptView: mode }, revision: 1, writable: true })
     const policy = new TranscriptViewPolicy(host.scope, 'standard')
     expect(policy.mode.getSnapshot()).toBe('detailed')
     expect(host.set).not.toHaveBeenCalled()
@@ -178,7 +176,7 @@ describe('TranscriptViewPolicy', () => {
 
   it.each(['compact', 'standard', 'detailed', 'verbose'] as const)('preserves an explicit %s setting without migration writes', (mode) => {
     const host = stubConfigForm<ChatSettings>()
-    host.publish({ status: 'ready', value: { transcriptView: mode, performanceUsage: 'detailed' }, revision: 1, writable: true })
+    host.publish({ status: 'ready', value: { transcriptView: mode }, revision: 1, writable: true })
     const policy = new TranscriptViewPolicy(host.scope)
     expect(policy.mode.getSnapshot()).toBe(mode)
     expect(host.set).not.toHaveBeenCalled()

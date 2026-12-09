@@ -10,7 +10,7 @@ import { UiSessionStatus } from '../src/client/status.ts'
 import type { SessionReadState } from '../src/types.ts'
 
 const sessionId = (value: string): SessionId => value as SessionId
-const pendingQuestion = (id: SessionId) => ({ key: 'question:1', kind: 'question', sessionId: id }) as SessionPendingInteraction
+const pendingRequest = (id: SessionId) => ({ key: 'approval:1', kind: 'approval', sessionId: id }) as SessionPendingInteraction
 const roots: Context[] = []
 
 afterEach(async () => {
@@ -220,19 +220,19 @@ describe('Session status pending interactions', () => {
     const changed = vi.fn()
     service.subscribe(changed)
     const approval = { key: 'approval:1', kind: 'approval', sessionId: listed } as SessionPendingInteraction
-    const question = { key: 'question:1', kind: 'question', sessionId: unlisted } as SessionPendingInteraction
+    const unlistedRequest = { key: 'approval:2', kind: 'approval', sessionId: unlisted } as SessionPendingInteraction
 
-    b.pending.set(new Map([[listed, approval], [unlisted, question]]))
+    b.pending.set(new Map([[listed, approval], [unlisted, unlistedRequest]]))
     expect(service.getSnapshot().get(listed)).toEqual({
       running: false, pendingInteraction: approval, completionUnread: false, completionFailed: false,
     })
     expect(service.getSnapshot().get(listed)?.pendingInteraction).toBe(approval)
     expect(service.getSnapshot().get(unlisted)).toEqual({
-      running: undefined, pendingInteraction: question, completionUnread: false, completionFailed: false,
+      running: undefined, pendingInteraction: unlistedRequest, completionUnread: false, completionFailed: false,
     })
     expect(changed).toHaveBeenCalledOnce()
 
-    b.pending.set(new Map([[listed, approval], [unlisted, question]]))
+    b.pending.set(new Map([[listed, approval], [unlisted, unlistedRequest]]))
     expect(changed).toHaveBeenCalledOnce()
     b.pending.set(new Map())
     expect(service.getSnapshot().get(listed)?.pendingInteraction).toBeUndefined()
@@ -249,7 +249,7 @@ describe('Session status pending interactions', () => {
     const after = vi.fn()
     service.subscribe(after)
 
-    b.pending.set(new Map([[sessionId('s1'), pendingQuestion(sessionId('s1'))]]))
+    b.pending.set(new Map([[sessionId('s1'), pendingRequest(sessionId('s1'))]]))
 
     expect(after).toHaveBeenCalledOnce()
     expect(report).toHaveBeenCalledWith('[session-status] Session status subscriber failed:', failure)
@@ -272,7 +272,7 @@ describe('Session status pending interactions', () => {
 
     expect(b.subscribed()).toBe(false)
     b.row(sessionId('later'))
-    b.pending.set(new Map([[sessionId('later'), pendingQuestion(sessionId('later'))]]))
+    b.pending.set(new Map([[sessionId('later'), pendingRequest(sessionId('later'))]]))
     b.reading.set({ ready: true, items: { [sessionId('later')]: b.record(sessionId('later'), { completedTurn: 1 }) } })
     expect(service.getSnapshot()).toBe(before)
   })

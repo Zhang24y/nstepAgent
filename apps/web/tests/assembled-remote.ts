@@ -99,8 +99,6 @@ interface CapturedFixture {
 }
 
 export interface AssembledRemoteOptions {
-  /** Override the schema-resolved Host preference for developer-tool scenarios. */
-  readonly developerTools?: boolean
   /** Return the fixture's image-dimension admission error from Session prompt. */
   readonly rejectPrompt?: boolean
 }
@@ -150,7 +148,6 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
         namespaces: [...fixture.settingsDescribe.value.namespaces, {
           ns: 'ui-settings',
           schema: { type: 'object', dict: { enabled: { type: 'boolean' } } },
-          value: { enabled: options.developerTools ?? true }, autoGenerate: false, applies: 'live', secrets: [], revision: 0,
         }],
       }),
       'credentials/describe': structuredClone(fixture.credentialsDescribe),
@@ -158,7 +155,6 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
       'agentPresets/list': structuredClone(fixture.agentPresets),
       'commands/list': structuredClone(fixture.commands),
       'settings/openSettingsDocument': ok({ opened: true }),
-      'terminal/list': ok([]),
       'skills/list': ok({ skills: [] }),
       'session/canOpenWorkspacePath': ok(true),
       'session/openWorkspacePath': ok({ opened: true }),
@@ -179,9 +175,6 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
   })
   mock.stream('session/control', (_args, stream) => {
     stream.push(structuredClone(fixture.control))
-  })
-  mock.stream('job/list', (_args, stream) => {
-    stream.push({ type: 'rows', jobs: [] })
   })
   mock.stream('workspace/follow', (_args, stream) => {
     stream.push({
@@ -226,9 +219,6 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
     return ok(undefined)
   })
   mock.unary('session/list', () => ok({ items: structuredClone(sessions) }))
-  // The shipped composition mounts the `ui-schedule` row, so the Schedule
-  // client reads the catalog over this mock.
-  mock.unary('schedule/catalog', () => ok([]))
   mock.unary('session/projections', (request: unknown) => {
     const sessionId = recordString(recordValue(request, 'request'), 'sessionId')
     const summary = sessions.find(candidate => candidate.sessionId === sessionId)

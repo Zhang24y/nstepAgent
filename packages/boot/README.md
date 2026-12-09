@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The boot group launches profile applications and manages their installed composition. `app-boot` resolves configuration and starts the Loader, `cmdline` supplies application arguments, and `plugin-manager` exposes current-profile operations shared with the CLI. Each package README owns its details.
+The boot group launches profile applications. `app-boot` resolves configuration and starts the Loader, `cmdline` supplies application arguments, and `config-editor` persists profile configuration through Loader reconciliation. Each package README owns its details.
 
 ## Table of Contents
 
@@ -26,18 +26,16 @@ The boot group launches profile applications and manages their installed composi
 | [`cmdline`](cmdline/README.md) | Lets the app own its flags, `--help`, and exit code; passes everything after the launcher's flags through verbatim | `cmdlineArgs`, `appExit` |
 | [`hmr`](hmr/README.md) | Coordinates module and configuration reloads with package mutations | `hmr` |
 | [`config-editor`](config-editor/README.md) | Persists active profile configuration through Loader reconciliation | `configEditor` |
-| [`plugin-manager`](plugin-manager/README.md) | Manages current-profile plugins and bundle packages through shared CLI operations | `pluginManager` |
-| [`plugin-market`](plugin-market/README.md) | Reads the plugin indexes the user configures for Discover and the `plugin_market` tool | `pluginMarket` |
 
 <a id="related-documentation"></a>
 ## Related documentation
 
 - [dsh app](../../apps/cli/README.md) — the `dsh` bin that consumes these helpers for its boot sequence.
 - [Profile bundles](../bundle/README.md) — installable patch layers that `dsh --profile` compositions mount.
-- [dsh-home-paths](../util/home-paths/README.md) — the harness-home resolver both packages build on.
+- [dsh-home-paths](../util/home-paths/README.md) — the harness-home resolver `app-boot` builds on.
 - [dsh-cmdline](cmdline/README.md) — how an app owns its flag family instead of the launcher.
 
-- [Profile management](../../docs/subsystems/boot.md) — service methods and result records.
+- [Boot services](../../docs/subsystems/boot.md) — `ctx.profileContext`, `ctx.configEditor`, and profile reconciliation.
 
 <a id="dev-note"></a>
 ## Dev Note

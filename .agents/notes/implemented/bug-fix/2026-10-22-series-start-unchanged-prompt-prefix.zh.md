@@ -18,7 +18,7 @@ surface 替换可能只使对话历史靠后的部分失效。在该请求序列
 
 - [`admission.spec.ts`](../../../../packages/core/system-prompt/tests/admission.spec.ts) 验证未变文本不产生增量，而压缩独立地标记待执行完整重建。
 - [`system-prompt-admission.spec.ts`](../../../../packages/core/agent-loop/tests/system-prompt-admission.spec.ts) 验证显式序列开始、无关替换、工具变化和恢复期间的未变前缀，以及压缩移除系统节点后的重试恢复。
-- [`in-history-series-start`](../../../../snapshots/session/in-history-series-start/) 录制会话验证替换无关历史后保留两条系统消息，且不产生冗余系统事件。
+- `in-history-series-start` 录制会话验证替换无关历史后保留两条系统消息，且不产生冗余系统事件。
 
 ## 考虑过的替代方案
 

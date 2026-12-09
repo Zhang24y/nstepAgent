@@ -2,32 +2,29 @@
 
 English | [中文](index.zh.md)
 
-Start the Web UI through the [root README](../../../README.md#run); the command prints its URL. This guide begins after that server is running. The `dsh` process uses its invoking directory as the default filesystem location, but a fresh Web UI has no selected workspace until you add one.
+Start the product through the [root README](../../../README.md#run); the command prints its URL. This guide begins after the server is running and opens on **Today**.
 
 ## Configure a model
 
-Open **Settings → Models**, enter a [DeepSeek API key](https://platform.deepseek.com/), and save it. The model route becomes usable immediately without restarting the server.
+The default model route is this machine's own model gateway and needs no key. To change the model or add a provider, open **Settings → Models**; a change takes effect on the next request without restarting the server.
 
 The [model configuration guide](./providers.md) covers other providers and custom OpenAI-compatible endpoints.
 
-## Choose a workspace
+## State a goal
 
-Click **Choose workspace**, add the project directory where you started `dsh`, and select it. The session composer remains unavailable until a workspace is selected.
+On **Today**, write what you want to learn in a sentence or two. The agent asks what it still needs to know, at most two rounds, and then restates the goal for you to confirm.
 
-## Run a task
+## Take the first step
 
-Start a session and send:
+After the confirmation the agent proposes one next step in three sizes — small, standard and large — and says which it recommends and why. Choose one to begin. The step's completion standards are listed in the right column.
 
-> Summarize this repository and identify its main packages.
+## Work through a step
 
-The agent can read and edit workspace files, run commands, delegate work, and maintain a plan. The Web UI asks before operations that require approval under the active permission policy.
+Each turn of a learning conversation ends with a card: an explanation, a choice question, a fill-in question, a question with quick replies, or a code cell where you write and run code before handing it to the agent. Answer by clicking the card or by typing. When you believe the step is done, click **Complete this step**; the agent checks the work against the standards before the step counts as complete.
 
 ## Continue
 
 - [Configure models](./providers.md)
-- [Send messages between Sessions](../session-control.md)
-- [Use the Python SDK](./python-sdk.md)
 - [Publish the Web UI behind a reverse proxy](./public-deployments.md)
-- [Uninstall DSH Desktop](./desktop-uninstall-cleanup.md)
-- [Use other CLI modes](../../../apps/cli/README.md)
+- [Command-line reference](../../../apps/cli/reference/README.md)
 - [Develop a plugin](../develop/basic/index.md)

@@ -3,26 +3,26 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/README.md
 /:
-  en: 4a982c0d6f3a1bb9
-  zh: 47ba08d0a4ee1e6b
+  en: 8d07c792b58400c3
+  zh: 2854e25e61a1372f
 /packages-experimental:
   en: 18bc48bb66b3e516
   zh: 51f2340a5c921f36
 /packages-experimental/summary:
-  en: 35d8cec3313015b0
-  zh: 87d63944cd39e90e
+  en: 11afb82b0dfc10d1
+  zh: fead9c545d51351e
 /packages-experimental/table-of-contents:
   en: cd24cc2ef2ec742e
   zh: 7db21f509a8620a5
 /packages-experimental/experimental-optional-and-official:
-  en: 55d9e37b0a8dd4d8
-  zh: 3acb6415f92698fb
+  en: a357474bbce91287
+  zh: 5df46ce6816e6ea2
 /packages-experimental/packages:
-  en: 19377a4e69044398
-  zh: 602f5342e11d125f
+  en: e5c5856a5179a4aa
+  zh: 39d71dc776f2d2b3
 /packages-experimental/related-documentation:
-  en: 5c5f4da02fbd702e
-  zh: 97ec60e12fc73212
+  en: 7432dd0365c95af8
+  zh: 25b74a4e232b7634
 /packages-experimental/dev-note:
   en: 5de1d6304e00c58f
   zh: 8d8225361cfa29e5

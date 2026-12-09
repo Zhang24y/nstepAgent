@@ -179,18 +179,15 @@ describe('sessions', () => {
     await runtime.dispose()
   })
 
-  it('resolves loaded parent projection addresses without retaining a session', async () => {
+  it('resolves a listed subagent-origin child to an unknown-mode address without retaining a Session', async () => {
     const runtime = await runtimeWithFrame()
     try {
       const parent = 'parent' as SessionId
       const child = 'child' as SessionId
-      runtime.sessions.list.update((draft) => {
-        draft.projectionsBySession = {
-          [parent]: { state: 'ready', error: null, values: { subagentCatalog: [{ createdAt: 1, id: child, mode: 'continuable', label: 'worker' }] } },
-        }
-      })
+      await runtime.sessions.add({ id: 'parent' })
+      await runtime.sessions.add({ id: 'child', summary: { parentId: parent, origin: 'subagent' } })
       expect(runtime.sessions.subagentAddress(child)).toEqual({
-        parentSessionId: parent, childSessionId: child, mode: 'continuable',
+        parentSessionId: parent, childSessionId: child, mode: 'unknown',
       })
       expect(runtime.sessions.subagentAddress(parent)).toBeUndefined()
       expect(runtime.sessions.binding(child)).toBeUndefined()
@@ -200,7 +197,7 @@ describe('sessions', () => {
     }
   })
 
-  it('accepts explicit addresses without a catalog and keeps them independent of references', async () => {
+  it('accepts explicit addresses without a listed row and keeps them independent of references', async () => {
     const runtime = await runtimeWithFrame()
     await runtime.sessions.add({ id: 's1' })
     await runtime.sessions.add({ id: 's2' })
@@ -226,33 +223,6 @@ describe('sessions', () => {
       { method: 'refreshProjections', args: ['s2'] },
       { method: 'fork', args: [{ sessionId: 's1', atSeq: 7, increaseTitle: true }] },
     ])
-    await runtime.dispose()
-  })
-
-  it('resolves catalog addresses without retaining their parent', async () => {
-    const runtime = await runtimeWithFrame()
-    const parentId = 'parent' as SessionId
-    await runtime.sessions.add({ id: 'child' })
-    runtime.sessions.list.update((draft) => {
-      draft.projectionsBySession = {
-        [parentId]: {
-          state: 'ready', error: null,
-          values: { subagentCatalog: [
-            { createdAt: 1, id: 'other' as SessionId, mode: 'one-shot' },
-            { createdAt: 2, id: 'child' as SessionId, mode: 'continuable', label: 'Child' },
-            { createdAt: 3, id: 'external' as SessionId, mode: 'external' },
-          ] },
-        },
-      }
-    })
-
-    expect(runtime.sessions.subagentAddress('child' as SessionId)).toEqual({
-      parentSessionId: parentId, childSessionId: 'child', mode: 'continuable',
-    })
-    expect(runtime.sessions.subagentAddress('missing' as SessionId)).toBeUndefined()
-    expect(runtime.sessions.subagentAddress('external' as SessionId)).toBeUndefined()
-    expect(runtime.sessions.binding(parentId)).toBeUndefined()
-    expect(runtime.sessions.binding('child')).toBeUndefined()
     await runtime.dispose()
   })
 
@@ -773,30 +743,30 @@ describe('fixture session face', () => {
     const reference = createSnapshotStore<SessionReference | undefined>(undefined)
     const runtime = await runtimeWithFrame(reference)
     runtime.slots.register({ name: 'trt.chat' }, (props: SessionStandardProps) => (
-      <span>todos:{props.useProjection('todos', value => value?.length ?? 0)}</span>
+      <span>outline:{props.useProjection('turnOutline', value => value?.length ?? 0)}</span>
     ))
     const view = runtime.renderRoot()
     await runtime.sessions.add({ id: 's1' })
     using bound = runtime.sessions.retain('s1' as SessionId)
     await bound.ready
     act(() => { reference.set(bound) })
-    expect(view.container.textContent).toContain('todos:0')
+    expect(view.container.textContent).toContain('outline:0')
 
     const session = runtime.sessions.behavior('s1')
-    const face = session.projections.faceOf('todos')
-    expect(session.projections.faceOf('todos')).toBe(face)
+    const face = session.projections.faceOf('turnOutline')
+    expect(session.projections.faceOf('turnOutline')).toBe(face)
     expect(face.getSnapshot()).toBeUndefined()
     const seen: unknown[] = []
     const off = face.subscribe(() => { seen.push(face.getSnapshot()) })
-    session.projections.set('todos', [1, 2])
+    session.projections.set('turnOutline', [1, 2])
     await runtime.flush()
     expect(seen).toEqual([[1, 2]])
-    expect(view.container.textContent).toContain('todos:2')
+    expect(view.container.textContent).toContain('outline:2')
     off()
-    session.projections.set('todos', [3])
+    session.projections.set('turnOutline', [3])
     await runtime.flush()
     expect(seen).toEqual([[1, 2]]) // unsubscribed
-    expect(view.container.textContent).toContain('todos:1')
+    expect(view.container.textContent).toContain('outline:1')
     // A never-subscribed key sets without listeners (the empty-notify arm).
     session.projections.set('untouched', 1)
     await runtime.dispose()
@@ -824,12 +794,12 @@ describe('fixture session face', () => {
   it('copies projections into a later Session generation', async () => {
     const runtime = await runtimeWithFrame()
     const id = await runtime.sessions.add({ id: 'seeded-projection' })
-    await runtime.sessions.setProjection(id, 'todos', [1, 2])
+    await runtime.sessions.setProjection(id, 'turnOutline', [1, 2])
 
     using reference = runtime.sessions.retain(id)
     await reference.ready
 
-    expect(reference.binding.session.projections.faceOf('todos').getSnapshot()).toEqual([1, 2])
+    expect(reference.binding.session.projections.faceOf('turnOutline').getSnapshot()).toEqual([1, 2])
     await runtime.dispose()
   })
 })

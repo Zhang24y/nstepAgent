@@ -496,13 +496,7 @@ export class SessionCommandController {
       agent = found.agent
     }
     if (hasApiSessionSubagentOwner(agent.session)) {
-      const identity = this.ctx.sessionProjections
-        .snapshot(agent.session, ['subagent'])
-        .values.subagent
-      if (identity?.mode !== 'continuable'
-        || !agent.session.isOwnSeq(identity.seq)) {
-        throw apiSessionSubagentOwnershipError(request.sessionId)
-      }
+      throw apiSessionSubagentOwnershipError(request.sessionId)
     }
     const nextTurn = agent.inbox.nextTurn.find(message => message.id === request.itemId)
     const nextStep = agent.inbox.nextStep.find(message => message.id === request.itemId)

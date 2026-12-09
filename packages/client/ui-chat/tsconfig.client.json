@@ -58,13 +58,7 @@
       "path": "../../util/workspace-path"
     },
     {
-      "path": "../../session/session-stats"
-    },
-    {
       "path": "../../session/session-turn-outline"
-    },
-    {
-      "path": "../../subagent/subagent"
     },
     {
       "path": "../connection/tsconfig.client.json"
@@ -106,13 +100,7 @@
       "path": "../ui-workspace/tsconfig.client.json"
     },
     {
-      "path": "../ui-sidebar-documentpreview/tsconfig.client.json"
-    },
-    {
       "path": "../ui-input-trigger"
-    },
-    {
-      "path": "../product-analytics/tsconfig.client.json"
     },
     {
       "path": "../ui-file-drag"

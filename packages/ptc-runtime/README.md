@@ -22,7 +22,7 @@ The `ptc-runtime/` group executes model programs against host-provided async fun
 <a id="packages"></a>
 ## Packages
 
-These two packages together provide program execution; each README describes what its part does.
+These two packages together provide program execution; each README describes what its part does. Both are test fixtures: `ptc-runtime` is the execution contract of the `tool-registry-ptc` registry, the tests of `spill-policy` run PTC programs on `ptc-runtime-node`, and no shipped profile mounts either.
 
 | Package | Role | ctx key |
 |---|---|---|

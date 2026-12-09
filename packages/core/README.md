@@ -28,12 +28,13 @@ Use the core packages to build or extend an agent that records durable session h
 | [`session/`](session/README.md) | The append-only session event log every agent's history derives from | `ctx.sessions` |
 | [`system-prompt/`](system-prompt/README.md) | System-prompt assembly from ordered sections, tool schemas, and variables | `ctx.systemPrompt` |
 | [`tools/`](tools/README.md) | The tool registry and guarded execution pipeline the loop dispatches through | `ctx.tools` |
-| [`agent-tool-presentation/`](agent-tool-presentation/README.md) | Per-agent tool-presentation selector for presets | no ctx key |
+| [`tool-registry-native/`](tool-registry-native/README.md) | Root registry for native function calls: each visible tool is called directly, with bounded batch execution | registers a root registry |
+| [`tool-registry-ptc/`](tool-registry-ptc/README.md) | Root registry for program-based tool execution through `run_code` | registers a root registry |
 | [`agent/`](agent/README.md) | The `Agent` handle plugins program against, plus its live registry and events | `ctx.agents` |
 | [`agent-default-model/`](agent-default-model/README.md) | The deployment default model selection entry points apply to fresh agents | `ctx.agentDefaultModel` |
 | [`agent-loop/`](agent-loop/README.md) | The default agent driver: creates agents and runs the turn and step lifecycle | `ctx.agentLoop` |
 
-`scope` supplies the shared scoping primitive; `agent` owns the public `Agent` contract, while `agent-loop` is its default implementation, so extension plugins depend on `agent` and the driver stays swappable. `agent-default-model` owns the deployment selection an entry point applies when a session has none of its own. Runnable compositions live under [`packages/bundle`](../bundle/README.md); this group owns only the swappable spine pieces.
+`scope` supplies the shared scoping primitive; `agent` owns the public `Agent` contract, while `agent-loop` is its default implementation, so extension plugins depend on `agent` and the driver stays swappable. `agent-default-model` owns the deployment selection an entry point applies when a session has none of its own. `tool-registry-native` is the root registry the `dsh-base` bundle mounts. `tool-registry-ptc` is a test fixture: `spill-policy` pulls its type declarations and no shipped profile mounts it. Runnable compositions live under [`packages/bundle`](../bundle/README.md); this group owns only the swappable spine pieces.
 
 -----
 
@@ -47,7 +48,6 @@ Use the core packages to build or extend an agent that records durable session h
 - [Scoped registration subsystem](../../docs/subsystems/scope.md) — the scoped-layer primitive these registries build on.
 - [Architecture](../../docs/architecture.md) — the turn flow and where new behavior goes.
 - [Base bundle](../bundle/base/README.md) — the default product composition.
-- [SDK minimal bundle](../bundle/sdk-minimal/README.md) — a complete standalone composition with a deliberately smaller feature set.
 
 -----
 

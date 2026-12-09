@@ -109,9 +109,9 @@ describe('maintained repository reference policy', () => {
   })
 
   it('accepts byte counts in the real lockfile and still rejects references on added lines', () => {
-    const file = 'python/sdk/uv.lock'
+    const file = 'pnpm-lock.yaml'
     const source = readFileSync(join(import.meta.dirname, '..', file), 'utf8').trimEnd()
-    const sizes = new Set([...source.matchAll(/\bsize\s*=\s*(\d+)/g)].map(match => match[1] ?? ''))
+    const sizes = new Set([...source.matchAll(/\bintegrity: sha512-([A-Za-z0-9+/=]{8})/g)].map(match => match[1] ?? ''))
     expect(sizes.size).toBeGreaterThan(0)
     expect(sizes).not.toContain('')
     expect(findRepositoryReferences(file, source, sizes)).toEqual([])

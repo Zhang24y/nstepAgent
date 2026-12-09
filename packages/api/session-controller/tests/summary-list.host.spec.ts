@@ -1,9 +1,8 @@
 /**
  * Session-list summary payloads: a `session.list` row carries every registered
  * wire projection except the units that declare `summary: false`
- * (`turnOutline`, `sessionStats`, `todos`, `imageLimits`, `contextPressure`,
- * `contextBreakdown`), while an opened Session's
- * `session/follow` opening snapshot keeps serving them.
+ * (`turnOutline`, `imageLimits`, `contextPressure`, `contextBreakdown`), while
+ * an opened Session's `session/follow` opening snapshot keeps serving them.
  */
 
 import { afterEach, describe, expect, it } from 'vitest'
@@ -14,18 +13,12 @@ import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionFollowFrame } from '@deepseek-ai/dsh-api-session-controller/types'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import {
-  apply as sessionStatsApply, inject as sessionStatsInject, name as sessionStatsName,
-} from '@deepseek-ai/dsh-session-stats'
-import {
   apply as turnOutlineApply, inject as turnOutlineInject, name as turnOutlineName,
 } from '@deepseek-ai/dsh-session-turn-outline'
-import {
-  apply as toolTodoApply, Config as toolTodoConfig, inject as toolTodoInject, name as toolTodoName,
-} from '@deepseek-ai/dsh-tool-todo'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { createSessionTestRemote } from './test-remote.ts'
 
-const SUMMARY_EXCLUDED_KEYS = ['turnOutline', 'sessionStats', 'todos', 'imageLimits', 'contextPressure', 'contextBreakdown'] as const
+const SUMMARY_EXCLUDED_KEYS = ['turnOutline', 'imageLimits', 'contextPressure', 'contextBreakdown'] as const
 
 const ownedContexts = new Set<Context>()
 afterEach(async () => {
@@ -54,8 +47,7 @@ async function opening(
 
 /**
  * Mount the registry plus the summary-excluded units and one ordinary
- * wire unit. The tool plugin needs a tool registry; the list path never
- * executes a tool, so a registration sink is enough.
+ * wire unit.
  */
 async function harness(): Promise<{ ctx: Context; sessionContext: Context }> {
   const ctx = new Context()
@@ -63,16 +55,8 @@ async function harness(): Promise<{ ctx: Context; sessionContext: Context }> {
   await ctx.plugin(SessionStore)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SessionProjectionRegistry)
-  ctx.provide('tools', { register: () => () => {} } as never)
   await ctx.sessionProjections.register(agentPresetProjectionDefinition)
   await ctx.plugin({ name: turnOutlineName, inject: turnOutlineInject, apply: turnOutlineApply })
-  await ctx.plugin({ name: sessionStatsName, inject: sessionStatsInject, apply: sessionStatsApply })
-  await ctx.plugin({
-    name: toolTodoName,
-    inject: toolTodoInject,
-    Config: toolTodoConfig,
-    apply: toolTodoApply,
-  }, { allowParallelInProgress: false })
   await ctx.plugin(TokenMeter)
   // Build the remote (and with it the list owner that registers
   // `sessionListMetadata`) before any Session exists, so every registered unit
@@ -81,11 +65,10 @@ async function harness(): Promise<{ ctx: Context; sessionContext: Context }> {
   return { ctx, sessionContext: ctx }
 }
 
-/** One Session with a closed turn, a tool-free todo write, and a preset. */
+/** One Session with a closed turn and a preset. */
 function seedSession(ctx: Context): { id: SessionId } {
   const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace', agentPreset: 'standard' } })
   session.append('turn/start', { turn: 1 })
-  session.append('todo/write', { todos: [{ content: 'ship it', status: 'in_progress' }] })
   session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   return { id: session.id }
 }
@@ -127,7 +110,6 @@ describe('session.list summary payload', () => {
       expect(snapshot.projections.values[key as keyof typeof snapshot.projections.values])
         .toEqual(everyValue[key as keyof typeof everyValue])
     }
-    expect(snapshot.projections.values.todos).toEqual([{ content: 'ship it', status: 'in_progress' }])
     expect(snapshot.projections.values.imageLimits).toEqual(ctx.attachments.imageLimits)
   })
 
@@ -140,8 +122,6 @@ describe('session.list summary payload', () => {
       if (!response.ok) throw new Error('unreachable')
       const row = response.value.items.find(item => item.sessionId === id)
       expect(row?.projections?.values, `attempt ${String(attempt)}`).not.toHaveProperty('turnOutline')
-      expect(row?.projections?.values, `attempt ${String(attempt)}`).not.toHaveProperty('sessionStats')
-      expect(row?.projections?.values, `attempt ${String(attempt)}`).not.toHaveProperty('todos')
       expect(row?.projections?.values, `attempt ${String(attempt)}`).not.toHaveProperty('imageLimits')
     }
   })

@@ -10,8 +10,7 @@ import { recordedAbsolutePath } from './recorded-path.ts'
 /**
  * Build the TerminalBlock display copy from the conversation locale seat —
  * the one place the primitive's label surface pairs with this package's
- * dictionary, shared by every terminal render site (chat row, bash row,
- * details panel).
+ * dictionary, shared by every terminal render site (the chat row and the bash row).
  * @param t - the render site's conversation locale seat.
  * @returns the full label set for {@link TerminalBlockProps}'s `labels`.
  */
@@ -40,49 +39,10 @@ export function terminalBlockLabels(t: TranslateNS<'conversation'>): TerminalBlo
  * each render site.
  */
 export interface TerminalCardModel {
-  /**
-   * The locale-neutral props {@link TerminalBlock} draws. The render site adds
-   * `command` after resolving {@link copy} through its locale seat.
-   */
-  card: Pick<TerminalBlockProps, 'cwd' | 'output' | 'exitCode' | 'signal' | 'running' | 'background'>
-  /**
-   * Verbatim Tool data or semantic `terminal_send` data. Product copy stays
-   * unresolved until a render site supplies its locale seat.
-   */
-  copy:
-    | { readonly kind: 'shell'; readonly command: string; readonly description: string | undefined }
-    | { readonly kind: 'terminal-send'; readonly text: string; readonly sessionId: string }
-}
-
-interface LocalizedTerminalCardModel {
-  readonly card: Pick<TerminalBlockProps, 'command' | 'cwd' | 'output' | 'exitCode' | 'signal' | 'running' | 'background'>
+  /** The props {@link TerminalBlock} draws, with the verbatim Tool-authored command. */
+  card: Pick<TerminalBlockProps, 'command' | 'cwd' | 'output' | 'exitCode' | 'signal' | 'running' | 'background'>
+  /** The call's verbatim description. */
   readonly description: string | undefined
-}
-
-/**
- * Resolve locale-owned `terminal_send` copy while preserving Tool-authored
- * shell commands and descriptions verbatim.
- * @param model - locale-neutral terminal card data.
- * @param t - the render site's conversation locale seat.
- * @returns terminal props and description ready for rendering.
- */
-export function localizeTerminalCardModel(
-  model: TerminalCardModel,
-  t: TranslateNS<'conversation'>,
-): LocalizedTerminalCardModel {
-  if (model.copy.kind === 'shell') {
-    return {
-      card: { command: model.copy.command, ...model.card },
-      description: model.copy.description,
-    }
-  }
-  return {
-    card: {
-      command: model.copy.text === '' ? t('terminal.sendInput') : model.copy.text,
-      ...model.card,
-    },
-    description: t('terminal.session', { sessionId: model.copy.sessionId }),
-  }
 }
 
 /**
@@ -189,11 +149,9 @@ function collapse(body: string, rooted: boolean, separator = '/'): string {
 }
 
 interface ShellCall {
-  kind: 'shell'
   command: string
-  description: string | undefined
+  description: string
   workdir: string | undefined
-  persistent: boolean
   background: boolean
 }
 
@@ -207,21 +165,8 @@ function shellCall(name: string, args: Record<string, unknown>): ShellCall | nul
   // Escalation fields stay unchecked: their validity depends on the Session's
   // sandbox mode, which only the Host knows, and a rejected call settles as an
   // error result on the generic body.
-  if (description === undefined) {
-    // Standard dsh-tool-bash and dsh-tool-pwsh schemas require `description`;
-    // persistent shell providers omit it. Their parameter roots stay open, so
-    // unrelated fields do not change their running-card behavior.
-    return { kind: 'shell', command, description: undefined, workdir: undefined, persistent: true, background: false }
-  }
   if (typeof description !== 'string' || description.trim() === '') return null
-  return {
-    kind: 'shell',
-    command,
-    description,
-    workdir,
-    persistent: false,
-    background: background === true,
-  }
+  return { command, description, workdir, background: background === true }
 }
 
 /**
@@ -232,20 +177,6 @@ function shellCall(name: string, args: Record<string, unknown>): ShellCall | nul
 export function isBackgroundShellCall(block: ToolCallBlock): boolean {
   const parsed = parsedToolCall(block)
   return parsed !== null && shellCall(parsed.name, parsed.args)?.background === true
-}
-
-/**
- * Identify a settled root call from the persistent Bash or PowerShell tool.
- * Its result stays on the generic input/output path because the persistent
- * shell can report resets and partial output without one process exit status.
- * @param block - running or settled Tool block.
- * @returns whether the block is a settled persistent-shell call.
- */
-export function isSettledPersistentShellCall(block: ToolCallBlock): boolean {
-  if (!('kind' in block) || block.parentCallId !== undefined) return false
-  const parsed = parsedToolCall(block)
-  if (parsed === null) return false
-  return shellCall(parsed.name, parsed.args)?.persistent === true
 }
 
 /**
@@ -263,27 +194,6 @@ export function isSpilledShellCall(block: ToolCallBlock): boolean {
   return output !== undefined && hasSpillNotice(output)
 }
 
-interface TerminalSendCall {
-  kind: 'terminal-send'
-  text: string
-  sessionId: string
-  background: boolean
-}
-
-function terminalSendCall(name: string, args: Record<string, unknown>): TerminalSendCall | null {
-  if (name !== 'terminal_send') return null
-  const { sessionId, text, submit, run_in_background: background } = args
-  if (typeof sessionId !== 'string' || sessionId === '' || typeof text !== 'string') return null
-  if (submit !== undefined && typeof submit !== 'boolean') return null
-  if (background !== undefined && typeof background !== 'boolean') return null
-  return {
-    kind: 'terminal-send',
-    text,
-    sessionId,
-    background: background === true,
-  }
-}
-
 /**
  * Parse the marker literals owned by `@deepseek-ai/dsh-shell/render` without
  * importing that Host-only package into the Client dependency graph.
@@ -299,15 +209,13 @@ function parseExitStatus(text: string): { output: string; exitCode?: number | nu
 }
 
 /**
- * Derive terminal props for supported shell and terminal-send calls, including
- * nested PTC dispatch calls. Standard shell results parse their final status
- * marker. Successful background shell launches retain only their command after
- * settlement; persistent shell results, spill previews, background terminal sends,
- * errors, and malformed input use the generic path. {@link isSettledPersistentShellCall} lets that generic
- * persistent result remain expandable without inventing one process status.
+ * Derive terminal props for supported shell calls, including nested PTC dispatch
+ * calls. Standard shell results parse their final status marker. Successful
+ * background shell launches retain only their command after settlement; spill
+ * previews, errors, and malformed input use the generic path.
  * @param block - running or settled Tool block.
  * @param sessionCwd - original workspace root used only for old results without recorded cwd.
- * @returns locale-neutral terminal-card data, or null for the generic path.
+ * @returns terminal-card data, or null for the generic path.
  */
 export function terminalCardModel(
   block: ToolCallBlock,
@@ -315,41 +223,43 @@ export function terminalCardModel(
 ): TerminalCardModel | null {
   const parsed = parsedToolCall(block)
   if (parsed === null) return null
-  const call = shellCall(parsed.name, parsed.args) ?? terminalSendCall(parsed.name, parsed.args)
-  if (call === null || (call.kind === 'terminal-send' && call.background)) return null
+  const call = shellCall(parsed.name, parsed.args)
+  if (call === null) return null
 
-  const copy: TerminalCardModel['copy'] = call.kind === 'shell'
-    ? { kind: 'shell', command: call.command, description: call.description }
-    : { kind: 'terminal-send', text: call.text, sessionId: call.sessionId }
-  const workdir = call.kind === 'shell' ? call.workdir : undefined
+  const { workdir } = call
   const absoluteRequestCwd = workdir !== undefined && isAbsoluteWorkspacePath(workdir) ? normalizeSegments(workdir) : undefined
   const cwd = 'kind' in block
-    ? recordedAbsolutePath(block.meta, 'cwd') ?? (call.kind === 'shell' && block.parentCallId === undefined
+    ? recordedAbsolutePath(block.meta, 'cwd') ?? (block.parentCallId === undefined
       ? resolveTerminalCwd(workdir, sessionCwd) : absoluteRequestCwd)
     : absoluteRequestCwd
   if (!('kind' in block)) {
     return {
-      copy,
+      description: call.description,
       card: {
+        command: call.command,
         cwd,
         output: undefined,
         exitCode: undefined,
         signal: undefined,
         running: true,
-        ...(call.kind === 'shell' && call.background ? { background: call.background } : {}),
+        ...(call.background ? { background: call.background } : {}),
       },
     }
   }
-  if (block.isError || (call.kind === 'shell' && call.persistent) || isSpilledShellCall(block)) return null
-  if (call.kind === 'shell' && call.background) {
-    return { copy, card: { cwd, running: false, background: call.background } }
+  if (block.isError || isSpilledShellCall(block)) return null
+  if (call.background) {
+    return {
+      description: call.description,
+      card: { command: call.command, cwd, running: false, background: call.background },
+    }
   }
   const output = singleResultText(block)
   if (output === undefined) return null
-  const status = call.kind === 'terminal-send' ? { output } : parseExitStatus(output)
+  const status = parseExitStatus(output)
   return {
-    copy,
+    description: call.description,
     card: {
+      command: call.command,
       cwd,
       output: status.output,
       exitCode: status.exitCode,

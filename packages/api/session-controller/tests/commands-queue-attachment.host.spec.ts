@@ -11,11 +11,9 @@ import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { createUserMessage, type MessageId } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import SessionStore, {
-  Session, type SessionId, SessionLogOffset,
+  type SessionId,
 } from '@deepseek-ai/dsh-session'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
-import { snapshotSubagentDescriptor, SUBAGENT_DESCRIPTOR_VERSION } from '@deepseek-ai/dsh-subagent'
-import { subagentIdentityProjectionDefinition } from '@deepseek-ai/dsh-subagent/src/projection.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiSessionAgentController } from '../src/agent.ts'
 import { SessionCommandController } from '../src/commands.ts'
@@ -28,9 +26,7 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 
-async function commandHarness(
-  childMode?: 'continuable' | 'seeded-continuable' | 'seed-only' | 'one-shot' | 'unknown' | 'corrupt',
-): Promise<{
+async function commandHarness(): Promise<{
   ctx: Context
   controller: SessionCommandController
   agent: Agent
@@ -45,45 +41,8 @@ async function commandHarness(
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(TypertRegistry)
   await installSessionReadTestServices(ctx)
-  await ctx.sessionProjections.register(subagentIdentityProjectionDefinition)
   const sessionId = brandString<SessionId>('commands-session')
-  const ancestor = Session.create(brandString<SessionId>('ancestor'))
-  ancestor.append('subagent/descriptor', snapshotSubagentDescriptor({
-    mode: 'continuable', provider: 'test', label: 'ancestor',
-  }))
-  // A seeded child inherits exactly the ancestor prefix; its own descriptor
-  // is appended after creation, as the continuation manager does. `seed-only`
-  // never appends one: the identity folds as continuable, but from the
-  // inherited prefix rather than this Session's own suffix.
-  const lineage = childMode === 'seeded-continuable' || childMode === 'seed-only'
-    ? ancestor.snapshotEvents()
-    : undefined
-  const session = ctx.sessions.create(sessionId, {
-    ...lineage === undefined ? {} : { seed: lineage, inheritedEventCount: SessionLogOffset(lineage.length) },
-    meta: {
-      cwd: '/workspace',
-      ...(childMode === undefined ? {} : {
-        origin: 'subagent' as const,
-        parentSession: brandString<SessionId>('offline-parent'),
-      }),
-      ...lineage === undefined ? {} : { isSeeded: true },
-    },
-  })
-  if (childMode === 'continuable' || childMode === 'seeded-continuable') {
-    session.append('subagent/descriptor', snapshotSubagentDescriptor({
-      mode: 'continuable', provider: 'test', label: 'child',
-    }))
-  } else if (childMode === 'one-shot') {
-    session.append('subagent/descriptor', {
-      version: SUBAGENT_DESCRIPTOR_VERSION, mode: 'one-shot', provider: 'test', label: 'child',
-    })
-  } else if (childMode === 'corrupt') {
-    session.append('subagent/descriptor', {
-      version: SUBAGENT_DESCRIPTOR_VERSION,
-      mode: 'continuable',
-      provider: 1,
-    } as never)
-  }
+  const session = ctx.sessions.create(sessionId, { meta: { cwd: '/workspace' } })
   const inbox = createInboxStub()
   const steer = vi.fn((message: UserMessage) => { inbox.append('next-step', message) })
   const cancel = vi.fn()
@@ -250,44 +209,8 @@ describe('Session queue commands', () => {
     await ctx.fiber.dispose()
   })
 
-  it.each(['continuable', 'seeded-continuable'] as const)(
-    'mutates both inbox destinations of a live %s child while its parent is offline',
-    async (childMode) => {
-      const { ctx, controller, agent, inbox, steer } = await commandHarness(childMode)
-      const queued = createUserMessage({
-        content: [{ type: 'text', text: 'queued' }], source: { kind: 'user' },
-      })
-      const context = createUserMessage({
-        content: [{ type: 'text', text: 'context' }], source: { kind: 'test' },
-      })
-      inbox.append('next-turn', queued)
-      inbox.append('next-step', context)
-
-      expect(await controller.updateQueue({
-        sessionId: agent.id,
-        itemId: context.id,
-        action: { kind: 'edit', content: [{ type: 'text', text: 'edited context' }] },
-      })).toEqual({ accepted: true })
-      const editedContext = inbox.nextStep[0]
-      expect(editedContext).toMatchObject({
-        content: [{ type: 'text', text: 'edited context' }],
-        source: context.source,
-      })
-      expect(editedContext?.id).toBe(context.id)
-      if (editedContext === undefined) throw new Error('missing edited context')
-      expect(await controller.updateQueue({
-        sessionId: agent.id, itemId: editedContext.id, action: { kind: 'remove' },
-      })).toEqual({ accepted: true })
-      expect(await controller.updateQueue({
-        sessionId: agent.id, itemId: queued.id, action: { kind: 'steer' },
-      })).toEqual({ accepted: true })
-      expect(steer).toHaveBeenCalledWith(queued)
-      await ctx.fiber.dispose()
-    },
-  )
-
   it('removes the selected message before handing it to Agent steering', async () => {
-    const { ctx, controller, agent, inbox, steer } = await commandHarness('continuable')
+    const { ctx, controller, agent, inbox, steer } = await commandHarness()
     const first = createUserMessage({
       content: [{ type: 'text', text: 'first' }], source: { kind: 'user' },
     })
@@ -310,20 +233,6 @@ describe('Session queue commands', () => {
     await ctx.fiber.dispose()
   })
 
-  it('keeps one-shot, seed-only, missing, and malformed child descriptors behind the ownership fence', async () => {
-    for (const mode of ['one-shot', 'seed-only', 'unknown', 'corrupt'] as const) {
-      const { ctx, controller, agent, inbox } = await commandHarness(mode)
-      const queued = createUserMessage({
-        content: [{ type: 'text', text: mode }], source: { kind: 'user' },
-      })
-      inbox.append('next-turn', queued)
-      await expectFailure(Promise.resolve().then(() => controller.updateQueue({
-        sessionId: agent.id, itemId: queued.id, action: { kind: 'remove' },
-      })), 'session/agent-busy')
-      expect(inbox.nextTurn).toEqual([queued])
-      await ctx.fiber.dispose()
-    }
-  })
 })
 
 describe('Session attachment reads', () => {

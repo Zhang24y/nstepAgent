@@ -3,29 +3,29 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/identity/anonymous-user-id/README.md
 /:
-  en: c515895831e237da
-  zh: 34da7fc7898352e2
+  en: c8ea953a574bbb00
+  zh: 47c9941282a4ecbf
 /deepseek-ai-dsh-anonymous-user-id:
   en: 247d162b0bf2d0cb
   zh: cd2deb79e97d92a7
 /deepseek-ai-dsh-anonymous-user-id/summary:
-  en: 5bc241dbf080664f
-  zh: b4bead686a76981b
+  en: fc36777a33b05cd4
+  zh: bb41a98d501fef32
 /deepseek-ai-dsh-anonymous-user-id/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-anonymous-user-id/use-this-package:
-  en: 4437fa00c42fcfb1
-  zh: 040a6688deda82d5
+  en: 894aea43ed88bf87
+  zh: 4963ef03ec573e4f
 /deepseek-ai-dsh-anonymous-user-id/use-this-package/what-the-id-does-for-you:
-  en: 0b9b81be195a834e
-  zh: 67338c5efaadae4d
+  en: 520535b522e2fbc4
+  zh: 4b0f9ab8131bd593
 /deepseek-ai-dsh-anonymous-user-id/use-this-package/observing-and-resetting-the-id:
   en: 44ede1e507c5ee38
   zh: f2a21b86eb6dfe72
 /deepseek-ai-dsh-anonymous-user-id/use-this-package/using-it-in-your-own-package:
-  en: 4318cb0c4a2b41ed
-  zh: 6dfae5dc73bcb232
+  en: 443b04de8adbbf8f
+  zh: ce64f3d1acbab219
 /deepseek-ai-dsh-anonymous-user-id/understand-the-implementation:
   en: 16370ef642feec6a
   zh: a546774827234300
@@ -42,8 +42,8 @@
   en: 7a5ab3467012c0c2
   zh: 4b297e0fba2fe78b
 /deepseek-ai-dsh-anonymous-user-id/further-exploration:
-  en: 70ecfacbc9d7751b
-  zh: 705cf7bec5fc479b
+  en: 30ca8af7f78fdc22
+  zh: b72a4b41af802b89
 /deepseek-ai-dsh-anonymous-user-id/model-experience:
   en: 6d953a2296ccc992
   zh: dea7f2642a39d9b5
@@ -51,8 +51,8 @@
   en: d34ef1e86eb2635d
   zh: 0d88f82c5f062249
 /deepseek-ai-dsh-anonymous-user-id/known-limitations-and-deferred-work:
-  en: bafdb2e72f2179db
-  zh: 0210830ebafeacc5
+  en: b83aaf6f48fa648f
+  zh: a8b509f8b51cd290
 /deepseek-ai-dsh-anonymous-user-id/known-limitations-and-deferred-work/dev-note:
   en: 124d523659df72f1
   zh: 50c25ecb9268109f

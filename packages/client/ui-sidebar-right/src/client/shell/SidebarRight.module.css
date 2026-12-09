@@ -218,14 +218,12 @@
 
 /*
  * An open that reveals an existing tab makes the pane holding it glow once
- * (`flash.ts`), a softer, tighter version of the files navigator card's glow
- * (ui-sidebar-files FilesBody `.push`): brand-colored in light mode, white in
- * dark mode. Only a reveal of a tab already on screen glows; a reveal that
- * switches tabs or expands the column is visible on its own. The
- * marker alternates between two values with their own keyframes, so a
- * repeated reveal restarts the glow; the marker goes when the animation ends.
- * Reduced motion holds the glow steady for the same duration instead of
- * fading it.
+ * (`flash.ts`): brand-colored in light mode, white in dark mode. Only a
+ * reveal of a tab already on screen glows; a reveal that switches tabs or
+ * expands the column is visible on its own. The marker alternates between
+ * two values with their own keyframes, so a repeated reveal restarts the
+ * glow; the marker goes when the animation ends. Reduced motion holds the
+ * glow steady for the same duration instead of fading it.
  *
  * A floating panel glows outward and keeps its own shadow beneath the glow.
  * A docked pane fills the column, whose `overflow: clip` would cut an outward

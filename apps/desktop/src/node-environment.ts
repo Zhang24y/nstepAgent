@@ -1,12 +1,12 @@
-/** Electron Node-mode startup, with private shell launchers scoped to package installation. */
+/** Electron Node-mode startup, optionally with the packaged runtime's shell launcher directory on PATH. */
 
 import { delimiter } from 'node:path'
 
 /**
- * Select Electron's Node mode and the shell launcher used by package scripts.
+ * Select Electron's Node mode and put the runtime's shell launchers on PATH.
  * @param executable - Electron executable running the application.
  * @param bin - Directory containing the node shell launcher.
- * @param environment - Caller environment preserved for plugin execution.
+ * @param environment - Caller environment preserved for the child process.
  * @returns Environment for a Node-mode child process.
  */
 export function desktopNodeEnvironment(executable: string, bin: string | undefined, environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

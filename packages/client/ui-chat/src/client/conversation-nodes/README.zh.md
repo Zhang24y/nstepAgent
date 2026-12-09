@@ -82,7 +82,7 @@ description: "Chat 过程分组与活动摘要的明细业务规则。"
 | 空闲时从 `next-step` 领取的非人工消息 | 仅在 Step 1、已加载轮次起点、领取发生于起点之后、本轮没有 `next-turn` 领取、同一 `next-step` 批次没有人工消息时，作为轮次触发通知。 |
 | 其他非人工输入 | 普通 Context，以默认收起的行显示，并像工具调用一样加入过程组。未领取、已取消或重新入队的消息不构成唤醒领取。 |
 
-触发通知的标题与图标使用记录中的 `source.kind`：`schedule`、`tool-jobs`、`cordis-host-runner` 分别表示定时任务、后台任务和插件更新。定时任务通知显示为「自动化任务」，与「自动化任务」入口使用同一个普通时钟图标。目标、Agent、团队、子任务和 webhook 来源有各自的标题；`provider: github` 的 webhook 使用 GitHub 标题。未知来源显示通用执行请求标题。展开通知显示记录的正文，不代表执行成功。
+触发通知的标题与图标使用记录中的 `source.kind`：`schedule`、`tool-jobs`、`cordis-host-runner` 分别表示定时任务、后台任务和插件更新。定时任务通知显示为「自动化任务」，与「自动化任务」入口使用同一个普通时钟图标。后台任务通知使用后台作业标题，插件自身的启动通知使用插件更新标题；`provider: github` 的 webhook 使用 GitHub 标题。带内容的 `retry` 来源使用通用执行请求标题，未知来源也一样。未知来源显示通用执行请求标题。展开通知显示记录的正文，不代表执行成功。
 
 | 轮次条件 | 当前行为 |
 |---|---|
@@ -139,7 +139,7 @@ description: "Chat 过程分组与活动摘要的明细业务规则。"
 
 设置 → 通用设置 → 过程收起时机位于工作步骤展示正下方，与展示模式独立。「完成时收起」是默认值，保留立即折叠和即时跟尾定位；「下次发送时收起」启用延后折叠及其协调过渡。选择以 `ui-chat.collapseTiming` 保存到与工作步骤展示相同的 Host profile 设置，刷新或重新打开应用后会恢复。未保存此值的 profile 使用「完成时收起」，不会自动写入默认值。此偏好不写入浏览器存储或 Session 数据。
 
-选择「下次发送时收起」后，最新交互段完成时保留运行中的呈现：简洁和标准保留过程组头，详细保留平铺过程行。交互段从首个 Step 接收真人输入的轮次开始，包含之后的所有轮次，直到下一个这样的轮次，因此由通知（子 agent 完成、Goal Round、定时任务或后台作业）唤醒的轮次不会收起同一交互段里更早的轮次。普通 transcript 输入进入待发送状态，或出现开启更新交互段的轮次时，取消这项例外，但保留用户对整轮的手动开合选择；仅出现新轮次的开始不会取消，因为 Host 先认领唤醒输入，再记录 Step 1。只有外层过程实际隐藏时，才重置内部开合。排队输入和单独的 steering 不会取消例外。重新打开 Session 时，其最新交互段也享有例外，已加载窗口中没有开启轮次时从第一个已加载轮次算起；整轮的手动开合选择仍优先。切回「完成时收起」会立即取消例外。
+选择「下次发送时收起」后，最新交互段完成时保留运行中的呈现：简洁和标准保留过程组头，详细保留平铺过程行。交互段从首个 Step 接收真人输入的轮次开始，包含之后的所有轮次，直到下一个这样的轮次，因此由通知（例如定时任务或后台作业）唤醒的轮次不会收起同一交互段里更早的轮次。普通 transcript 输入进入待发送状态，或出现开启更新交互段的轮次时，取消这项例外，但保留用户对整轮的手动开合选择；仅出现新轮次的开始不会取消，因为 Host 先认领唤醒输入，再记录 Step 1。只有外层过程实际隐藏时，才重置内部开合。排队输入和单独的 steering 不会取消例外。重新打开 Session 时，其最新交互段也享有例外，已加载窗口中没有开启轮次时从第一个已加载轮次算起；整轮的手动开合选择仍优先。切回「完成时收起」会立即取消例外。
 
 新消息触发折叠时，过程收起为一次运动，折叠结束后不再追加滚动。消息由本客户端发出、或读者原本在跟尾时，对话落到新消息；其余情况（例如另一个标签页发来的消息，或上一轮结束后才投递的排队消息）下，读者正在看的内容保持不动。屏幕外的步骤不增加底部补白；只有保留的正文和新消息无法填满可见内容移动所需空间时，才保留必要差额。折叠期间新增的内容会更新剩余运动；重新展开全部正在收起的行时，取消该运动并释放失效的底部补白。阅读手势会中断自动跟随，折叠结束不会重新接管。
 
@@ -154,7 +154,7 @@ description: "Chat 过程分组与活动摘要的明细业务规则。"
 
 已结束组的组头展示排序摘要的前三类，不显示次数；没有类别时使用思考标题。运行中的组头展示实时工具类别；没有运行工具时，计入非 Context 类别前使用思考标题，之后使用已完成工作的标题并追加下一步文案；标准模式附加实时详情。实时标题至少保留 150ms，只保留最新待显示标题。
 
-三个阶段共用下方工具名分类。准备中的 Tool 节点使用对应类别的准备文案；`read` 为「准备读取文件」，`read_image` 为「准备读取图片」，`write` 为「准备写入文件」，`edit` 和 `apply_patch` 为「准备编辑文件」，`todo_write` 及目标工具为「准备更新计划」。标准模式通过与已派发调用相同的读器追加可用参数详情。它计为一次调用，只渲染不可展开的一行。具名实时 delta 可以创建该节点；历史调用直接从 tool/call 开始，不重现准备过程。
+三个阶段共用下方工具名分类。准备中的 Tool 节点使用对应类别的准备文案；`read` 为「准备读取文件」，`read_image` 为「准备读取图片」，`write` 为「准备写入文件」，`edit` 和 `apply_patch` 为「准备编辑文件」。标准模式通过与已派发调用相同的读器追加可用参数详情。它计为一次调用，只渲染不可展开的一行。具名实时 delta 可以创建该节点；历史调用直接从 tool/call 开始，不重现准备过程。
 
 以下文案描述已记录的活动，不保证操作成功；例如失败的读取仍参与「已读取文件」类别。
 
@@ -168,11 +168,6 @@ description: "Chat 过程分组与活动摘要的明细业务规则。"
 | `edit` | 正在编辑文件 | 修改了文件 |
 | `commands` | 正在运行命令 | 执行了命令 |
 | `code` | 正在运行代码 | 运行了代码 |
-| `webSearch` | 正在搜索网页 | 已搜索网页 |
-| `webFetch` | 正在访问网页 | 已访问网页 |
-| `subagents` | 正在协调子代理 | 已协调子代理 |
-| `plan` | 正在更新计划 | 更新了计划 |
-| `questions` | 等待你的操作 | 向用户提出了问题 |
 | `tools` | 正在调用工具 | 已调用工具 |
 | `context`（所有成员都是 Context） | 正在分析请求 | 已注入上下文 |
 
@@ -230,7 +225,7 @@ description: "Chat 过程分组与活动摘要的明细业务规则。"
 | `T1 → steering → T2` | `G[T1] → steering → G[T2]` |
 | `T1(turn=1) → U(no turn) → T2(turn=1)` | `G[T1] → U → G[T2]` |
 | `A1(reply)` | `A1.response`，不产生过程组 |
-| `read → bash → subagent_codex`，中间没有回复或输入 | 同一组；工具类别变化不会拆组。 |
+| `read → bash → grep`，中间没有回复或输入 | 同一组；工具类别变化不会拆组。 |
 | `run_code` 内含 `read`、`bash` 子调用 | `run_code` 工具 Node 是一个组成员，其嵌套调用不产生独立根引用。 |
 | 工具收到失败结果 | 更新该成员，不因此拆组；另外产生的 `turn-error` Node 才会截断序列。 |
 
@@ -266,34 +261,22 @@ description: "Chat 过程分组与活动摘要的明细业务规则。"
 |---|---|
 | `read` | `read` |
 | `readImage` | `read_image` |
-| `search` | `grep`、`glob`，或以 `_inspect` 结尾 |
+| `search` | `grep`、`glob` |
 | `write` | `write` |
 | `edit` | `edit`、`apply_patch` |
-| `commands` | `bash`、`pwsh`、`exec_command`、`write_stdin`，或以 `terminal_` 开头 |
-| `code` | `run_code`、`cua_run_code` |
-| `webSearch` | `web_search` |
-| `webFetch` | `web_fetch` |
-| `subagents` | `subagent`，或以 `subagent_` 开头 |
-| `plan` | `todo_write`、`create_goal`、`update_goal`、`get_goal` |
-| `questions` | `ask_user_question`、`request_user_input` |
-| `tools` | 其他所有名称，包括 `list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource` |
+| `commands` | `bash`、`pwsh` |
+| `code` | `run_code` |
+| `tools` | 其他所有名称，包括浏览器工具（`browser_open`、`browser_read`、`browser_click`、`browser_fill`、`browser_screenshot`）和学习工具（`show_card`、`run_snippet`、`submit_verification`、`submit_next_step`、`submit_goal_proposal`、`record_evidence`、`propose_goal_change`、`flag_gap`） |
 
-### Subagent、后台任务与嵌套调用
+### 嵌套调用
 
-Subagent 工具遵循普通分组边界，不会仅因委派任务就单独成组。它的类别描述父 Session 中的工具调用，不表示子 Session 的数量或生命周期。
+`run_code` 根调用自身计一次 `code`，已记录的每个 PTC 子调用另按自己的类别计数。不会用叶子调用替代包装调用，也不会把子调用统一归为 `code`。各调用 id 不同时，`run_code → [read, bash]` 得到 `code=1, read=1, commands=1`，同次数时按此顺序排列。外层 `run_code` 仍在运行时，组的实时类别可以由子调用决定。
 
 | 情况 | 类别与活动规则 |
 |---|---|
-| `subagent`、`subagent_codex`、`subagent_claude_code` 或其他 `subagent_*` 名称 | 每个不同 `callId` 计一次 `subagents`，但先命中更靠前的名称规则时除外；provider 和 model 选择不改变类别。 |
-| 配置为 `subagent_inspect` 这样的名称 | 归 `search`：`_inspect` 后缀先于 `subagent_` 前缀匹配；同理，`terminal_inspect` 归 `search` 而不是 `commands`。 |
-| 子代理控制工具 `send_message`、`list_agents`、`list_subagent_models`，以及任务控制工具 `job_output`、`job_kill` | 归 `tools`，不归 `subagents`；业务用途不覆盖名称表。 |
-| 委派工具被改为表外名称，例如 `research_agent` | 即使调用相同的 subagent provider，也归 `tools`。 |
-| 后台 subagent 的启动调用已返回工具结果，但子代理仍在运行 | 保留类别次数，但该调用不再参与运行中活动选择；子代理的执行不会维持父组的 subagent 活动状态。 |
-| 工具调用只记录在子 Session 中 | 不纳入父组计数或实时详情；只有实际附在本组成员 `subCalls` 中的调用才递归参与。 |
+| 工具调用只记录在另一个 Session 中 | 不纳入父组计数或实时详情；只有实际附在本组成员 `subCalls` 中的调用才递归参与。 |
 
-`run_code` 或 `cua_run_code` 根调用自身计一次 `code`，已记录的每个 PTC 子调用另按自己的类别计数。不会用叶子调用替代包装调用，也不会把子调用统一归为 `code`。各调用 id 不同时，`run_code → [read, bash, subagent_codex]` 得到 `code=1, read=1, commands=1, subagents=1`，同次数时按此顺序排列。外层 `run_code` 仍在运行时，组的实时类别可以由子调用决定。
-
-精确名称规则也意味着：记录为 `functions.read`、`mcp.read` 或 `Read` 的名称归 `tools`，`browser_inspect` 归 `search`。`terminal_*` 即使只检查或关闭终端，也按命令规则分类，除非先命中 `_inspect` 规则。
+精确名称规则也意味着：记录为 `functions.read`、`mcp.read` 或 `Read` 的名称归 `tools`。
 
 ### 实时活动与详情
 
@@ -316,21 +299,18 @@ TurnProcess 和 TurnTail 保留工具参数 Match，作为 Turn 起始事件在�
 | 没有运行工具或可用的运行中推理，组尚未结束 | 实时工具类别为空、详情为空，即使类别次数非零。 |
 | 工具尚无结果，但回复或其他分组边界已结束该组 | 发布的实时类别与详情清空；组结束优先于调用未完成。 |
 
-工具详情按以下优先级取第一个非空且受支持的参数字段：`title`、`description`、`objective`、`task`、`task_name`、`name`、`question`、`questions`、`prompt`、`message`、`command`、`cmd`、`queries`、`query`、`pattern`、`url`、`uri`、`file_path`、`path`、`target`、`action`、`status`。字符串可仍在流入；数组完整后才可用，且必须全部为字符串，使用 `, ` 连接。`questions` 字段则取对象数组中首个非空的 `question`。没有可用详情时，所有类别在字段仍可能到达期间留空，只有视图已闭合、非法或随派发封存后才回退工具名。
+工具详情按以下优先级取第一个非空且受支持的参数字段：`title`、`description`、`question`、`command`、`pattern`、`url`、`file_path`、`path`、`target`。字符串可仍在流入；数组完整后才可用，且必须全部为字符串，使用 `, ` 连接。没有可用详情时，所有类别在字段仍可能到达期间留空，只有视图已闭合、非法或随派发封存后才回退工具名。
 
 这份优先级对所有工具相同，不按类别定制。例如 shell 调用的 `description` 可以覆盖 `command`，`title` 可以覆盖文件路径。按顺序选择受支持且合并空白后仍非空的首个字段，不支持的值会跳过。
 
 | 工具与参数示例 | 最终详情 |
 |---|---|
-| `subagent`，`{"description":"Review parser","prompt":"Long instructions"}` | `Review parser`，不追加 prompt。 |
-| `send_message`，`{"subagent_id":"child-1","message":"Check tests"}` | `Check tests`，类别仍是 `tools`。 |
-| `exec_command`，`{"cmd":"pnpm test","description":"Run focused tests"}` | `Run focused tests`；没有可用 description 时才是 `pnpm test`。 |
+| `bash`，`{"command":"pnpm test","description":"Run focused tests"}` | `Run focused tests`；没有可用 description 时才是 `pnpm test`。 |
 | `read`，`{"file_path":"src/app.ts","path":"fallback.ts"}` | `src/app.ts`，`file_path` 先于 `path`。 |
 | `grep`，`{"pattern":"TODO","path":"src"}` | `TODO`，不追加搜索路径。 |
-| `web_search`，`{"queries":["React hooks","external store"]}` | `React hooks, external store`。 |
-| `web_search`，仅有 `{"queries":[{"query":"React hooks"}]}` | `web_search`，不递归提取对象数组中的查询。 |
-| `web_fetch` 的 `{"url":"https://example.com"}`；`read_mcp_resource` 的 `{"uri":"resource://guide"}` | 直接使用 URL 或 URI。 |
-| `request_user_input`，`{"questions":[{"header":"Scope","question":"Which package?"},{"question":"Which mode?"}]}` | `Which package?`；找到首个非空问题后，不取 header 或后续问题。 |
+| `browser_open`，`{"url":"https://example.com"}` | 直接使用 URL。 |
+| `show_card`，`{"kind":"choice","question":"Which package?"}` | `Which package?`。 |
+| `browser_click`，`{"target":"@12"}` | `@12`；`target` 排在 `path` 之后。 |
 | `run_code`，仅有 `{"code":"print(1)"}` | `run_code`，`code` 不在详情字段列表中。 |
 | `apply_patch`，参数为原始补丁文本而非 JSON 对象 | `apply_patch`，不从补丁中提取路径。 |
 | 任意工具，`{"description":" ","command":42,"path":"src/app.ts"}` | `src/app.ts`，跳过纯空白字符串和数值。 |

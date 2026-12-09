@@ -136,7 +136,7 @@ export class UiSessionStatus extends Service implements HostObservable<SessionSt
   private reconcileStatus(): void {
     const list = this.sessions.list.getSnapshot()
     const present = new Set(Object.keys(list.byId) as SessionId[])
-    // Subagent catalog rows and retained subagent fallback rows do not establish Host running state.
+    // Retained subagent fallback rows do not establish Host running state.
     for (const id of list.ids) {
       const row = list.byId[id] as SessionSummary
       const previous = this.running.get(id)

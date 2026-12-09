@@ -3,29 +3,29 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/boot/app-boot/README.md
 /:
-  en: 822ef8977098c703
-  zh: c0673e854310840f
+  en: f283a05478ad9d3e
+  zh: 65a54338a843d9a8
 /deepseek-ai-dsh-app-boot:
   en: fdb73259898590a5
   zh: aee057cd436da2e2
 /deepseek-ai-dsh-app-boot/summary:
-  en: e5db70f7cdcdbe9c
-  zh: 6852efb61109a349
+  en: 671125e493f1d873
+  zh: 77b349f3f3ae582e
 /deepseek-ai-dsh-app-boot/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-app-boot/use-this-package:
-  en: 8e42ac55d685e0f1
-  zh: e9e8804af1b2df2b
+  en: f6fa378225009c8f
+  zh: 324c0e4640bb1358
 /deepseek-ai-dsh-app-boot/use-this-package/when-to-use-it:
   en: 2fdfe02f2ed4a258
   zh: d748228ece579c4a
 /deepseek-ai-dsh-app-boot/use-this-package/starting-the-app:
-  en: 5ffbe87ccaa57f50
-  zh: 146d0224f3ce0e7a
+  en: 4e93f2c9eca518db
+  zh: 4595a242acbd09cb
 /deepseek-ai-dsh-app-boot/use-this-package/profiles:
-  en: ba1c456bf22d8fc0
-  zh: 018bd12bd56912e4
+  en: 91f9709839914e04
+  zh: be504c001acd8dd4
 /deepseek-ai-dsh-app-boot/use-this-package/previewing-the-effective-configuration:
   en: 646a0ccdd7881ad1
   zh: e3696acb1573dd7b
@@ -33,23 +33,23 @@
   en: c4a301652b851ce9
   zh: 784871e19cd9db0a
 /deepseek-ai-dsh-app-boot/use-this-package/reading-plugin-display-metadata:
-  en: 91d80c444ac0cfe5
-  zh: e7db496043528ffb
+  en: 9b3dac5aba59e19e
+  zh: 8fe05c1463bce994
 /deepseek-ai-dsh-app-boot/use-this-package/startup-and-reload-failures:
-  en: 53a9bfee48468abe
-  zh: 34d36ae0e46d8e49
+  en: 1550570a4c6e3177
+  zh: 323c3ac8a5e37f74
 /deepseek-ai-dsh-app-boot/understand-the-implementation:
   en: f4a2695cb4c8a570
   zh: 89837235d2f376cf
 /deepseek-ai-dsh-app-boot/understand-the-implementation/design-notes:
-  en: 8c05d8f6db35fd92
-  zh: 2065925d8da763a0
+  en: 9a002cd9c47a8047
+  zh: 57fef7e8b8534d49
 /deepseek-ai-dsh-app-boot/understand-the-implementation/helper-behavior:
   en: 6fa850d1bb000d0e
   zh: aa83a40a9d3db295
 /deepseek-ai-dsh-app-boot/understand-the-implementation/source-map:
-  en: 541700d5c39e0ab4
-  zh: 7522dbd9cd68c930
+  en: 1df25801c64997c7
+  zh: c8b5ff35306cda5b
 /deepseek-ai-dsh-app-boot/further-exploration:
   en: 401269cc5ea8593e
   zh: cd337c356b320565

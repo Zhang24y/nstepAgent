@@ -33,8 +33,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
  * its Host and Client faces import, so a consumer that renders the families
  * sees exactly the keys its program compiled and falls through to a generic
  * description for any other. The shipped providers merge `turn` (the Agent
- * registry), `job` (the job registry seam), `subagent` (the Subagent
- * runtime), and `schedule` (the Schedule plugin).
+ * registry) and `job` (the job registry seam).
  */
 export interface SessionActivityKindMap {}
 
@@ -43,9 +42,9 @@ export type SessionActivityKind = keyof SessionActivityKindMap
 
 /** One active item of a family that has per-item identity. */
 export interface SessionActivityItem {
-  /** Family-specific identity: a session id, a job id, or a schedule id. */
+  /** Family-specific identity: a session id or a job id. */
   readonly id: string
-  /** Display label when the family carries one (a job label, a subagent label). */
+  /** Display label when the family carries one (a job label). */
   readonly label?: string
 }
 

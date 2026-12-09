@@ -234,7 +234,7 @@ describe('installModelSelection()', () => {
     installModelSelection(h.ctx)
     const context = createUserMessage({
       content: [{ type: 'text', text: '<system-reminder>now</system-reminder>' }],
-      source: { kind: 'time-context', form: 'snapshot', sections: [{ name: 'time-context', text: 'now' }] },
+      source: { kind: 'runtime-context', form: 'snapshot', sections: [{ name: 'runtime-context', text: 'now' }] },
     })
     await expect(preStep(h.agent, { provider: 'beta', model: 'b1' }, { messages: [INPUT, context] })).resolves.toMatchObject({
       messages: [INPUT, expectedNotice('alpha/a0', 'beta/b1'), context],

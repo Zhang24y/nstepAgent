@@ -1,21 +1,19 @@
 /**
  * Generate `THIRD_PARTY_NOTICES.md` from the workspace manifests: every
  * external dependency named by a workspace `package.json`, the vendored-package
- * manifest in `vendor/README.md`, the Python `pyproject.toml` files, the shared
- * Python distribution lock, and the pnpm patch list. npm metadata comes from the installed
- * store, so the tree must be installed. `--check` verifies the committed
- * artifact. Tier policy and ownership live in
+ * manifest in `vendor/README.md`, the shared Python distribution lock, and the
+ * pnpm patch list. npm metadata comes from the installed store, so the tree must
+ * be installed. `--check` verifies the committed artifact. Tier policy and
+ * ownership live in
  * `.agents/notes/implemented/process/2026-07-30-generated-third-party-notices.md`.
  */
 
 import { existsSync, globSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import * as yaml from 'js-yaml'
-import { parse as parseToml, type TomlTableWithoutBigInt, type TomlValueWithoutBigInt } from 'smol-toml'
 import parseSpdx from 'spdx-expression-parse'
 import primaryRuntimeLock from './primary-runtime/lock.json' with { type: 'json' }
 import { browserBundledExternals } from './browser-bundled-externals.ts'
-import { DEVTOOLS_NPM_VERSION, DEVTOOLS_SOURCE_REVISION } from '../packages/experimental/inspector/scripts/devtools/source.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const OUT = 'THIRD_PARTY_NOTICES.md'
@@ -42,12 +40,7 @@ const DEV_ONLY_AREAS = [
 ] as const
 
 /** Third-party implementations embedded by named Host packages' shipping build configurations. */
-const HOST_BUNDLED_DEPENDENCIES: Readonly<Record<string, readonly string[]>> = {
-  // subagent-oar/tsdown.config.ts embeds the patched adapter instead of installing a second copy.
-  '@deepseek-ai/dsh-experimental-subagent-oar': ['@botiverse/oar'],
-  // read-aloud/tsdown.config.ts embeds the Markdown parser so that no module resolver picks its DOM build.
-  '@deepseek-ai/dsh-read-aloud': ['mdast-util-from-markdown', 'mdast-util-gfm', 'micromark-extension-gfm'],
-}
+const HOST_BUNDLED_DEPENDENCIES: Readonly<Record<string, readonly string[]>> = {}
 
 /** First-party public native packages: reachable at runtime but not third-party. */
 const FIRST_PARTY = new Set([
@@ -103,27 +96,17 @@ const OVERRIDES: Record<string, { license?: string; repo?: string }> = {
 
 /**
  * Python metadata is recorded from the distributions' license and project
- * fields; generation does not require installing their wheels. Both Python
- * manifests and the shared runtime lock reject names absent from this map.
+ * fields; generation does not require installing their wheels. The shared
+ * runtime lock rejects names absent from this map.
  */
-const PYTHON_METADATA: Record<string, { license: string; repo: string; role?: string }> = {
-  pydantic: { license: 'MIT', repo: 'https://github.com/pydantic/pydantic', role: 'runtime dependency of `deepseek-harness-sdk`' },
-  hatchling: { license: 'MIT', repo: 'https://github.com/pypa/hatch', role: 'build backend' },
+const PYTHON_METADATA: Record<string, { license: string; repo: string }> = {
   'et-xmlfile': { license: 'MIT', repo: 'https://foss.heptapod.net/openpyxl/et_xmlfile' },
-  lxml: { license: 'BSD-3-Clause', repo: 'https://github.com/lxml/lxml' },
   numpy: { license: 'BSD-3-Clause', repo: 'https://github.com/numpy/numpy' },
   openpyxl: { license: 'MIT', repo: 'https://foss.heptapod.net/openpyxl/openpyxl' },
   pandas: { license: 'BSD-3-Clause', repo: 'https://github.com/pandas-dev/pandas' },
-  pillow: { license: 'MIT-CMU', repo: 'https://github.com/python-pillow/Pillow' },
-  pypdf: { license: 'BSD-3-Clause', repo: 'https://github.com/py-pdf/pypdf' },
   'python-dateutil': { license: 'Apache-2.0 OR BSD-3-Clause', repo: 'https://github.com/dateutil/dateutil' },
-  'python-docx': { license: 'MIT', repo: 'https://github.com/python-openxml/python-docx' },
-  'python-pptx': { license: 'MIT', repo: 'https://github.com/scanny/python-pptx' },
-  pytest: { license: 'MIT', repo: 'https://github.com/pytest-dev/pytest', role: 'test-only' },
   six: { license: 'MIT', repo: 'https://github.com/benjaminp/six' },
-  'typing-extensions': { license: 'PSF-2.0', repo: 'https://github.com/python/typing_extensions' },
   tzdata: { license: 'Apache-2.0', repo: 'https://github.com/python/tzdata' },
-  xlsxwriter: { license: 'BSD-2-Clause', repo: 'https://github.com/jmcnamara/XlsxWriter' },
 }
 
 type PythonMetadata = typeof PYTHON_METADATA
@@ -454,7 +437,7 @@ export function tierExternalDeps(
   return tiers
 }
 
-/** A vendored package row parsed out of a vendored-tree manifest table (`vendor/README.md`, `vendor/im/README.md`). */
+/** A vendored package row parsed out of the vendored-tree manifest table (`vendor/README.md`). */
 export interface VendoredRow {
   npmName: string
   /** The name this package carries upstream; MIT attribution names the fork's origin, not our scope. */
@@ -482,12 +465,10 @@ export function parseVendoredRows(text: string): VendoredRow[] {
 
 /**
  * The vendored package trees: each subdirectory holding a `package.json` is one
- * package, listed in the manifest table of the tree's README. `vendor/im` has
- * no manifest of its own, so it is a tree, not a package of `vendor/`.
+ * package, listed in the manifest table of the tree's README.
  */
 export const VENDORED_TREES = [
   { directory: 'vendor', readme: 'vendor/README.md' },
-  { directory: 'vendor/im', readme: 'vendor/im/README.md' },
 ] as const
 
 /**
@@ -524,128 +505,13 @@ function collectVendored(): (VendoredRow & { sourceDirectory: string })[] {
   })
 }
 
-/** Whether a parsed TOML value is a table rather than an array or scalar. */
-function isTomlTable(value: TomlValueWithoutBigInt | undefined): value is TomlTableWithoutBigInt {
-  return value !== undefined && typeof value === 'object' && !Array.isArray(value)
-}
-
-/** Parse one PEP 508 requirement string into its distribution name. */
-function parsePythonRequirement(requirement: string): string {
-  const name = /^\s*([a-zA-Z][a-zA-Z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(?:[<>=!~;@].*)?$/.exec(requirement)?.[1]
-  if (name === undefined) {
-    throw new Error(`gen-third-party-notices: cannot read a distribution name from the requirement ${JSON.stringify(requirement)}.`)
-  }
-  return name
-}
-
-/** Add the string requirements from one parsed TOML array. */
-function collectPythonRequirementArray(
-  names: string[],
-  value: TomlValueWithoutBigInt | undefined,
-  location: string,
-  allowGroupIncludes = false,
-): void {
-  if (value === undefined) return
-  if (!Array.isArray(value)) {
-    throw new Error(`gen-third-party-notices: ${location} must be an array.`)
-  }
-  for (const item of value) {
-    if (typeof item === 'string') {
-      names.push(parsePythonRequirement(item))
-      continue
-    }
-    if (allowGroupIncludes && isTomlTable(item) && typeof item['include-group'] === 'string' && Object.keys(item).length === 1) {
-      continue
-    }
-    throw new Error(`gen-third-party-notices: ${location} contains an unsupported requirement entry.`)
-  }
-}
-
-/** Read an optional TOML table and reject a present non-table value. */
-function optionalTomlTable(value: TomlValueWithoutBigInt | undefined, location: string): TomlTableWithoutBigInt | undefined {
-  if (value === undefined || isTomlTable(value)) return value
-  throw new Error(`gen-third-party-notices: ${location} must be a table.`)
-}
-
 /**
- * Parse a `pyproject.toml` project identity and every requirement it declares:
- * `requires` under
- * `[build-system]`, `dependencies` under `[project]`, and every key under
- * `[project.optional-dependencies]` and `[dependency-groups]`. A TOML parser
- * owns comments, quoted keys, escapes, and array boundaries; unsupported
- * requirement forms fail instead of disappearing from the notices.
- * @param text - the complete `pyproject.toml` contents.
- * @returns the local project name and declared requirement names.
+ * Normalize a Python distribution name according to the packaging name rule.
+ * @param name - a distribution name as written in the runtime lock.
+ * @returns The normalized comparison form.
  */
-function parsePyproject(text: string): { projectName?: string; requirements: string[] } {
-  const names: string[] = []
-  const document = parseToml(text, { integersAsBigInt: false })
-  const buildSystem = optionalTomlTable(document['build-system'], '[build-system]')
-  const project = optionalTomlTable(document.project, '[project]')
-  const projectName = project?.name
-  if (projectName !== undefined && typeof projectName !== 'string') {
-    throw new Error('gen-third-party-notices: [project].name must be a string.')
-  }
-  collectPythonRequirementArray(names, buildSystem?.requires, '[build-system].requires')
-  collectPythonRequirementArray(names, project?.dependencies, '[project].dependencies')
-
-  const optional = optionalTomlTable(project?.['optional-dependencies'], '[project.optional-dependencies]')
-  for (const [group, requirements] of Object.entries(optional ?? {})) {
-    collectPythonRequirementArray(names, requirements, `[project.optional-dependencies].${group}`)
-  }
-
-  const groups = optionalTomlTable(document['dependency-groups'], '[dependency-groups]')
-  for (const [group, requirements] of Object.entries(groups ?? {})) {
-    collectPythonRequirementArray(names, requirements, `[dependency-groups].${group}`, true)
-  }
-  return projectName === undefined
-    ? { requirements: names }
-    : { projectName, requirements: names }
-}
-
-/**
- * Read every requirement name declared by one `pyproject.toml`.
- * @param text - the complete `pyproject.toml` contents.
- * @returns each declared requirement's distribution name, in file order.
- */
-export function parsePyprojectRequirements(text: string): string[] {
-  return parsePyproject(text).requirements
-}
-
-/** Normalize a Python distribution name according to the packaging name rule. */
 function normalizePythonDistributionName(name: string): string {
   return name.toLowerCase().replace(/[-_.]+/g, '-')
-}
-
-/**
- * Resolve external Python dependencies after excluding local project names.
- * @param pyprojects - complete local `pyproject.toml` contents.
- * @param metadata - disclosure metadata for every external dependency.
- * @returns disclosed dependencies in normalized name order.
- */
-export function collectPythonDependencies(
-  pyprojects: string[],
-  metadata: PythonMetadata = PYTHON_METADATA,
-): { name: string; license: string; repo: string; role: string }[] {
-  const parsed = pyprojects.map(parsePyproject)
-  const firstParty = new Set(parsed.flatMap(({ projectName }) => (
-    projectName === undefined ? [] : [normalizePythonDistributionName(projectName)]
-  )))
-  const found = new Set(parsed
-    .flatMap(({ requirements }) => requirements.map(normalizePythonDistributionName))
-    .filter(name => !firstParty.has(name)))
-  return [...found].sort((a, b) => a.localeCompare(b)).map((name) => {
-    const entry = metadata[name]
-    if (entry === undefined) throw new Error(`gen-third-party-notices: python dependency ${name} is missing from PYTHON_METADATA.`)
-    return { name, ...entry, role: entry.role ?? 'Python project dependency' }
-  })
-}
-
-/** Direct Python dependencies named by the `pyproject.toml` manifests under `python/`. */
-function collectPython(): { name: string; license: string; repo: string; role: string }[] {
-  const manifests = globSync('python/*/pyproject.toml', { cwd: root })
-  if (manifests.length === 0) throw new Error('gen-third-party-notices: no python/*/pyproject.toml found; the Python tree moved.')
-  return collectPythonDependencies(manifests.map(path => readFileSync(resolve(root, path), 'utf8')))
 }
 
 /**
@@ -776,8 +642,6 @@ ${rows.join('\n')}
  */
 export async function render(): Promise<string> {
   const browser = await browserBundledExternals(root)
-  // The Inspector's Host build hook compiles this standalone frontend outside the Client bundle graph.
-  browser.add('chrome-devtools-frontend')
   // The linked-manifest cache is keyed by name only, so it must not outlive
   // the manifests map it was resolved from; render() owns that single load.
   workspaceLinkedManifestCache.clear()
@@ -787,7 +651,6 @@ export async function render(): Promise<string> {
   const devDeps = npm.filter(dep => !dep.runtime)
   const kitRuntime = runtimeDeps.some(dep => dep.name === LIBREOFFICE_KIT_PACKAGE)
   const vendored = collectVendored()
-  const python = collectPython()
   const bundledPython = collectBundledPythonDependencies(primaryRuntimeLock.pythonPackages)
   const patched = collectPatched()
   const claudeDistribution = runtimeDeps.some(
@@ -807,13 +670,13 @@ export async function render(): Promise<string> {
 
 DeepSeek Harness is licensed under [MIT](LICENSE). It depends on the third-party software listed below. Each project remains under its own license; nothing in this file changes those terms.
 
-This file lists **direct** dependencies declared by the workspace, the explicitly disclosed official Claude Code platform payload closure, and the Bundled Python distributions. It is generated by \`scripts/gen-third-party-notices.ts\`, and \`scripts/gen-third-party-notices.spec.ts\` asserts in the test lane that the committed bytes match. Run \`pnpm run gen-third-party-notices\` after changing one of its inputs, or \`pnpm run verify-third-party-notices\` for the standalone check.
+This file lists **direct** dependencies declared by the workspace, the explicitly disclosed official Claude Code platform payload closure, and the bundled Python distributions. It is generated by \`scripts/gen-third-party-notices.ts\`, and \`scripts/gen-third-party-notices.spec.ts\` asserts in the test lane that the committed bytes match. Run \`pnpm run gen-third-party-notices\` after changing one of its inputs, or \`pnpm run verify-third-party-notices\` for the standalone check.
 
-The complete npm transitive closure, including the Landlock launcher workspace, is recorded with exact pinned versions in [\`pnpm-lock.yaml\`](pnpm-lock.yaml) — inspect it with \`pnpm licenses list\`. The Python SDK closure is recorded separately in [\`python/sdk/uv.lock\`](python/sdk/uv.lock).
+The complete npm transitive closure, including the Landlock launcher workspace, is recorded with exact pinned versions in [\`pnpm-lock.yaml\`](pnpm-lock.yaml) — inspect it with \`pnpm licenses list\`.
 
-## Vendored source (\`vendor/\`, \`vendor/im/\`)
+## Vendored source (\`vendor/\`)
 
-The Cordis framework and its foundation libraries are source-vendored into this repository rather than consumed from npm, and republished under the \`@deepseek-ai\` scope. All are MIT-licensed; each directory preserves its upstream \`LICENSE\` file. Exact upstream commits and local modifications are recorded in [\`vendor/README.md\`](vendor/README.md) and, for the IM packages derived from Satori, [\`vendor/im/README.md\`](vendor/im/README.md).
+The Cordis framework and its foundation libraries are source-vendored into this repository rather than consumed from npm, and republished under the \`@deepseek-ai\` scope. All are MIT-licensed; each directory preserves its upstream \`LICENSE\` file. Exact upstream commits and local modifications are recorded in [\`vendor/README.md\`](vendor/README.md).
 
 | Package | Upstream name | Source | License |
 | --- | --- | --- | --- |
@@ -828,10 +691,6 @@ ${renderNpmTable(runtimeDeps)}
 pnpm applies local patches to the following packages at install time, so shipped artifacts carry modified copies; each patch file is the complete record of the modification:
 
 ${patchedLines.join('\n')}
-
-## Chrome DevTools frontend
-
-The optional experimental Inspector distributes a locally compiled copy of [chrome-devtools-frontend ${DEVTOOLS_NPM_VERSION}](https://www.npmjs.com/package/chrome-devtools-frontend/v/${DEVTOOLS_NPM_VERSION}), from upstream revision [${DEVTOOLS_SOURCE_REVISION}](https://chromium.googlesource.com/devtools/devtools-frontend/+/${DEVTOOLS_SOURCE_REVISION}). The build includes the Chromium [BSD-3-Clause license](packages/experimental/inspector/assets/devtools/LICENSE) and the third-party license and notice files supplied by the npm source. The Chromium root license does not replace those dependencies' licenses.
 
 ${renderClaudeDistribution(claudeDistribution)}
 ${kitRuntime ? `
@@ -848,15 +707,6 @@ External packages **directly declared** for development, tests, types, or toolin
 
 ${renderNpmTable(devDeps)}
 ${renderNonPermissiveNote(nonPermissiveDev)}
-## Python SDK dependencies (\`python/\`)
-
-Direct dependencies of the \`pyproject.toml\` manifests, plus \`uv\` as the development workflow tool.
-
-| Package | License | Role |
-| --- | --- | --- |
-${python.map(dep => `| [\`${dep.name}\`](${dep.repo}) | ${dep.license} | ${dep.role} |`).join('\n')}
-| [\`uv\`](https://github.com/astral-sh/uv) | MIT / Apache-2.0 | development workflow tool |
-
 ## Bundled Python distributions
 
 The [shared runtime lock](scripts/primary-runtime/lock.json) records each distribution version and the wheel download hashes. The table includes every entry in \`pythonPackages\`, including transitive dependencies. Wheel extraction preserves distribution metadata and the license and notice files supplied by each archive. Project licenses below do not enumerate the separate licenses of native libraries bundled inside wheels.

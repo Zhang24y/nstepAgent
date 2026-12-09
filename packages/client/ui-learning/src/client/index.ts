@@ -151,17 +151,9 @@ export function apply(ctx: ClientContext): void {
     name: 'settings.section', id: DATA_SECTION, order: 30, label: () => t('data.nav'), locale: NS, inject: () => face,
   }, DataSettings))
 
-  // A learning conversation keeps the editor and Send. The permission preset and the per-conversation
-  // model selector are the coding product's; the model is set once, in Settings.
-  for (const seat of ['conversation.input.permission', 'conversation.input.model'] as const) {
-    ctx.slots.inject(seat, () => ctx.slots.register({ name: seat, priority: SHADOW }, Nothing))
-  }
-  // The conversation takes text only: the command menu and the typed-trigger menu would offer files,
-  // compaction, a permission preset, and a per-conversation model, none of which a learner decides here.
-  ctx.slots.inject('conversation.input.overlay', function* () {
-    yield ctx.slots.register({ name: 'conversation.input.overlay', id: 'command-popup', priority: SHADOW }, Nothing)
-    yield ctx.slots.register({ name: 'conversation.input.overlay', id: 'slash-menu', priority: SHADOW }, Nothing)
-  })
+  // A learning conversation keeps the editor and Send and takes text only: the typed-trigger menu would
+  // offer files, compaction, and other commands, none of which a learner decides here.
+  ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({ name: 'conversation.input.overlay', id: 'slash-menu', priority: SHADOW }, Nothing))
   // The requests the product itself sends, to start, resume, or verify a step, are not the learner's
   // words: each of their bubbles says so above itself.
   ctx.slots.inject('conversation.chat.user.before', () => ctx.slots.register({
@@ -169,11 +161,6 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     select: ({ source }: { readonly source: unknown }) => isInstructionSource(source) || null,
   }, InstructionCaption))
-  // Token speed and cache readings under the composer are no measure of learning.
-  ctx.slots.inject('conversation.composer.dock', function* () {
-    yield ctx.slots.register({ name: 'conversation.composer.dock', id: 'activity', priority: SHADOW }, Nothing)
-    yield ctx.slots.register({ name: 'conversation.composer.dock', id: 'usage', priority: SHADOW }, Nothing)
-  })
   // A turn's process is the agent's own work: a turn that ended well leaves no row above its content, and
   // only a turn that was stopped, or failed, still says so.
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
@@ -202,15 +189,10 @@ export function apply(ctx: ClientContext): void {
     select: (owner: InputPlaceholderOwnerProps) => owner,
     inject: () => ({ hooks: face.hooks }),
   }, LearningPlaceholder))
-  // Settings keep language, appearance, Enter behavior, shortcuts, the model, and the learning data.
-  // How tool calls are displayed, the default permission, usage detail, and the installed version go.
-  ctx.slots.inject('settings.general.group.display.item', function* () {
-    for (const id of ['permission', 'transcript-view', 'performance-usage']) {
-      yield ctx.slots.register({ name: 'settings.general.group.display.item', id, priority: SHADOW }, Nothing)
-    }
-  })
-  ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register({
-    name: 'settings.general.group.updates.item', id: 'current-version', priority: SHADOW,
+  // Settings keep language, appearance, Enter behavior, shortcuts, the model, and the learning data;
+  // how tool calls are displayed goes.
+  ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
+    name: 'settings.general.group.display.item', id: 'transcript-view', priority: SHADOW,
   }, Nothing))
   // Below the providers and their keys: which of their models the product uses.
   ctx.slots.inject('settings.models.footer', () => ctx.slots.register({

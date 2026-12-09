@@ -29,7 +29,7 @@ Shared time vocabulary for instant, zone, elapsed-time, and recurrence boundarie
 
 It is a **library, not a service or plugin**: no `ctx`, registers nothing, holds no state.
 
-Call it at the boundary that receives the zone or the wall-clock selector, before the value reaches anything durable. `dsh-api-session-controller`, `dsh-subagent`, and `dsh-sdk-jsonrpc-server` admit a caller-reported zone through `canonicalClientTimeZone`; `dsh-time-context` admits the zone a request turn reports through `canonicalizeTimeZone` and refuses an alias rather than rewriting it; `dsh-schedule` reads absolute and wall-clock selectors through the strict parsers, resolves local targets through `resolveLocalInstant`, and uses the shared `Cron` / `RRule` recurrence values; `dsh-session-format-v0-to-v1` validates a stored schedule instant through `fourDigitYearEpoch` while keeping its own released-log error. `dsh-time-context` reads its elapsed reading through `Duration` and keeps the wording of the line it injects. Schedule retains its record types, relative intervals, daily/weekly policy, and delivery limits. The library works in Host and browser code without a Cordis service.
+Call it at the boundary that receives the zone or the wall-clock selector, before the value reaches anything durable. `dsh-api-session-controller` admits a caller-reported zone through `canonicalClientTimeZone`; `dsh-session-format-v0-to-v1` validates a stored instant through `fourDigitYearEpoch` while keeping its own released-log error. The `Cron` / `RRule` recurrence values and `resolveLocalInstant` remain available for a scheduler a deployment composes. The library works in Host and browser code without a Cordis service.
 
 
 ### Entry point
@@ -48,7 +48,7 @@ if (local.kind === 'accepted') {
 Duration.fromMilliseconds(1_500).decompose() // { days: 0, hours: 0, minutes: 0, seconds: 1, milliseconds: 500 }
 ```
 
-`canonicalClientTimeZone` answers `undefined` for a name it refuses, and the caller raises its own refusal — `session/invalid-time-zone` for the Session prompt, `subagent/invalid-time-zone` for a subagent continuation. The SDK server rejects an invalid explicit zone with a `TypeError` before creating a Session or routing a command. Its JSON-RPC transport returns error code `-32603`. `canonicalizeTimeZone`, the strict parsers, and `fourDigitYearEpoch` instead report why they refused, as a discriminated result whose `rejected` arm carries a stable reason, so each caller chooses its own code and diagnostic. `formatFourDigitYearInstant` and `resolveLocalInstant` take already-validated values and answer a string, or epoch milliseconds, with `undefined` for an unrepresentable epoch or a wall-clock value inside a DST gap. `Duration` is a frozen value type over one millisecond count: it validates that the count is finite and inside the exactly representable range, and splits a non-negative span into whole parts. It publishes only the operations its consumers call; a member for another unit or for span arithmetic lands with the caller that needs it.
+`canonicalClientTimeZone` answers `undefined` for a name it refuses, and the caller raises its own refusal — the Session Controller raises `session/invalid-time-zone` for a prompt request. `canonicalizeTimeZone`, the strict parsers, and `fourDigitYearEpoch` instead report why they refused, as a discriminated result whose `rejected` arm carries a stable reason, so each caller chooses its own code and diagnostic. `formatFourDigitYearInstant` and `resolveLocalInstant` take already-validated values and answer a string, or epoch milliseconds, with `undefined` for an unrepresentable epoch or a wall-clock value inside a DST gap. `Duration` is a frozen value type over one millisecond count: it validates that the count is finite and inside the exactly representable range, and splits a non-negative span into whole parts. It publishes only the operations its consumers call; a member for another unit or for span arithmetic lands with the caller that needs it.
 
 -----
 
@@ -85,9 +85,7 @@ Both recurrence values validate committed `scheduledAt` values with `fourDigitYe
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Schedule Host storage](../../schedule/schedule/README.md) — the consumer that stores committed UTC targets.
 - [Session controller](../../api/session-controller/README.md) — the request boundary that canonicalizes a browser zone.
-- [Time context](../../context/time-context/README.md) — the request consumer that refuses a non-canonical browser zone.
 - [util/ package map](../README.md) — where this library sits among the shared utilities.
 
 -----
@@ -95,21 +93,21 @@ Both recurrence values validate committed `scheduledAt` values with `fourDigitYe
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the consumers that store a canonical zone or a committed UTC instant on durable records: `dsh-time-context` renders the turn's model-visible zone instruction and timestamp from the zone, and `dsh-schedule` renders its model-visible scheduler text from the committed instant.
+Indirectly, through the consumers that store a canonical zone or a committed UTC instant on durable records, such as the Session Controller, which canonicalizes the browser zone a prompt request names.
 
 #### KV Cache effect
 
-None of its own. The consumer that injects a zone- or schedule-derived line into a request owns that request's cache behavior.
+None of its own.
 
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Alias resolution follows the runtime's ICU data** — which name an alias group canonicalizes to is the platform's answer, so two processes on different Node builds can disagree about it.
-- **Recurrence is bounded** — the [Schedule reference](../../../docs/subsystems/schedule.md#recurrence-rules) lists shared expression profiles. A successful parse returns a frozen `rule` with `expression`, `timeZone`, `next(after)`, and `resolve(scheduledAt, acceptedAt)`; resolution preserves a committed occurrence and coalesces missed ones. Refusals carry `syntax`, `time_zone`, `density`, or `range`; invalid decision times throw `RangeError`. No method reads the wall clock or starts a timer.
+- **Recurrence is bounded** — a successful parse returns a frozen `rule` with `expression`, `timeZone`, `next(after)`, and `resolve(scheduledAt, acceptedAt)`; resolution preserves a committed occurrence and coalesces missed ones. Refusals carry `syntax`, `time_zone`, `density`, or `range`; invalid decision times throw `RangeError`. No method reads the wall clock or starts a timer.
 - **`Duration` has no calendar units** — a day is exactly 24 hours and a month has no fixed length, so a caller that needs local calendar days derives them from the zone.
 - **`Duration` publishes only what a consumer calls** — `fromMilliseconds` and `decompose()`; a conversion, an arithmetic operation, or a `zero` identity lands with the caller that needs it, so the published contract grows with a caller rather than ahead of one.
-- **Seconds-unit spans still multiply** — `dsh-schedule`'s interval and delay fields and the DeepSeek file store's refresh margin are second-valued spans converted with `* 1_000`; none has moved onto this library, and an epoch expressed in seconds is not a span and must not be built into one.
+- **Seconds-unit spans still multiply** — the DeepSeek file store's refresh margin is a second-valued span converted with `* 1_000`; it has not moved onto this library, and an epoch expressed in seconds is not a span and must not be built into one.
 - **The root entry loads recurrence dependencies** — importing it resolves both `@js-temporal/polyfill` and `rrule`, including for a consumer that only needs a zone or span. Browser consumers must account for those dependencies in their bundle.
 
 <a id="dev-note"></a>

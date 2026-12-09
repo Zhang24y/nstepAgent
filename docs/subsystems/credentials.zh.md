@@ -6,7 +6,7 @@
 
 来源：[`packages/credentials/credentials/src/index.ts`](../../packages/credentials/credentials/src/index.ts)
 
-DeepSeek 账号授权是其中一条记录；其登录、请求凭据和 Platform 会话见 [account.zh.md](account.zh.md)。
+`deepseek-official` 模型路由的 API key 存为一条凭据记录；`ctx.deepseekAuth` 如何读取并交出它，见 [account.zh.md](account.zh.md)。
 
 ## 标识
 

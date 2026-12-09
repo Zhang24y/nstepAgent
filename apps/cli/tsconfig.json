@@ -30,9 +30,6 @@
       "path": "../../packages/bundle/base"
     },
     {
-      "path": "../../packages/bundle/headless"
-    },
-    {
       "path": "../../packages/bundle/web-app"
     },
     {
@@ -57,9 +54,6 @@
       "path": "../../packages/util/home-paths"
     },
     {
-      "path": "../../packages/mcp/mcp-client"
-    },
-    {
       "path": "../../packages/test-support/loader-smoke"
     },
     {
@@ -73,9 +67,6 @@
     },
     {
       "path": "../../packages/shell/tool-bash"
-    },
-    {
-      "path": "../../packages/boot/plugin-manager"
     },
     {
       "path": "../../packages/util/atomic-write"

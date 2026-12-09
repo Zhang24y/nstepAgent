@@ -49,8 +49,8 @@ kind: "package-reference"
 ```text
 const ref = await ctx.spillStore.saveText({
   owner: { sessionId: 'session-1' },
-  source: { kind: 'tool', toolName: 'web_fetch', callId: 'call-1', label: 'result' },
-  suggestedName: 'web_fetch.txt',
+  source: { kind: 'tool', toolName: 'bash', callId: 'call-1', label: 'result' },
+  suggestedName: 'bash.txt',
   content: fullText,
 })
 ```
@@ -145,7 +145,7 @@ spill 消费方将后端的定位信息与取回指引渲染给模型，从而�
 
 #### 未来：执行器 spill 文件集成
 
-该 seam 只有 `saveText`；为既有执行器 spill 文件提供保存文件或链接/复制路径（例如规范化 bash 临时文件），以及为 subagent 展开提供工具自有 spill，仍然延期，见[工具输出 spill 决策](../../../.agents/notes/implemented/architecture/2026-07-08-tool-output-spill-files.zh.md)。
+该 seam 只有 `saveText`；为既有执行器 spill 文件提供保存文件或链接/复制路径（例如规范化 bash 临时文件）仍然延期，见[工具输出 spill 决策](../../../.agents/notes/implemented/architecture/2026-07-08-tool-output-spill-files.zh.md)。
 
 #### 未来：非本地后端与清理
 

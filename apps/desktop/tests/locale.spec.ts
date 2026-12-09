@@ -3,12 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { en, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale, ja, zh, es, fr, de, ru, pt } from '../src/locale.ts'
 
 describe('desktop locale dictionaries', () => {
-  it('uses the same concise Chinese configuration error in the toast and details', () => {
-    for (const message of [zh.updateConfigurationRead, zh.updateConfigurationFormat, zh.updateConfigurationChannel]) {
-      expect(message).toBe('配置文件异常，更新已暂停')
-    }
-  })
-
   it('ships baseline and Japanese keys and falls back for unsupported languages', () => {
     expect(Object.keys(zh)).toEqual(Object.keys(en))
     expect(Object.keys(ja)).toEqual(Object.keys(en))
@@ -51,5 +45,4 @@ describe('desktop locale dictionaries', () => {
     expect(resolveDesktopStartupLocale(null, []).id).toBe('en')
     expect(resolveDesktopStartupLocale('ja', ['zh-CN']).id).toBe('ja')
   })
-
 })

@@ -75,40 +75,20 @@
   white-space: nowrap;
 }
 
-/* Compaction marker: one 24px row with a context icon at rest and a
-   hover/focus chevron for opening the checkpoint in the right Sidebar. */
+/* Compaction marker: one 24px row with a context icon, its title, and a summary. */
 .compactionRow {
   padding: 2px 0;
 }
 
-.compactionButton {
+.compactionMarker {
   display: flex;
   align-items: center;
   width: 100%;
   height: calc(24px + var(--dsh-content-font-delta, 0px));
   min-width: 0;
-  padding: 0;
-  border: none;
-  border-radius: var(--dsw-radius-sm);
-  background: none;
   color: var(--dsw-alias-label-tertiary);
-  transition: color 100ms ease;
   font: inherit;
   text-align: left;
-}
-
-.compactionButton:not(:disabled) {
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .compactionButton:hover {
-    color: var(--dsw-alias-label-secondary);
-  }
-
-  .compactionButton:not(:disabled):hover {
-    background: var(--dsw-alias-interactive-bg-hover);
-  }
 }
 
 .compactionLeading {
@@ -126,38 +106,6 @@
 .compactionLeading svg {
   width: calc(14px + var(--dsh-content-font-delta, 0px));
   height: calc(14px + var(--dsh-content-font-delta, 0px));
-}
-
-.compactionContextIcon,
-.compactionOpenIcon {
-  display: inline-flex;
-  grid-area: 1 / 1;
-  align-items: center;
-  justify-content: center;
-}
-
-.compactionOpenIcon {
-  opacity: 0;
-}
-
-.compactionButton:not(:disabled):focus-visible .compactionContextIcon {
-  opacity: 0;
-}
-
-@media (hover: hover) {
-  .compactionButton:not(:disabled):hover .compactionContextIcon {
-    opacity: 0;
-  }
-}
-
-.compactionButton:not(:disabled):focus-visible .compactionOpenIcon {
-  opacity: 1;
-}
-
-@media (hover: hover) {
-  .compactionButton:not(:disabled):hover .compactionOpenIcon {
-    opacity: 1;
-  }
 }
 
 .compactionTitle {
@@ -185,12 +133,6 @@
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .compactionButton {
-    transition: none;
-  }
 }
 
 /* The retry row matches its neighbours: step rows (secondary size) when the

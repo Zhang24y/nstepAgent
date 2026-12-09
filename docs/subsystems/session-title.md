@@ -2,9 +2,9 @@
 
 English | [中文](session-title.zh.md)
 
-Durable latest-wins title state and the optional asynchronous provider vocabulary owned by [`@deepseek-ai/dsh-session-title`](../../packages/session/session-title). The shared execution module owns the exact auxiliary request record. Package READMEs own timing, fallback, failure, and fork behavior; the generated [persistence catalog](../persistence-catalog.md) owns the complete event declarations.
+Durable latest-wins title state and the optional asynchronous provider vocabulary owned by [`@deepseek-ai/dsh-session-title`](../../packages/session/session-title). Package READMEs own timing, fallback, failure, and fork behavior; the generated [persistence catalog](../persistence-catalog.md) owns the complete event declarations.
 
-Sources: [`packages/session/session-title/src/index.ts`](../../packages/session/session-title/src/index.ts), [`packages/session/session-title-llm/src/index.ts`](../../packages/session/session-title-llm/src/index.ts)
+Source: [`packages/session/session-title/src/index.ts`](../../packages/session/session-title/src/index.ts)
 
 ## Durable title state
 
@@ -59,30 +59,6 @@ interface SessionTitleSnapshot extends SessionTitleEventData {
   readonly eventSeq: SessionSeq
   /** Timestamp of the latest `session/title` event. */
   readonly updatedAt: number
-}
-```
-
-## Auxiliary request record
-
-The shared execution module records each validated, dispatchable title request before calling the model. The payload reproduces the model-visible system and message input, routing, output limit, resolved reasoning effort, provider ownership, and source-message attribution even when generation later fails.
-
-```ts type-equiv
-/** Exact model-visible request recorded before one auxiliary title dispatch. */
-interface SessionTitleLlmRequestEventData {
-  /** Registered title-provider identity responsible for the request. */
-  readonly titleProvider: SessionTitleProviderId
-  /** Exact human `user/message` seqs represented in `messages`. */
-  readonly messageSeqs: SessionSeq[]
-  /** Exact auxiliary LLM route. */
-  readonly route: SessionTitleModelIdentity
-  /** Exact auxiliary system prompt. */
-  readonly system: string
-  /** Exact auxiliary message list. */
-  readonly messages: Message[]
-  /** Exact auxiliary output-token cap. */
-  readonly maxTokens: number
-  /** Resolved reasoning effort when recorded; older requests can omit it. */
-  readonly reasoningEffort?: ReasoningEffortId
 }
 ```
 

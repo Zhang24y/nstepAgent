@@ -1127,23 +1127,6 @@ describe('agent loop', () => {
     expect(flat).not.toContain('<context source=')
   })
 
-  it('inject() persists structured context content verbatim with durable source', async () => {
-    const adapter = new MockAdapter([textResponse('ok')])
-    const ctx = await harness(adapter)
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('raw-context'), { provider: 'mock', model: 'mock' })
-    const text = '<system-reminder>Additional instructions from: pkg/AGENTS.md</system-reminder>'
-    agent.inject(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'agent-instructions', form: 'instructions', changes: [] } }))
-    send(agent, 'go')
-    await waitForIdle(ctx, agent)
-
-    const contextEvent = agent.session.snapshotEvents().find(event => event.type === 'user/message' && event.data.source.kind === 'agent-instructions')
-    expect(contextEvent?.type === 'user/message' && contextEvent.data.source)
-      .toEqual({ kind: 'agent-instructions', form: 'instructions', changes: [] })
-    const requestText = JSON.stringify(adapter.requests[0]!.messages)
-    expect(requestText).toContain('Additional instructions from: pkg/AGENTS.md')
-    expect(requestText).not.toContain('<context source=')
-  })
-
   it('defers inject() during tool execution until after the tool result', async () => {
     const adapter = new MockAdapter([
       toolCallResponse('c1', 'noticer', {}, 'calling'),

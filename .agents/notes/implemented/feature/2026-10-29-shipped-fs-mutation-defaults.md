@@ -10,7 +10,7 @@ English | [中文](2026-10-29-shipped-fs-mutation-defaults.zh.md)
 
 ## Decision
 
-- The `dsh-base` `tool-fs` row (headless, SDK, and ACP) and the Web `standard` preset state `applyPatch: true`. The Web `ptc` and `cordis` presets state `applyPatch: false`, and the shipped [PTC overlay](../../../../apps/cli/config/examples/ptc.yml) sets the same on the base row, so both keep the tool set the PTC compositions were evaluated with. [Apply patch follows edit](2026-11-23-apply-patch-follows-edit.md) supersedes this bullet: shipped rows state no `applyPatch`, which then follows `edit`, and the PTC compositions offer the tool.
+- The `dsh-base` `tool-fs` row (headless, SDK, and ACP) and the Web `standard` preset state `applyPatch: true`. The Web `ptc` and `cordis` presets state `applyPatch: false`, and the shipped PTC overlay sets the same on the base row, so both keep the tool set the PTC compositions were evaluated with. [Apply patch follows edit](2026-11-23-apply-patch-follows-edit.md) supersedes this bullet: shipped rows state no `applyPatch`, which then follows `edit`, and the PTC compositions offer the tool.
 - The `dsh-base` `fs-observation-policy` row ships `disabled: true`. Every mutating tool in a base-backed profile runs against the bare provider: `write` overwrites, `edit` replaces the unique literal match, and `apply_patch` applies hunks on context match alone. A deployment restores the guard for all three with `disabled: false` on that row. `sdk-minimal` stacks no `dsh-base` and is unaffected.
 - The `write` and `edit` guidance keeps asking for a prior read without naming the policy; the `apply_patch` guidance asks for enough hunk context to match one place instead of a prior read.
 - The policy package is classified as an optional product package, since no default composition mounts it. The two recordings that capture a policy refusal, `fs-policy-reject` and `apply-patch-rejected`, re-enable the row through a per-scenario `runtime.cordis.yml`; the fixed-budget compaction scenarios pin `applyPatch: false` in both their live and replay patches because their thresholds were tuned to the recorded tool set.
@@ -25,7 +25,7 @@ English | [中文](2026-10-29-shipped-fs-mutation-defaults.zh.md)
 
 ## Consequences
 
-Default model requests in base-backed profiles carry the `apply_patch` schema and guidance, so every recorded request expectation outside the fixed-budget compaction scenarios changed. A model can overwrite or edit a file it never read; the [upgrade guide](../../../../docs/upgrade-guide/v0.2.2-alpha.2/fs-observation-policy-default-off/guide.md) names the one-line patches that restore the guard or drop the tool. Sandbox confinement, Review capture, and `fs/observed` events are unchanged.
+Default model requests in base-backed profiles carry the `apply_patch` schema and guidance, so every recorded request expectation outside the fixed-budget compaction scenarios changed. A model can overwrite or edit a file it never read; the upgrade guide names the one-line patches that restore the guard or drop the tool. Sandbox confinement, Review capture, and `fs/observed` events are unchanged.
 
 ## Testing
 

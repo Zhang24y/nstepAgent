@@ -1,7 +1,7 @@
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 /**
- * Consumer API tests over a fake provider and the real policy collaborator: schemas,
- * validation, formatting, typed errors, intent dispatch, and observation-driven authorization.
+ * Consumer API tests over a fake provider: schemas, validation, formatting, typed errors,
+ * and intent dispatch.
  */
 import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -27,7 +27,6 @@ import type {
   FsWriteIntent,
   FsWriteOutcome,
 } from '@deepseek-ai/dsh-fs'
-import * as FsPolicy from '@deepseek-ai/dsh-fs-observation-policy'
 import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
 import { STREAM_MIN_SIZE } from '../src/read.ts'
 import { formatReadOutput } from '../src/read-render.ts'
@@ -52,7 +51,6 @@ class FakeFs extends FileSystem {
   files = new Map<string, string>()
   rejectWith?: FsError
   writeIntents: (FsWriteIntent | undefined)[] = []
-  editIntents: ({ version: FsVersion } | undefined)[] = []
 
   private throwIfArmed(): void {
     if (this.rejectWith) throw this.rejectWith
@@ -104,9 +102,8 @@ class FakeFs extends FileSystem {
     this.files.set(target.targetKey, content)
     return { operation: before !== null ? 'update' : 'create', version: brandString<FsVersion>('v2'), before, after: content }
   }
-  override async editText(target: FsTarget, edit: FsEditRequest, expected?: { version: FsVersion }): Promise<FsEditOutcome> {
+  override async editText(target: FsTarget, edit: FsEditRequest, _expected?: { version: FsVersion }): Promise<FsEditOutcome> {
     this.throwIfArmed()
-    this.editIntents.push(expected)
     const content = this.files.get(target.targetKey) ?? ''
     const after = content.split(edit.oldString).join(edit.newString)
     this.files.set(target.targetKey, after)
@@ -122,7 +119,6 @@ async function setup(config: ToolFs.Config = {}) {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(FakeFs)
-  await ctx.plugin(FsPolicy)
   await ctx.plugin(ToolFs, config)
   const fs = ctx.fs as FakeFs
   return { ctx, fs }
@@ -242,7 +238,6 @@ describe('registration', () => {
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(FakeFs)
-    await ctx.plugin(FsPolicy)
     const fiber = await ctx.plugin(ToolFs)
     // Each tool contributes BOTH a schema and a prompt section; disposal must
     // withdraw both, not just the schemas.
@@ -332,16 +327,6 @@ describe('read tool', () => {
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('file_path must be a non-empty string')
     expect(result.error?.info).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
-  })
-
-  it('records observed state so a follow-up edit by the same session is authorized', async () => {
-    const { ctx, fs } = await setup()
-    const session = { header: {} }
-    fs.files.set('key:a.txt', 'hello')
-    expect((await call(ctx, 'read', { file_path: 'a.txt' }, { session })).isError).toBe(false)
-    const edited = await call(ctx, 'edit', { file_path: 'a.txt', old_string: 'hello', new_string: 'bye' }, { session })
-    expect(edited.isError).toBe(false)
-    expect(fs.editIntents).toEqual([{ version: 'v1' }])
   })
 
   it('propagates FS_NOT_FOUND for an absent file', async () => {
@@ -452,14 +437,14 @@ describe('formatReadOutput footer variants', () => {
 })
 
 describe('write tool', () => {
-  it('formats a create result and uses createIfAbsent (unobserved, with the gate)', async () => {
+  it('formats a create result and passes no write intent to the provider', async () => {
     const { ctx, fs } = await setup()
     const result = await call(ctx, 'write', { file_path: 'a.txt', content: 'hi' }, { session: { header: {} } })
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected write success')
     expect(result.value).toEqual({ path: '/abs/a.txt', operation: 'create', before: null, after: 'hi' })
     expect(text(result)).toContain('Created file')
-    expect(fs.writeIntents).toEqual([{ kind: 'createIfAbsent' }])
+    expect(fs.writeIntents).toEqual([undefined])
   })
 
   it('rejects a blank file_path', async () => {
@@ -523,14 +508,6 @@ describe('edit tool', () => {
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('file_path must be a non-empty string')
     expect(result.error?.info).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
-  })
-
-  it('propagates FS_NOT_OBSERVED when the file was never read (the gate decides)', async () => {
-    const { ctx, fs } = await setup()
-    fs.files.set('key:a.txt', 'hello')
-    const result = await call(ctx, 'edit', { file_path: 'a.txt', old_string: 'a', new_string: 'b' }, { session: { header: {} } })
-    expect(result.isError).toBe(true)
-    expect(result.error).toMatchObject({ info: { code: 'FS_NOT_OBSERVED' } })
   })
 })
 
@@ -791,7 +768,6 @@ describe('read caps are plugin config', () => {
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(FakeFs)
-    await ctx.plugin(FsPolicy)
     await ctx.plugin(ToolFs, config)
     return { ctx, fs: ctx.fs as FakeFs }
   }
@@ -899,7 +875,6 @@ describe('sandbox escalation API (write/edit)', () => {
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write' })
     await ctx.plugin(SandboxingFakeFs)
-    await ctx.plugin(FsPolicy)
     if (opts.approval === true) await ctx.plugin(ApprovalService)
     await ctx.plugin(ToolFs)
     return { ctx, fs: ctx.fs as SandboxingFakeFs }

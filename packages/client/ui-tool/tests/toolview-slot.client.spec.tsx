@@ -15,7 +15,6 @@ import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SlotTestRuntime, contextMenuHook, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { toolFileInject } from '../src/client/tool/file-menu.ts'
 import { ReadRow } from '../src/client/tool/toolviews/read-row.tsx'
-import { WebRow } from '../src/client/tool/toolviews/web-row.tsx'
 import { useDisclosure } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/use-disclosure.ts'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { apply as applyConversation, inject as injectConversation } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -85,7 +84,7 @@ async function bench(nodes: ToolResultNode[]) {
   runtime.ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
   const openWorkspacePath = vi.fn(async () => ({ ok: true, value: { opened: true } }))
   runtime.remote.provideNamespaces({ session: { openWorkspacePath } })
-  runtime.ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
+  runtime.ctx.provide('configForms', { get: () => stubConfigForm().scope } as never)
   const layout = { openDetails: vi.fn(), closeDetails: vi.fn() }
   runtime.ctx.provide('connection', { state: createSnapshotStore('connected') } as never)
   runtime.ctx.provide('layout', layout)
@@ -141,13 +140,7 @@ describe('keyed toolview hole through the real machinery', () => {
       fireEvent.keyDown(file, { key: 'F10', shiftKey: true })
       expect(opened).toHaveBeenLastCalledWith({ kind: 'file', value: { sessionId: SID, path: '/w/src/a.ts', line: 42 } }, { x: 0, y: 0 })
       expect(props.openFile).not.toHaveBeenCalled()
-      expect(view.container.querySelector('[aria-expanded="true"]')).toBeNull()
-      view.rerender(<WebRow {...props} phase="result" toolName="web_fetch" block={toolResult(4, 'url', 'web_fetch', '{"url":"https://example.com/file"}')} />)
-      const url = view.getByRole('link')
-      fireEvent.contextMenu(url, { clientX: 56, clientY: 78 })
-      fireEvent.keyDown(url, { key: 'F10', shiftKey: true })
-      expect(opened).toHaveBeenLastCalledWith({ kind: 'url', value: { sessionId: SID, url: 'https://example.com/file' } }, { x: 0, y: 0 })
-      expect(opened).toHaveBeenCalledTimes(4)
+      expect(opened).toHaveBeenCalledTimes(2)
       expect(view.container.querySelector('[aria-expanded="true"]')).toBeNull()
       const absent = toolFileInject(b.runtime.ctx)('missing' as SessionId)
       expect(absent.resolveFilePath('file.ts')).toBe('file.ts')
@@ -173,119 +166,20 @@ describe('keyed toolview hole through the real machinery', () => {
   })
 
   it.each([
-    ['document_render', 'Render document'],
-    ['document_convert', 'Convert document'],
-    ['document_recalculate', 'Recalculate workbook'],
-    ['office_render', 'Render document'],
-    ['office_convert', 'Convert document'],
-  ])('dispatches %s to its Office row through the real call tree', async (name, title) => {
-    const output = `${name} result`
-    const args = { input: 'input.xlsx', ...name.endsWith('_render') ? {} : { format: 'xlsx' } }
+    ['job_list', 'List background jobs', 'j1 [bash] running — Build', '{}'],
+    ['job_output', 'Read job output', 'hello\n[status: completed]', '{"job_id":"j1"}'],
+    ['job_kill', 'Cancel background job', 'requested cancellation of job j1', '{"job_id":"j1"}'],
+  ])('dispatches %s to its job row through the real call tree', async (name, title, text, args) => {
     const b = await bench([
-      toolResult(3, 'office-call', name, JSON.stringify(args), {
-        meta: { path: '/w/input.xlsx' }, content: [{ type: 'text', text: output }],
-      }),
+      toolResult(3, 'job-call', name, args, { content: [{ type: 'text', text }] }),
     ])
     try {
       const view = b.runtime.renderRoot()
       expect(view.getByText(title)).toBeTruthy()
       expect(view.queryByText('Tool call')).toBeNull()
-      expect(view.getByRole('button', { name: name.endsWith('_render') ? 'input.xlsx' : 'input.xlsx → xlsx' })).toBeTruthy()
       fireEvent.click(view.container.querySelector('[data-expandable]')!)
-      expect(view.getByText(output)).toBeTruthy()
+      expect(view.container.querySelector('[data-caption]')).not.toBeNull()
     } finally { await b.runtime.dispose() }
-  })
-
-  it('renders Auto denial copy through the real machinery', async () => {
-    const b = await bench([
-      toolResult(
-        3,
-        'bash-1',
-        'bash',
-        '{"command":"rm -rf build","description":"Clean"}',
-        {
-          content: [{ type: 'text', text: 'Tool execution rejected by user' }],
-          isError: true,
-          error: {
-            name: 'AutoReviewDeniedError',
-            code: 'AUTO_REVIEW_DENIED',
-            reason: '  precise scope\r\nwas not authorized  ',
-          },
-        },
-      ),
-    ])
-    const view = b.runtime.renderRoot()
-
-    expect(view.getByText('Rejected by Auto review')).toBeTruthy()
-    expect(view.queryByText('Tool execution rejected by user')).toBeNull()
-    const row = view.container.querySelector<HTMLElement>('[data-expandable]')
-    expect(row).not.toBeNull()
-    fireEvent.click(row!)
-
-    expect(view.queryByText('IN')).toBeNull()
-    expect(view.getByText('OUT')).toBeTruthy()
-    expect(view.getByText('Tool was not executed. Reason: precise scope was not authorized')).toBeTruthy()
-    expect(view.queryByText('Tool execution rejected by user')).toBeNull()
-    await b.runtime.dispose()
-  })
-
-  it('does not let external skill or Cordis keyed rows hide an Auto denial', async () => {
-    const denied = (seq: number, callId: string, name: string) => toolResult(
-      seq,
-      callId,
-      name,
-      '{}',
-      {
-        content: [{ type: 'text', text: 'Tool execution rejected by user' }],
-        isError: true,
-        error: {
-          name: 'AutoReviewDeniedError',
-          code: 'AUTO_REVIEW_DENIED',
-          reason: 'outside the authorized scope',
-        },
-      },
-    )
-    const b = await bench([
-      denied(3, 'skill-1', 'skill'),
-      denied(4, 'cordis-1', 'cordis_define'),
-    ])
-    b.slots.register(
-      { name: 'tool.call.toolview', key: 'skill' },
-      () => <div data-testid="external-skill-row" />,
-    )
-    b.slots.register(
-      { name: 'tool.call.toolview', key: 'cordis_define' },
-      () => <div data-testid="external-cordis-row" />,
-    )
-
-    const view = b.runtime.renderRoot()
-    expect(view.queryByTestId('external-skill-row')).toBeNull()
-    expect(view.queryByTestId('external-cordis-row')).toBeNull()
-    expect(view.getAllByText('Rejected by Auto review')).toHaveLength(2)
-    await b.runtime.dispose()
-  })
-
-  it('renders top-level Cordis calls with lifecycle titles over the generic variants', async () => {
-    const b = await bench([
-      toolResult(3, 'cordis-1', 'cordis_runtime_inspect', '{"what":"api","name":"tools"}'),
-      toolResult(4, 'cordis-2', 'cordis_run', '{"id":"dyn-2"}'),
-      toolResult(5, 'cordis-3', 'cordis_stop', '{"id":"dyn-2"}'),
-      toolResult(6, 'cordis-4', 'cordis_undefine', '{"id":"dyn-2"}'),
-    ])
-    const view = b.runtime.renderRoot()
-
-    // Every one of these rows is user-visible on each model define/run, so each
-    // names its act and carries the package id rather than falling back to the
-    // generic "Tool call · <name> · <id>" row.
-    const rowText = (name: string) => view.container.querySelector(`[data-tool="${name}"]`)?.textContent
-    expect(rowText('cordis_runtime_inspect')).toContain('Query Cordis environment')
-    expect(rowText('cordis_run')).toContain('Run Cordis Plugindyn-2')
-    expect(rowText('cordis_stop')).toContain('Stop Cordis Plugindyn-2')
-    expect(rowText('cordis_undefine')).toContain('Remove Cordis Plugindyn-2')
-    // No run-control verb is a code row; the program is cordis_define's, and its
-    // own keyed card owns that rendering.
-    expect(view.container.querySelector('[data-variant="code"]')).toBeNull()
-    await b.runtime.dispose()
   })
 
   it('file-path clicks travel owner openFile → chat inject → the right Sidebar', async () => {
@@ -370,7 +264,7 @@ describe('registrant declaration injection', () => {
         openWorkspacePath: vi.fn(async () => ({ ok: true, value: { opened: true } })),
       },
     })
-    runtime.ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
+    runtime.ctx.provide('configForms', { get: () => stubConfigForm().scope } as never)
     runtime.ctx.provide('connection', { state: createSnapshotStore('connected') } as never)
     runtime.ctx.provide('layout', { openDetails: vi.fn(), closeDetails: vi.fn() })
     runtime.ctx.provide('sidebarRight', { openResource: vi.fn() } as never)

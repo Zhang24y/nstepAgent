@@ -9,7 +9,7 @@ const placement = {
   location: { kind: 'unresolved' }, visibility: 'visible',
 } as const
 
-function command(args: string | null, outcome: ChatNode<'command'>['data']['outcome'], name: string | null = 'team'): ChatNode<'command'> {
+function command(args: string | null, outcome: ChatNode<'command'>['data']['outcome'], name: string | null = 'plan'): ChatNode<'command'> {
   return {
     ...placement, kind: 'command',
     data: { kind: 'command', seq: 1, time: 0, commandId: brandString<CommandId>('test'), name, args, outcome },
@@ -17,33 +17,13 @@ function command(args: string | null, outcome: ChatNode<'command'>['data']['outc
 }
 
 describe('Chat-only command visibility', () => {
-  it.each(['on', 'off', ' on ', '\toff\n'])('omits pending and successful Team selection %j without rewriting the record', (args) => {
-    for (const outcome of [null, { kind: 'success', text: 'Unchanged recorded output' }] as const) {
+  it.each(['on', 'off', null, ''])('keeps a completed command visible whatever its arguments %j', (args) => {
+    for (const outcome of [null, { kind: 'success', text: 'done' }, { kind: 'error', text: 'The operation failed' }] as const) {
       const node = command(args, outcome)
       const before = JSON.stringify(node)
-      expect(isVisibleChatNode(node)).toBe(false)
+      expect(isVisibleChatNode(node)).toBe(true)
       expect(JSON.stringify(node)).toBe(before)
     }
-  })
-
-  it.each(['on', 'off', null, 'invalid'])('keeps a failed Team command visible for input %j', (args) => {
-    expect(isVisibleChatNode(command(args, { kind: 'error', text: 'The operation failed' }))).toBe(true)
-  })
-
-  it.each(['ON', 'status', '', null])('does not infer a toggle from result text for input %j', (args) => {
-    expect(isVisibleChatNode(command(args, { kind: 'success', text: 'Agent Teams enabled.' }))).toBe(true)
-    expect(isVisibleChatNode(command(args, null))).toBe(true)
-  })
-
-  it.each(['other', null])('retains unrelated and window-cut commands named %j', (name) => {
-    expect(isVisibleChatNode(command('on', { kind: 'success', text: 'done' }, name))).toBe(true)
-  })
-
-  it('retains a failed toggle after its hidden pending record settles', () => {
-    const pending = command('on', null)
-    const failed = { ...pending, data: { ...pending.data, outcome: { kind: 'error' as const, text: 'Save failed' } } }
-    expect(isVisibleChatNode(pending)).toBe(false)
-    expect(isVisibleChatNode(failed)).toBe(true)
   })
 
   it('shows only section-attributed system prompt updates', () => {
@@ -61,7 +41,7 @@ describe('Chat-only command visibility', () => {
   })
 })
 
-it('hides system prompts but shows context injections', () => {
+it('hides complete system prompts and permission commands but shows context injections', () => {
   const prompt: ChatNode<'system-prompt'> = { ...placement, kind: 'system-prompt', data: { text: 'system instructions' } }
   const context: ChatNode<'context'> = {
     ...placement, kind: 'context',

@@ -37,7 +37,7 @@ bundle 为自己声明为依赖的包插入的行，加载的是该 bundle 自�
 | bundle 声明了这个包名，包名还没有绑定 | 把包名绑定到这个 bundle 的目录 |
 | bundle 声明了这个包名，包名已绑定到另一个 bundle | 保留先绑定的。两个 bundle 声明的版本范围相同时，视为够到同一份副本。范围不同、并且两个 bundle 够到不同的真实目录时，记一条警告，内容是包名、两个 bundle、两个目录和两个版本；不抛错 |
 
-声明为依赖表示这份副本是 bundle 自己选的。声明为 peer 表示包由宿主提供，[发布指南](../../../../docs/user/develop/basic/publish.zh.md)要求插件这样声明 DSH 的包；只插入 Host 行而不声明这个包的 bundle 则没有表态。对这些包名，bundle 的目录说明不了这一行用哪一份，所以这一行沿用现有查找。
+声明为依赖表示这份副本是 bundle 自己选的。声明为 peer 表示包由宿主提供，发布指南要求插件这样声明 DSH 的包；只插入 Host 行而不声明这个包的 bundle 则没有表态。对这些包名，bundle 的目录说明不了这一行用哪一份，所以这一行沿用现有查找。
 
 绑定时不查找任何包：每个 bundle 层只读一次 manifest（元数据清单）。只有被两个 bundle 绑定、且两边声明的版本范围不同的包名，才从两边各解析一次，用来比较副本。警告记在 `ProfileRuntimeResolution.bundlePluginWarnings` 上。计算 resolution 时不打印；`dsh` 启动器每次启动时通过 `reportBundlePluginWarnings` 打印一次。
 
@@ -91,7 +91,7 @@ bundle 为自己声明为依赖的包插入的行，加载的是该 bundle 自�
 
 - 一个包名只有一个绑定。两个 bundle 不能加载同一插件包的不同版本：同名的行都加载第一个 bundle 自己 import 时加载的那份。
 - 一行加载的是它的 bundle 所依赖的包，与三方插件在 profile 里平铺了什么无关。`<profile>/node_modules` 里不兼容的副本不再导致内置行或内置 agent preset 里的行被禁用。
-- 在 profile 里另装一份已绑定的包，不再能替换 bundle 的行。profile 自己的 patch 文件里的行写下已绑定的包名时，同样从该 bundle 解析。按路径指名某个副本的行加载那个副本（[升级说明](../../../../docs/upgrade-guide/v0.2.3-alpha.2/bundle-row-package-selection/guide.zh.md)）。
+- 在 profile 里另装一份已绑定的包，不再能替换 bundle 的行。profile 自己的 patch 文件里的行写下已绑定的包名时，同样从该 bundle 解析。按路径指名某个副本的行加载那个副本（升级说明）。
 - 三方 bundle 排在随安装的 bundle 之前、又插入并声明了同名行时，包名绑定到它。新安装的 bundle 追加在列表末尾，手工调整顺序才会出现这种排法。
 - profile 内的 bundle 把声明的包放在自己的 `node_modules` 里时，它的行运行这份副本。现有查找从 profile 目录开始，读不到这份副本。
 - 没有 bundle 声明的包名沿用现有查找：其他插件平铺进 profile 的副本先于安装目录自带的包被读到。这包括 bundle 声明为 peer 或完全没有声明的行、bundle 自己的行、profile 自己的 patch 文件里的行，以及插件列在 `config.plugins` 以外的配置键下的行。

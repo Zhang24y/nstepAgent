@@ -45,15 +45,10 @@ it('reports a failed completion as an error reminder until it is read', async ({
   await vi.waitFor(() => { expect(status()).toMatchObject({ completionUnread: false, completionFailed: false }) })
 })
 
-it('preserves unlisted child status through metadata updates and main view acknowledgement', async ({ mock, start }) => {
+it('preserves the status of an unlisted retained child through metadata updates and main view acknowledgement', async ({ mock, start }) => {
   mock.remote.session.list.mockResolvedValue(ok({ items: [{
     sessionId: parentId, updatedAt: 1, running: false, blank: false, agentAvailable: true,
   }] }))
-  mock.remote.session.projections.mockResolvedValue(ok({
-    kind: 'sequenced',
-    asOfSeq: 0,
-    values: { subagentCatalog: [{ id: childId, createdAt: 1, mode: 'continuable', label: 'Child' }] },
-  }))
   mock.stream('session/follow', (_request, stream) => {
     stream.push({
       type: 'snapshot',
@@ -67,10 +62,19 @@ it('preserves unlisted child status through metadata updates and main view ackno
   const sessions = client.ctx.sessions
   const status = client.ctx.uiSession.sessionStatus
   await sessions.refresh()
-  await sessions.refreshProjections(parentId)
   await client.flush()
   expect(sessions.list.getSnapshot().ids).toEqual([parentId])
   expect(sessions.binding(childId)).toBeUndefined()
+  expect(status.getSnapshot().get(childId)).toBeUndefined()
+
+  // The Host list does not carry the child: only its main-view reference keeps a fallback row.
+  using reference = sessions.retain(
+    { parentSessionId: parentId, childSessionId: childId, mode: 'continuable' },
+    { source: 'mainView', facets: { conversation: true } },
+  )
+  await reference.ready
+  await client.flush()
+  expect(sessions.list.getSnapshot().ids).toEqual([parentId])
   expect(status.getSnapshot().get(childId)).toMatchObject({ running: undefined, completionUnread: false })
 
   mock.streams.push('$events', { type: 'emit', event: 'api-session/status', args: [childId, true] })
@@ -94,9 +98,6 @@ it('preserves unlisted child status through metadata updates and main view ackno
   await client.flush()
   expect(status.getSnapshot().get(childId)).toMatchObject({ running: false, completionUnread: true })
 
-  using reference = sessions.retain(childId, { source: 'mainView', facets: { conversation: true } })
-  await reference.ready
-  expect(sessions.list.getSnapshot().ids).not.toContain(childId)
   mock.streams.push('sessionStatus/follow', { type: 'changed', state: {
     sessionId: childId, completedTurn: 1, failed: false, readTurn: 1, manualUnread: false,
   } })

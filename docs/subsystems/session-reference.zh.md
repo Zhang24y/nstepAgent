@@ -34,7 +34,7 @@ interface SessionReferenceInput {
 }
 ```
 
-`SessionReferenceCandidate` 是面向宿主的发现输出。存在最新 Session 标题时，它的 `label` 使用该标题；可选显示文本则优先使用 subagent 的持久创建 label。筛选会同时搜索两者、Session id 与 cwd，绝不搜索 transcript（文本记录）。Remote 候选在 `displayTitle` 存在时用它标记规范 mention。
+`SessionReferenceCandidate` 是面向宿主的发现输出。它的 `label` 是最新的日志标题，没有标题时回退为 Session id；可选的 `displayTitle` 是展示和规范 mention 所用的文本。筛选会同时搜索两者、Session id 与 cwd，绝不搜索 transcript（文本记录）。Remote 候选在 `displayTitle` 存在时用它标记规范 mention。
 
 ```ts type-equiv
 /** One host-facing candidate from exact session metadata. */
@@ -43,7 +43,7 @@ interface SessionReferenceCandidate {
   sessionId: SessionId
   /** Latest log-backed title, falling back to the opaque session id. */
   label: string
-  /** Display and canonical-mention text, preferring a subagent's durable creation label over {@link label}. */
+  /** Display and canonical-mention text; the latest title, or {@link label} when unavailable. */
   displayTitle?: string
   /** Source session working directory, when recorded. */
   cwd?: string
@@ -182,8 +182,8 @@ Exact-read consumer that prepares immutable cross-session message context.
 /**
  * List reference candidates, ranked by working-directory affinity.
  *
- * Discovery runs at keystroke rate, so titles and subagent labels only ever
- * come from projection reads; sessions without either fall back to their id.
+ * Discovery runs at keystroke rate, so titles only ever come from projection
+ * reads; sessions without one fall back to their id.
  *
  * The list names every Session the session index holds, whatever identity the
  * caller acts for; it is not narrowed to Sessions that caller else can read.

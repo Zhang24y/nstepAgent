@@ -264,11 +264,11 @@ interface ToolRegistry {
 }
 ```
 
-每个作用域通过 `ctx.tools.setRoot()` 选择一个**根**注册表，`ctx.tools` 以该根注册表为送达目标。`ctx.tools.register()` 与 `include()` 为调用方作用域添加贡献；贡献会送达该作用域选中的根注册表，以及其下级作用域选中的每个根注册表，稍后加载的根注册表也会收到在它之前做出的贡献。某个名称由提供该名称的最近作用域决定，作用域的限制作用于它继承的内容；同一作用域以同一名称提供两个不同定义，或出现引入环时，以 `ToolCompositionError`（`INVALID_TOOL_COMPOSITION`）失败。注册表会列出冲突名称的每一个定义，只有决定该名称的位置才会因冲突而失败：提供该名称的较近作用域会遮蔽这一冲突，注册或引入也只会因其新增的名称而失败。`ctx.tools.get()` 与 `getAll()` 按查看方作用域返回选中的根注册表的条目。原生根注册表把该作用域看到的每个工具作为条目提供；PTC 根注册表在程序中绑定这些工具，并提供一个条目 `run_code`，因此在它之下 `ctx.tools.getAll()` 的结果是 `[run_code]`。最近的根注册表胜出，已卸载的根注册表仍保持选中，因此查找与调用以 `ToolRegistryUnavailableError`（`TOOL_REGISTRY_UNAVAILABLE`）失败，而不会转到另一个根注册表；没有任何根注册表的作用域也以同样方式失败。根注册表不得引入或读取 `ctx.tools`：`setRoot()` 会以 `INVALID_TOOL_COMPOSITION` 拒绝这样的根注册表；之后才读取 `ctx.tools` 的根注册表或根注册表所引入的注册表，会使触及该读取的查找或调用以同样方式失败，而引入到 `ctx.tools` 中的注册表读取 `ctx.tools` 时，该读取视为引入环并失败；再次被选中的根注册表仍只保留对注册项的一次引入，选中或卸载根注册表都会发出 `tools/change`。注册表也可以作为单个工具被引入：Standard 引入 CUA 的私有 PTC 注册表，其 `cua_run_code` 条目只绑定 `cua`。
+每个作用域通过 `ctx.tools.setRoot()` 选择一个**根**注册表，`ctx.tools` 以该根注册表为送达目标。`ctx.tools.register()` 与 `include()` 为调用方作用域添加贡献；贡献会送达该作用域选中的根注册表，以及其下级作用域选中的每个根注册表，稍后加载的根注册表也会收到在它之前做出的贡献。某个名称由提供该名称的最近作用域决定，作用域的限制作用于它继承的内容；同一作用域以同一名称提供两个不同定义，或出现引入环时，以 `ToolCompositionError`（`INVALID_TOOL_COMPOSITION`）失败。注册表会列出冲突名称的每一个定义，只有决定该名称的位置才会因冲突而失败：提供该名称的较近作用域会遮蔽这一冲突，注册或引入也只会因其新增的名称而失败。`ctx.tools.get()` 与 `getAll()` 按查看方作用域返回选中的根注册表的条目。原生根注册表把该作用域看到的每个工具作为条目提供；PTC 根注册表在程序中绑定这些工具，并提供一个条目 `run_code`，因此在它之下 `ctx.tools.getAll()` 的结果是 `[run_code]`。最近的根注册表胜出，已卸载的根注册表仍保持选中，因此查找与调用以 `ToolRegistryUnavailableError`（`TOOL_REGISTRY_UNAVAILABLE`）失败，而不会转到另一个根注册表；没有任何根注册表的作用域也以同样方式失败。根注册表不得引入或读取 `ctx.tools`：`setRoot()` 会以 `INVALID_TOOL_COMPOSITION` 拒绝这样的根注册表；之后才读取 `ctx.tools` 的根注册表或根注册表所引入的注册表，会使触及该读取的查找或调用以同样方式失败，而引入到 `ctx.tools` 中的注册表读取 `ctx.tools` 时，该读取视为引入环并失败；再次被选中的根注册表仍只保留对注册项的一次引入，选中或卸载根注册表都会发出 `tools/change`。
 
-只在工具可用时显示的工具段就是其定义中的 `guidance`；文件系统、搜索、`apply_patch`、schedule、按需加载 MCP 目录与委派段都是如此。`ctx.tools.register()` 在注册工具的同一个 effect 中注册该段，并且只有当查看方作用域的注册项解析出该定义时才渲染它；在随附的 Native 与 PTC 根注册表下，这意味着该作用域可以直接或在程序中调用该工具，因此限制或更近的同名定义会隐藏它。以同一 `section` 命名的多个工具共享该段，并且必须声明相同的使用指引，因为由最近的注册作用域中最新的注册决定它。其他工具段（例如 `tool:bash`）在其工具受限时仍会保留（[限制](../../packages/core/tools/README.zh.md#known-limitations-and-deferred-work)）。新增使用指引不被鼓励；工具在自身的 schema 中描述自己（[理由](../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.zh.md)）。使用指引可以提及另一个插件的工具，而无需检查该工具是否已注册。
+只在工具可用时显示的工具段就是其定义中的 `guidance`；文件系统与搜索段都是如此。`ctx.tools.register()` 在注册工具的同一个 effect 中注册该段，并且只有当查看方作用域的注册项解析出该定义时才渲染它；在随附的 Native 与 PTC 根注册表下，这意味着该作用域可以直接或在程序中调用该工具，因此限制或更近的同名定义会隐藏它。以同一 `section` 命名的多个工具共享该段，并且必须声明相同的使用指引，因为由最近的注册作用域中最新的注册决定它。其他工具段（例如 `tool:bash`）在其工具受限时仍会保留（[限制](../../packages/core/tools/README.zh.md#known-limitations-and-deferred-work)）。新增使用指引不被鼓励；工具在自身的 schema 中描述自己（[理由](../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.zh.md)）。使用指引可以提及另一个插件的工具，而无需检查该工具是否已注册。
 
-每个模型步骤之前，AgentLoop 把 `ctx.tools.getAll(agent)` 捕获为一个 `ToolStep`。该步骤的提示词声明这些条目；其批次与嵌套程序调用只执行这些条目，PTC 根注册表还会为该步骤固定它所声明的绑定。因此在下一步骤之前，对同名替换后的工具或模型响应期间添加的工具的调用都以 `UNKNOWN_TOOL` 失败；对已声明、但其提供方已将其移除或为该 Agent 撤下的工具的调用也是如此。模型直接调用根注册表只在程序中绑定的工具时，该调用会在 `tools/pre-execute`、审批、守卫和执行包装层之前以 `UNKNOWN_TOOL` 失败，其消息会列出该步骤可以调用的条目，因此模型会看到程序条目。分发恰好运行准备该调用时捕获的定义。按 Agent 提供工具的提供方引入一个 `AgentToolRegistry`，并在该 Agent 的状态变化时调用 `set(agent, names)`；步骤捕获的是它开始之前已设置的工具。Web 工具在该 Agent 的模型路由、某个凭据或 Web 提供方变化时更新；Plan、Office 与 Team 在各自的状态变化时更新。
+每个模型步骤之前，AgentLoop 把 `ctx.tools.getAll(agent)` 捕获为一个 `ToolStep`。该步骤的提示词声明这些条目；其批次与嵌套程序调用只执行这些条目，PTC 根注册表还会为该步骤固定它所声明的绑定。因此在下一步骤之前，对同名替换后的工具或模型响应期间添加的工具的调用都以 `UNKNOWN_TOOL` 失败；对已声明、但其提供方已将其移除或为该 Agent 撤下的工具的调用也是如此。模型直接调用根注册表只在程序中绑定的工具时，该调用会在 `tools/pre-execute`、审批、守卫和执行包装层之前以 `UNKNOWN_TOOL` 失败，其消息会列出该步骤可以调用的条目，因此模型会看到程序条目。分发恰好运行准备该调用时捕获的定义。按 Agent 提供工具的提供方引入一个 `AgentToolRegistry`，并在该 Agent 的状态变化时调用 `set(agent, names)`；步骤捕获的是它开始之前已设置的工具。
 
 `ctx.tools.execute()` 针对 Agent 选中的根注册表的条目运行完整的原始模型调用批次；独立调用则针对部署根注册表运行。已接纳的批次通过它开始时所用的根注册表结算，即使该根注册表随后卸载也是如此。每条执行记录都携带其调用解析出的 `definition`，因此策略直接读取该定义，无需再次按名称查找。组合失败只会让它所属的调用失败。在准备调用时遇到的组合失败会在策略之前让调用失败；派发时会再次查找，因此首次在派发时遇到的组合失败会在 `tools/pre-execute`、审批、守卫和 `tools/execute` 包装层之后让调用失败，`tools/post-execute` 也会看到这一失败。两种情况下，结果都告诉模型该工具配置错误，部署日志记录失败的消息；失败是歧义时，该消息会点名相互冲突的定义。`agent` 在独立服务调用中不存在；`log` 在模型步骤之外的程序调用（例如初始化钩子）中不存在。有 Agent 而没有 `log` 时，调用仍受该 Agent 的工具作用域约束，但不记录根调用／结果事件。工具自身的事件仍可使用 Agent 的 Session。
 
@@ -602,7 +602,7 @@ type PostToolDecision =
 
 ## 已强制执行的原始 JSON Schema 子集
 
-subagent、工作流、MCP 和动态注册提供的原始 schema 使用作者侧 DSL 在协议层的对应表示。`assertSupportedJsonSchema()` 接受任意 JSON 根，`validateJsonSchemaValue()` 强制执行该 schema，`JsonSchemaError` 则报告每条不受支持或格式错误的 schema 路径。仅含注解的空节点表示不受约束的无损 JSON。`oneOf` 至少要求两个分支，且一个值必须恰好匹配其中一个。仍要求对象根的消费方调用 `assertObjectJsonSchema()` 并携带 `ObjectJsonSchema`；这样，subagent/工作流中由调用方定义的结构化输出可以继续以对象为根，而不会限制共享词汇。
+以 JSON 值到来的原始 schema 使用作者侧 DSL 在协议层的对应表示。`assertSupportedJsonSchema()` 接受任意 JSON 根，`validateJsonSchemaValue()` 强制执行该 schema，`JsonSchemaError` 则报告每条不受支持或格式错误的 schema 路径。仅含注解的空节点表示不受约束的无损 JSON。`oneOf` 至少要求两个分支，且一个值必须恰好匹配其中一个。工具参数 schema 携带 `ObjectJsonSchema`，即同一子集加上对象根。
 
 ```ts type-equiv
 /** Scalar JSON values supported by `enum` and `const`. */
@@ -649,7 +649,7 @@ interface JsonSchemaNode {
 ```
 
 ```ts type-equiv
-/** A consumer-constrained object-rooted schema. */
+/** A schema constrained to an object root; the form of every tool parameter schema. */
 type ObjectJsonSchema = JsonSchemaNode & { type: 'object' }
 ```
 

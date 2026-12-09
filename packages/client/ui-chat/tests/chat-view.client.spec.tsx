@@ -4,8 +4,6 @@ import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-c
 import { ChatViewport } from '../src/client/chat/use-chat-viewport.ts'
 import type { ProcessGroupData } from '../src/client/contract/process-groups.ts'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
-import { brandString } from '@deepseek-ai/dsh-brand'
-import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { GlobalStandardProps, PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -23,9 +21,9 @@ import type {
   SessionListState, SessionSnapshot,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
-  ConversationFocus, ConversationGroupedView,
+  ConversationGroupedView,
   ConversationSnapshot, ConversationViewSnapshotStore, GroupKey, GroupSnapshot,
-  MessageImagesOwnerProps, NodeKey, TurnLocation,
+  NodeKey, TurnLocation,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
@@ -140,9 +138,7 @@ function makeSessionSource(init: Partial<TestSessionSnapshot> = {}) {
   }
 }
 
-type ChatSlice = Partial<LegacyConversationSlice> & {
-  readonly turnUsages?: NonNullable<Parameters<typeof chatSnapshotFixture>[0]>['turnUsages']
-}
+type ChatSlice = Partial<LegacyConversationSlice>
 type HarnessUpdate = ChatSlice & Partial<TestSessionSnapshot> & { readonly chat?: ChatSnapshot }
 
 /** Scripted Chat target source, independent from Session lifecycle state. */
@@ -267,18 +263,12 @@ declare const nodeDispatch: PropsRenderSlots<'conversation.chat.node'>['renderSl
 declare const flowDispatch: PropsRenderSlots<'conversation.chat.flow'>['renderSlot']
 type NodeRenderer = typeof nodeDispatch<'conversation.chat.node'>
 type FlowRenderer = typeof flowDispatch<'conversation.chat.flow'>
-type ImageRenderer = (owner: MessageImagesOwnerProps) => React.ReactNode
 declare const userChainDispatch: PropsRenderSlots<'conversation.chat.user.before'>['renderSlotChain']
 type UserChainRenderer = typeof userChainDispatch<'conversation.chat.user.before'>
 type UserChainState = { readonly renderer: UserChainRenderer | undefined }
 type HarnessStandardProps = ChatViewSlotProps & PropsRenderFactories & Pick<React.ComponentProps<typeof AssistantNodeView>, 'fileMentions'>
 
-function isImageOwner(owner: object): owner is MessageImagesOwnerProps {
-  return 'images' in owner && Array.isArray(owner.images)
-    && 'loadImage' in owner && typeof owner.loadImage === 'function'
-    && 'align' in owner && (owner.align === 'start' || owner.align === 'end')
-}
-type ToolOwner = Pick<ChatNodeOwnerProps, 'openFile' | 'inspectCall'> & {
+type ToolOwner = Pick<ChatNodeOwnerProps, 'openFile'> & {
   readonly callId: string
   readonly toolName: string
   readonly block: ToolCallBlock
@@ -314,13 +304,11 @@ function HarnessUserOrigin({ useRenderer, owner, options }: {
 }
 
 function HarnessChatNode({
-  standard, owner, hookContext, compaction, usePerformanceUsage, toolOwners, fallback, renderAssistantSlot, renderUserChain,
+  standard, owner, hookContext, toolOwners, fallback, renderAssistantSlot, renderUserChain,
 }: {
   readonly standard: HarnessStandardProps
   readonly owner: RoutedChatNodeOwner
   readonly hookContext: ChatNodeHookContext
-  readonly usePerformanceUsage: React.ComponentProps<typeof TurnTailNodeView>['usePerformanceUsage']
-  readonly compaction: Pick<React.ComponentProps<typeof CompactionNodeView>, 'openCompaction' | 'useCompactionPreview'>
   readonly toolOwners: ToolOwner[]
   readonly fallback: React.ReactNode
   readonly renderAssistantSlot: React.ComponentProps<typeof AssistantNodeView>['renderSlot']
@@ -345,9 +333,9 @@ function HarnessChatNode({
     case 'command':
       return <CommandNodeView {...nodeProps} node={owner.node} renderSlot={renderCommandSlot} />
     case 'manual-compaction':
-      return <ManualCompactionNodeView {...nodeProps} {...compaction} node={owner.node} />
+      return <ManualCompactionNodeView {...nodeProps} node={owner.node} />
     case 'compaction':
-      return <CompactionNodeView {...nodeProps} {...compaction} node={owner.node} />
+      return <CompactionNodeView {...nodeProps} node={owner.node} />
     case 'model-retry':
       return <RetryNodeView {...nodeProps} node={owner.node} />
     case 'turn-error':
@@ -361,14 +349,13 @@ function HarnessChatNode({
     case 'system-prompt':
       return <SystemPromptNodeView {...nodeProps} node={owner.node} />
     case 'turn-tail':
-      return <TurnTailNodeView {...nodeProps} node={owner.node}
-        usePerformanceUsage={usePerformanceUsage} renderSlot={renderTurnTailSlot} />
+      return <TurnTailNodeView {...nodeProps} node={owner.node} renderSlot={renderTurnTailSlot} />
     case 'unknown':
       return <UnknownNodeView {...nodeProps} node={owner.node} />
     case 'tool-call': {
       const block = owner.node.data.root
       const toolName = 'kind' in block ? block.call?.name ?? '' : block.name
-      const tool = { callId: block.callId, toolName, block, openFile: owner.openFile, inspectCall: owner.inspectCall }
+      const tool = { callId: block.callId, toolName, block, openFile: owner.openFile }
       toolOwners.push(tool)
       return (
         <div
@@ -391,7 +378,7 @@ function makeHarness(
   chatSnapshot?: ChatSnapshot,
 ) {
   const {
-    chat: initialChat, nodes, partial, runningCalls, turnTimings, turnEnds, turnUsages,
+    chat: initialChat, nodes, partial, runningCalls, turnTimings, turnEnds,
     ...sessionInit
   } = init
   const chatSlice: ChatSlice = {
@@ -400,7 +387,6 @@ function makeHarness(
     ...(runningCalls === undefined ? {} : { runningCalls }),
     ...(turnTimings === undefined ? {} : { turnTimings }),
     ...(turnEnds === undefined ? {} : { turnEnds }),
-    ...(turnUsages === undefined ? {} : { turnUsages }),
   }
   const session = makeSessionSource({ ...sessionInit, ...sessionOverrides })
   const useTestSession = bindSnapshotSelector(session.source)
@@ -424,8 +410,7 @@ function makeHarness(
     key => grouped?.groupSource(key as GroupKey) ?? absentGroup,
   )
   const openFile = vi.fn<(path: string) => Promise<void>>().mockResolvedValue(undefined)
-  const openUserFile = vi.fn<(path: string) => void>()
-  const renderUserContent = createUserContentFixture({ openFile: openUserFile })
+  const renderUserContent = createUserContentFixture()
   let preparedOlder: (() => void) | null = null
   const loadOlder = vi.fn(() => {
     session.set({ loadingOlder: true, historyLoadStatus: 'loading' })
@@ -445,7 +430,6 @@ function makeHarness(
   const loadThrough = vi.fn<(seq: number) => Promise<void>>().mockResolvedValue(undefined)
   // Mutable outline holder: tests swap the value and drive a re-render via set().
   let outlineValue: unknown
-  const openView = vi.fn<(view: string, focus: ConversationFocus) => void>()
   // In-memory scroll memory matching the apply.ts per-session map contract.
   let savedScroll: ReturnType<ChatViewSlotProps['chatScroll']['read']> = null
   const chatScroll: ChatViewSlotProps['chatScroll'] = {
@@ -453,34 +437,22 @@ function makeHarness(
     read: () => savedScroll,
   }
   const forkAt = vi.fn()
-  const openCompaction = vi.fn<(seq: number, signal: AbortSignal) => Promise<string | null>>(async () => null)
-  const compactionPreview = createSnapshotStore(true)
-  const compaction = { openCompaction, useCompactionPreview: bindSnapshotSelector(compactionPreview) }
   // Rows and the harness must observe the same chat-store instance.
   const chat = createChatStore().create()
   const transcriptView = createSnapshotStore<TranscriptViewMode>('compact')
   const collapseTiming = createSnapshotStore<CollapseTiming>('completion')
   const foldedReplies = createSnapshotStore<FoldedReplies>('all')
-  const performanceUsage = createSnapshotStore<'compact' | 'detailed'>('detailed')
   const originRenderer = createSnapshotStore<UserChainState>({ renderer: undefined })
   const t = makeTranslate(zh, commonZh)
   const toolOwners: ToolOwner[] = []
-  const usePerformanceUsage = bindSnapshotSelector(performanceUsage)
   const useOriginRenderer = bindSnapshotSelector(originRenderer)
   let nodeSlotOverride: NodeRenderer | undefined
-  let imageSlotOverride: ImageRenderer | undefined
-  const renderImages = (name: string, owner: object, options?: { fallback?: React.ReactNode }) => {
-    if ((name !== 'conversation.chat.user.images' && name !== 'conversation.chat.message.images') || !isImageOwner(owner)) {
-      throw new Error(`Unexpected Chat image Slot: ${name}`)
-    }
-    return imageSlotOverride?.(owner) ?? options?.fallback ?? null
-  }
   const renderAssistantSlot: React.ComponentProps<typeof AssistantNodeView>['renderSlot'] = (name, owner, options) =>
-    name === 'conversation.chat.message.images' ? renderImages(name, owner, options) : renderReasoningSlot(name, owner, options)
+    renderReasoningSlot(name, owner, options)
   const renderNodeSlot: NodeRenderer = (key, owner, opts) => {
     if (nodeSlotOverride !== undefined) return nodeSlotOverride(key, owner, opts)
-    return <HarnessChatNode compaction={compaction} standard={props} owner={owner}
-      hookContext={opts.hookContext} usePerformanceUsage={usePerformanceUsage}
+    return <HarnessChatNode standard={props} owner={owner}
+      hookContext={opts.hookContext}
       toolOwners={toolOwners} fallback={opts.fallback} renderAssistantSlot={renderAssistantSlot}
       renderUserChain={renderUserChain} />
   }
@@ -499,7 +471,7 @@ function makeHarness(
   }
   const renderFactorySlot: PropsRenderFactories['renderFactorySlot'] = (name, owner) => {
     if (name !== 'conversation.chat.user.content') throw new Error(`Unexpected Chat Factory: ${name}`)
-    return renderUserContent(owner as UserContentInput, renderImages, props.t)
+    return renderUserContent(owner as UserContentInput, props.t)
   }
   const fenceCalls: { owner: MarkdownDelegateFenceInfo; entryKey: string | undefined }[] = []
   const asideRenders = { count: 0 }
@@ -542,7 +514,6 @@ function makeHarness(
     useChatNodeProcess,
     useChatGroup,
     useConversation: bindSnapshotSelector(conversation),
-    useTrajectory: (() => { throw new Error('unused') }),
     useSessions: emptySessions(),
     useSessionRetainInfo: () => undefined,
     useContextMenu: contextMenuHook(),
@@ -577,17 +548,11 @@ function makeHarness(
     // The fixture implements the concrete flow dispatch behind the generic slot signature.
     renderSlot: renderSlot as ChatViewSlotProps['renderSlot'],
     SessionProvider: SessionProviderStub,
-    inspectCall: (callId: string) => { openView('trajectory', { kind: 'tool-call', callId }) },
-    inspectRequest: (turn: number, step: number) => { openView('trajectory', { kind: 'request', turn, step }) },
-    viewRequest: null,
-    openView,
-    completeViewRequest: () => {},
     openFile,
     openExternalLink: vi.fn(),
     loadOlder,
     consumeOlder,
     loadThrough,
-    loadImage: vi.fn(() => Promise.reject(new Error('not used'))),
     chatScroll,
     forkAt,
     // Absent-service default; mention tests override with a real resolver.
@@ -615,11 +580,9 @@ function makeHarness(
   return {
     set, setSession: session.set, setChat: chatSource.set, ChatView, props,
     setConnection: (state: ConnectionState) => { connection.set(state) },
-    openFile, openUserFile, loadOlder, consumeOlder, prepareOlder, loadThrough, openView,
+    openFile, loadOlder, consumeOlder, prepareOlder, loadThrough,
     setOutline: (value: unknown) => { outlineValue = value },
-    chatScroll, forkAt, openCompaction, toolOwners, fenceCalls, asideRenders,
-    setCompactionPreview: (available: boolean) => { compactionPreview.set(available) },
-    setPerformanceUsage: (mode: 'compact' | 'detailed') => { performanceUsage.set(mode) },
+    chatScroll, forkAt, toolOwners, fenceCalls, asideRenders,
     setGrouped: (value: ConversationGroupedView<ProcessGroupData> | undefined) => {
       grouped = value
       conversation.set({ ...conversation.getSnapshot() })
@@ -628,7 +591,6 @@ function makeHarness(
     setCollapseTiming: (timing: CollapseTiming) => { collapseTiming.set(timing) },
     setFoldedReplies: (replies: FoldedReplies) => { foldedReplies.set(replies) },
     setNodeRenderer: (renderer: NodeRenderer) => { nodeSlotOverride = renderer },
-    setImageRenderer: (renderer: ImageRenderer) => { imageSlotOverride = renderer },
     setOriginRenderer: (renderer: UserChainRenderer | undefined) => { originRenderer.set({ renderer }) },
   }
 }
@@ -2211,32 +2173,6 @@ describe('ChatView', () => {
     expect(h.forkAt).toHaveBeenCalledWith(3)
   }))
 
-  it('keeps pending file mentions non-interactive until admission enables the reference injector', () => {
-    const pending: InboxState['next-step'][number] = {
-      id: brandString<MessageId>('pending-file-mention'), role: 'user', source: { kind: 'user' },
-      content: [{ type: 'text', text: 'Read @src/review.ts' }],
-    }
-    const h = makeHarness({}, { testInbox: { 'next-turn': [], 'next-step': [pending] }, running: true })
-    const view = render(<h.ChatView {...h.props} />)
-    const mention = view.getByText('review.ts')
-    expect(mention.closest('[data-pending-steering]')).not.toBeNull()
-    expect(view.queryByRole('button', { name: 'review.ts' })).toBeNull()
-    fireEvent.click(mention)
-    expect(h.openUserFile).not.toHaveBeenCalled()
-    expect(h.openFile).not.toHaveBeenCalled()
-    act(() => {
-      h.setSession({ testInbox: { 'next-turn': [], 'next-step': [] } })
-      h.setChat({ nodes: [{
-        kind: 'steering', messageId: pending.id, seq: 1, time: 1_000,
-        content: pending.content, source: pending.source,
-      }] })
-    })
-    expect(view.container.querySelector('[data-pending-steering]')).toBeNull()
-    fireEvent.click(view.getByRole('button', { name: 'review.ts' }))
-    expect(h.openUserFile).toHaveBeenCalledWith('src/review.ts')
-    expect(h.openFile).not.toHaveBeenCalled()
-  })
-
   it('keeps a later pending occurrence visible when it reuses a durable MessageId', () => {
     const pending = {
       id: 'steer-occurrence-later' as never,
@@ -2636,44 +2572,7 @@ describe('ChatView', () => {
     expect(view.queryByText('排队中')).toBeNull()
   })
 
-  it('an image echo renders its previews through the message-image slot', () => {
-    const h = makeHarness(
-      { nodes: [] },
-      {
-        pendingSubmissions: [{
-          requestId: 'req-img' as never,
-          placement: 'transcript',
-          time: 7_000,
-          text: '',
-          attachments: [
-            {
-              type: 'image', value: { previewUrl: 'blob:echo-a', name: 'a.png', width: 4, height: 3 },
-            },
-            { type: 'image', value: { previewUrl: 'blob:echo-b' } },
-          ],
-        }],
-      },
-    )
-    h.setImageRenderer(({ images, compact }) => (
-      <div
-        data-testid="echo-image"
-        data-count={images.length}
-        data-compact={String(compact)}
-        data-first={JSON.stringify(images[0])}
-      />
-    ))
-    const view = render(<h.ChatView {...h.props} />)
-    const images = view.getAllByTestId('echo-image')
-    expect(images).toHaveLength(2)
-    expect(images.every(image => image.getAttribute('data-count') === '1')).toBe(true)
-    expect(images.every(image => image.getAttribute('data-compact') === 'true')).toBe(true)
-    expect(images[0]?.parentElement).toBe(images[1]?.parentElement)
-    expect(JSON.parse(images[0]?.getAttribute('data-first') ?? '{}')).toEqual({
-      preview: { url: 'blob:echo-a', name: 'a.png', width: 4, height: 3 },
-    })
-  })
-
-  it('a mixed echo renders the Web file card between its selected images', () => {
+  it('an echo with images and a file renders the Web file card only', () => {
     const h = makeHarness(
       { nodes: [] },
       {
@@ -2693,27 +2592,22 @@ describe('ChatView', () => {
         }],
       },
     )
-    h.setImageRenderer(({ images, compact }) => {
-      const first = images[0]
-      const name = first !== undefined && 'preview' in first ? first.preview.name : undefined
-      return (
-        <div
-          data-testid={`images-${name ?? 'unknown'}`}
-          data-compact={String(compact)}
-        />
-      )
-    })
     const view = render(<h.ChatView {...h.props} />)
-    const first = view.getByTestId('images-first.png')
-    const file = view.getByTitle('notes.txt')
-    const last = view.getByTestId('images-last.png')
-    expect(first.getAttribute('data-compact')).toBe('true')
-    expect(last.getAttribute('data-compact')).toBe('true')
-    expect(first.parentElement).toBe(file.parentElement)
-    expect(file.parentElement).toBe(last.parentElement)
-    expect(first.compareDocumentPosition(file) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
-    expect(file.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(view.getByTitle('notes.txt')).toBeTruthy()
     expect(view.getByText('TXT 23B')).toBeTruthy()
+    expect(view.container.querySelector('[data-message-attachments]')?.children).toHaveLength(1)
+  })
+
+  it('a user image attachment adds nothing to its row', () => {
+    const withImage = user(1, 'look')
+    const image = {
+      type: 'image' as const,
+      attachment: { attachmentId: 'sha256:look' as never, mediaType: 'image/png' as const, bytes: 5, width: 1, height: 1 },
+    }
+    const h = makeHarness({ nodes: [{ ...withImage, content: [...withImage.content, image] }] })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.getByText('look')).toBeTruthy()
+    expect(view.container.querySelector('[data-message-attachments]')).toBeNull()
   })
 
   it('animates only the latest unresolved model retry', () => {
@@ -2789,41 +2683,6 @@ describe('ChatView', () => {
       '已达到输出 token 上限回答被截断，已有输出保留在对话中。发送“继续”可让模型接着输出。',
     ])
     expect(view.queryByText('本轮运行失败')).toBeNull()
-  })
-
-  it('removes Inspect when trajectory is unavailable and restores it with the view', () => {
-    const h = makeHarness({ nodes: [toolResult(3, 'a')] })
-    const view = render(<h.ChatView {...h.props} inspectCall={undefined} />)
-    expect(h.toolOwners.at(-1)?.inspectCall).toBeUndefined()
-    view.rerender(<h.ChatView {...h.props} />)
-    expect(h.toolOwners.at(-1)?.inspectCall).toBeTypeOf('function')
-  })
-
-  it('opens a retried request in the trajectory from the expanded retry row', () => {
-    const h = makeHarness({ nodes: [user(1, 'try'), { ...retry(2), retryState: 'started' }] })
-    const view = render(<h.ChatView {...h.props} />)
-    const row = view.container.querySelector('[data-retry-row] [data-disclosure-row]') as HTMLElement
-    fireEvent.click(row)
-    expect(view.getByRole('button', { name: '查看' }).closest('[data-inspect-scope]')).not.toBeNull()
-    fireEvent.click(view.getByRole('button', { name: '查看' }))
-    const node = retry(2)
-    expect(h.openView).toHaveBeenCalledWith('trajectory', { kind: 'request', turn: node.turn, step: node.step })
-  })
-
-  it('omits the retry row inspect action without an inspection target', () => {
-    const h = makeHarness({ nodes: [user(1, 'try'), { ...retry(2), retryState: 'started' }] })
-    const view = render(<h.ChatView {...h.props} inspectRequest={undefined} />)
-    fireEvent.click(view.container.querySelector('[data-retry-row] [data-disclosure-row]') as HTMLElement)
-    expect(view.queryByRole('button', { name: '查看' })).toBeNull()
-  })
-
-  it('hands the trajectory callback to the Tool seat', () => {
-    const h = makeHarness({
-      nodes: [toolResult(3, 'a')],
-    })
-    render(<h.ChatView {...h.props} />)
-    h.toolOwners[0]?.inspectCall?.('a')
-    expect(h.openView).toHaveBeenCalledWith('trajectory', { kind: 'tool-call', callId: 'a' })
   })
 
   it('shows assistant IconActions only on the last content message of each turn', () => {
@@ -2940,7 +2799,7 @@ describe('ChatView', () => {
         user(1, 'question'),
         first,
         toolResult(3, 'a'),
-        toolResult(4, 'b', 'subagent'),
+        toolResult(4, 'b'),
         second,
       ],
       turnTimings: new Map([[1, { startTime: 1_000, endTime: 5_000 }]]),
@@ -2949,15 +2808,14 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     const toggle = view.getByRole('button', { name: '已完成，用时 4秒' })
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(toggle.getAttribute('data-turn-process-tool-calls')).toBe('1')
+    expect(toggle.getAttribute('data-turn-process-tool-calls')).toBe('2')
     expect(toggle.getAttribute('data-turn-process-messages')).toBe('1')
-    expect(toggle.getAttribute('data-turn-process-subagents')).toBe('1')
     const reasoning = () => view.getByText('inspect the repository').closest('[hidden]')
     const members = [...view.container.querySelectorAll<HTMLElement>('[data-turn-process-member]')]
     expect(members).toHaveLength(2)
     expect(members.map(member => member.getAttribute('hidden'))).toEqual(['until-found', 'until-found'])
     expect(members[0]?.textContent).toContain('bash:a')
-    expect(members[1]?.textContent).toContain('subagent:b')
+    expect(members[1]?.textContent).toContain('bash:b')
     expect(view.getByText('earlier reply').closest('[hidden]')).toBeNull()
     expect(view.getByText('final answer').closest('[hidden]')).toBeNull()
     expect(reasoning()).not.toBeNull()
@@ -2977,7 +2835,7 @@ describe('ChatView', () => {
     expect(view.getByRole('button', { name: '已完成，用时 4秒' }).getAttribute('aria-expanded')).toBe('false')
     expect(view.getByText('earlier reply').closest('[hidden]')).toBeNull()
     act(() => { h.set({
-      nodes: [user(1, 'question'), first, toolResult(3, 'a'), toolResult(4, 'b', 'subagent'), second],
+      nodes: [user(1, 'question'), first, toolResult(3, 'a'), toolResult(4, 'b'), second],
     }) })
     const renewedToggle = view.getByRole('button', { name: '已完成，用时 4秒' })
     expect(renewedToggle.getAttribute('aria-expanded')).toBe('true')
@@ -3083,7 +2941,6 @@ describe('ChatView', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(toggle.getAttribute('data-turn-process-tool-calls')).toBe('0')
     expect(toggle.getAttribute('data-turn-process-messages')).toBe('0')
-    expect(toggle.getAttribute('data-turn-process-subagents')).toBe('0')
     expect(members.map(member => member.dataset.chatFlowKind)).toEqual(['context'])
     expect(members.map(member => member.getAttribute('hidden'))).toEqual(['until-found'])
     fireEvent.click(toggle)
@@ -3679,50 +3536,6 @@ describe('ChatView', () => {
       .not.toContain('已完成，用时 1小时5分3秒')
   })
 
-  it('the settled footer shows usage only in Detailed mode', () => {
-    const first: AssistantMessageNode = {
-      kind: 'assistant', seq: 2, time: 2_000, turn: 1, step: 1, blocks: [{ kind: 'text', text: 'mid' }],
-      timing: { stepStartTime: 1_000, firstTokenTime: 2_200, completedTime: 5_200 },
-      usage: { outputTokens: 40 },
-    }
-    const second: AssistantMessageNode = {
-      kind: 'assistant', seq: 16, time: 16_000, turn: 1, step: 2, blocks: [{ kind: 'text', text: 'final' }],
-      timing: { stepStartTime: 10_000, firstTokenTime: 10_200, completedTime: 12_200 },
-      usage: { outputTokens: 60 },
-    }
-    const h = makeHarness({
-      nodes: [user(1, 'hi'), first, second],
-      turnTimings: new Map([[1, { startTime: 1_000, endTime: 20_000 }]]),
-      turnEnds: new Map([[1, 20]]),
-      turnUsages: new Map([[1, {
-        uncachedInputTokens: 5_060,
-        cacheReadTokens: 4_940,
-        outputTokens: 100,
-        totalTokens: 10_100,
-      }]]),
-    })
-    const view = render(<h.ChatView {...h.props} />)
-    // The usage pill carries the compact total; cache hit stays dialog-only.
-    const trigger = view.getByRole('button', { name: /用量 10\.1K tok/ })
-    expect(trigger.textContent).toBe('用量 10.1K tok')
-    expect(view.queryByRole('dialog')).toBeNull()
-    fireEvent.click(trigger)
-    const dialog = view.getByRole('dialog')
-    expect(dialog.getAttribute('aria-label')).toBe('本轮用量')
-    expect(dialog.firstChild?.textContent).toBe('本轮用量10,100 tok')
-    expect(dialog.textContent).toContain('缓存命中49.4%')
-    expect(dialog.textContent).toContain('未缓存输入5,060 tok')
-    fireEvent.keyDown(document, { key: 'Escape' })
-    expect(view.queryByRole('dialog')).toBeNull()
-    const footer = view.container.querySelector<HTMLElement>('[data-turn-tail="1"]')!
-    expect(within(footer).queryByRole('button', { name: /用时/ })).toBeNull()
-    expect(turnProcessControl(view.container)?.textContent).toBe('已完成，用时 19秒')
-    act(() => { h.setPerformanceUsage('compact') })
-    expect(view.queryByRole('button', { name: /用量/ })).toBeNull()
-    act(() => { h.setPerformanceUsage('detailed') })
-    expect(view.getByRole('button', { name: /用量/ })).toBeTruthy()
-  })
-
   it('summarizes an interrupted turn as stopped, without elapsed time, and keeps it open', () => {
     const answer: AssistantMessageNode = {
       kind: 'assistant', seq: 2, time: 2_000, turn: 1, step: 1, blocks: [{ kind: 'text', text: 'answer' }],
@@ -4146,99 +3959,17 @@ describe('ChatView', () => {
     expect(owner.openFile).not.toBe(h.openFile)
     owner.openFile('src/a.ts')
     expect(h.openFile).toHaveBeenCalledWith('src/a.ts')
-    owner.inspectCall?.('a')
-    expect(h.openView).toHaveBeenCalledWith('trajectory', { kind: 'tool-call', callId: 'a' })
   })
 
-  it('shows a Host open refusal with the reason and retries the same path', async () => {
-    const openFile = vi.fn<(path: string) => Promise<void>>()
-      .mockRejectedValueOnce(new Error('xdg-open is not available'))
-      .mockResolvedValueOnce(undefined)
+  it('reports a refused Host open through the view open callback without a dialog', async () => {
+    const openFile = vi.fn<(path: string) => Promise<void>>().mockRejectedValueOnce('permission denied')
     const h = makeHarness({ nodes: [toolResult(3, 'a')] })
     h.props.openFile = openFile
     render(<h.ChatView {...h.props} />)
     await act(async () => { h.toolOwners[0]!.openFile('src/a.ts') })
-    await waitFor(() => {
-      expect(screen.getByRole('dialog', { name: '无法打开文件' })).toBeTruthy()
-    })
-    expect(screen.getByRole('dialog', { name: '无法打开文件' }).textContent).toContain('xdg-open is not available')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '重试' })) })
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).toBeNull()
-    })
-    expect(openFile).toHaveBeenCalledTimes(2)
-    expect(openFile).toHaveBeenNthCalledWith(1, 'src/a.ts')
-    expect(openFile).toHaveBeenNthCalledWith(2, 'src/a.ts')
-  })
-
-  it('keeps a non-Error Host refusal visible and dismisses it on cancel', async () => {
-    const openFile = vi.fn<(path: string) => Promise<void>>()
-      .mockRejectedValueOnce('permission denied')
-    const h = makeHarness({ nodes: [toolResult(3, 'a')] })
-    h.props.openFile = openFile
-    render(<h.ChatView {...h.props} />)
-    await act(async () => { h.toolOwners[0]!.openFile('notes.md') })
-    await waitFor(() => {
-      expect(screen.getByRole('dialog', { name: '无法打开文件' }).textContent).toContain('permission denied')
-    })
-    fireEvent.click(screen.getByRole('button', { name: '取消' }))
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(openFile).toHaveBeenCalledTimes(1)
-  })
-
-  it('substitutes the unknown-open copy when the Host refusal has no text', async () => {
-    const openFile = vi.fn<(path: string) => Promise<void>>()
-      .mockRejectedValueOnce(new Error(''))
-    const h = makeHarness({ nodes: [toolResult(3, 'a')] })
-    h.props.openFile = openFile
-    render(<h.ChatView {...h.props} />)
-    await act(async () => { h.toolOwners[0]!.openFile('empty.ts') })
-    await waitFor(() => {
-      expect(screen.getByRole('dialog', { name: '无法打开文件' }).textContent).toContain('无法打开此文件')
-    })
-  })
-
-  it('ignores a Host refusal that settles after the dialog is dismissed', async () => {
-    let rejectRetry!: (error: unknown) => void
-    const openFile = vi.fn<(path: string) => Promise<void>>()
-      .mockRejectedValueOnce(new Error('first refusal'))
-      .mockImplementationOnce(() => new Promise<void>((_resolve, reject) => {
-        rejectRetry = reject
-      }))
-    const h = makeHarness({ nodes: [toolResult(3, 'a')] })
-    h.props.openFile = openFile
-    render(<h.ChatView {...h.props} />)
-    await act(async () => { h.toolOwners[0]!.openFile('src/a.ts') })
-    await waitFor(() => {
-      expect(screen.getByRole('dialog', { name: '无法打开文件' }).textContent).toContain('first refusal')
-    })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '重试' })) })
-    fireEvent.click(screen.getByRole('button', { name: '取消' }))
-    expect(screen.queryByRole('dialog')).toBeNull()
-    await act(async () => { rejectRetry(new Error('late refusal')) })
+    expect(openFile).toHaveBeenCalledWith('src/a.ts')
     expect(screen.queryByRole('dialog')).toBeNull()
   })
-
-  it('ignores a Host open that succeeds after the dialog is dismissed', async () => {
-    let resolveRetry!: () => void
-    const openFile = vi.fn<(path: string) => Promise<void>>()
-      .mockRejectedValueOnce(new Error('first refusal'))
-      .mockImplementationOnce(() => new Promise<void>((resolve) => {
-        resolveRetry = () => { resolve() }
-      }))
-    const h = makeHarness({ nodes: [toolResult(3, 'a')] })
-    h.props.openFile = openFile
-    render(<h.ChatView {...h.props} />)
-    await act(async () => { h.toolOwners[0]!.openFile('src/a.ts') })
-    await waitFor(() => {
-      expect(screen.getByRole('dialog', { name: '无法打开文件' }).textContent).toContain('first refusal')
-    })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '重试' })) })
-    fireEvent.click(screen.getByRole('button', { name: '取消' }))
-    await act(async () => { resolveRetry() })
-    expect(screen.queryByRole('dialog')).toBeNull()
-  })
-
   it('prepend preserves a semantic row; a trailing user node force-scrolls', async () => {
     const h = makeHarness(
       { nodes: [user(5, 'later'), assistant(6, 'a')] },
@@ -4923,7 +4654,7 @@ describe('ChatView', () => {
     expect(ov.getByText('已完成')).toBeTruthy()
   })
 
-  it('renders /compact as one row from running through a completed checkpoint that opens in the Sidebar', () => {
+  it('renders /compact as one row from running through a completed checkpoint', () => {
     const running = command({
       commandId: 'cmd-compact' as CommandNode['commandId'],
       name: 'compact',
@@ -4950,29 +4681,8 @@ describe('ChatView', () => {
     expect(view.queryByText('正在压缩…')).toBeNull()
     expect(view.queryByText('上下文已压缩')).toBeNull()
     expect(view.getByText('已压缩 16 条历史记录（约 11309 tokens）')).toBeTruthy()
-    const row = view.getByRole('button', { name: /compact.*在侧栏查看压缩摘要/ })
-    expect(row.getAttribute('aria-expanded')).toBeNull()
-    expect(row.getAttribute('data-compaction-seq')).toBe('8')
-    expect(row.querySelector('[data-compaction-icon="context"]')).not.toBeNull()
-    expect(row.querySelector('[data-compaction-icon="open"]')).not.toBeNull()
-    fireEvent.click(row)
-    expect(h.openCompaction).toHaveBeenCalledExactlyOnceWith(7, expect.any(AbortSignal))
+    expect(view.container.querySelector('[data-compaction-seq="8"]')).not.toBeNull()
     expect(view.container.querySelector('[class*="compactionBody"]')).toBeNull()
-  })
-
-  it('disables compaction rows while no Sidebar tab type opens checkpoints and enables them live', () => {
-    const h = makeHarness({ nodes: [compaction({ seq: 12, summaryEventSeq: 11 })] })
-    h.setCompactionPreview(false)
-    const view = render(<h.ChatView {...h.props} />)
-    const row = view.getByRole('button', { name: /上下文已压缩/ })
-    expect(row).toHaveProperty('disabled', true)
-    expect(row.textContent).not.toContain('在侧栏查看压缩摘要')
-    fireEvent.click(row)
-    expect(h.openCompaction).not.toHaveBeenCalled()
-    act(() => { h.setCompactionPreview(true) })
-    expect(row).toHaveProperty('disabled', false)
-    fireEvent.click(row)
-    expect(h.openCompaction).toHaveBeenCalledExactlyOnceWith(11, expect.any(AbortSignal))
   })
 
   it('keeps /compact no-history and error settlements on the generic command row', () => {

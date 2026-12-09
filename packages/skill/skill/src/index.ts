@@ -2,9 +2,9 @@
  * Agent skill provider registry.
  *
  * This package owns the Service Definition role of the skill capability seam.
- * Concrete
- * providers such as `@deepseek-ai/dsh-skill-filesystem` decide where skills come
- * from; this service only merges provider catalogs, resolves the winning skill
+ * Providers decide where skills come from, such as
+ * `@deepseek-ai/dsh-sandbox-windows-acl`, which contributes its ACL diagnosis
+ * skill; this service only merges provider catalogs, resolves the winning skill
  * for a name, and exposes the winning summaries and definitions to consumers.
  *
  * @module @deepseek-ai/dsh-skill

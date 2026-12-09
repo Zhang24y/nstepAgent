@@ -56,15 +56,14 @@ describe('Tool presentation tails', () => {
   it('a settled others-variant row renders the sparkle icon in the leading slot', () => {
     const settled: ToolResultNode = {
       kind: 'tool-result', seq: 2, time: 2_000, callId: 'c5',
-      name: 'todo_write', args: PartialArguments.fromText('{"note":"x"}'),
-      call: { name: 'todo_write', argsRaw: '{"note":"x"}' },
+      name: 'show_card', args: PartialArguments.fromText('{"note":"x"}'),
+      call: { name: 'show_card', argsRaw: '{"note":"x"}' },
       callTime: 1_000,
       content: [], isError: false, subCalls: [],
     }
     const props: GenericToolCardProps = {
       getFileTriggerProps: () => ({}),
-      loadImage: vi.fn(() => Promise.reject(new Error('not used'))),
-      useDisclosure, callId: 'c5', toolName: 'todo_write', phase: 'result' as const, block: settled, openFile: vi.fn(), t,
+      useDisclosure, callId: 'c5', toolName: 'show_card', phase: 'result' as const, block: settled, openFile: vi.fn(), t,
     }
     const view = render(<GenericToolCard {...props}
       getFileTriggerProps={() => ({})} />)
@@ -121,7 +120,9 @@ describe('Tool presentation tails', () => {
     const stoppedView = render(<BashRow {...bashProps(stoppedResult)} />)
     expect(stoppedView.container.querySelector('[data-state="stopped"]')).not.toBeNull()
     expect(stoppedView.container.querySelector('[data-state="stopped"] svg')).not.toBeNull()
-    const stoppedSummary = stoppedView.getByRole('button').querySelector('[class*="_stoppedSummary_"]')
+    // An interrupted call has no terminal card and no generic body to expand.
+    expect(stoppedView.queryByRole('button')).toBeNull()
+    const stoppedSummary = stoppedView.container.querySelector('[class*="_stoppedSummary_"]')
     expect(stoppedSummary?.textContent).toBe('已停止')
     expect(stoppedView.getAllByText('已停止')).toHaveLength(2)
   })

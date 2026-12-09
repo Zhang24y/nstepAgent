@@ -1,9 +1,43 @@
 /** Reading and releasing the credential of each kind, and choosing the first kind that has one. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
-import { DeepSeekAuthError } from '@deepseek-ai/dsh-deepseek-auth'
-import { accountStub } from '../../deepseek-account/tests/account-stub.ts'
+import { DeepSeekAuthError, type AccountRequestCredential } from '@deepseek-ai/dsh-deepseek-auth'
 import { candidate, disposeMounted, mount, request } from './harness.ts'
+
+/** Token policy and rejection observer of one account stand-in. */
+interface AccountStubOptions {
+  /** The token released for a destination; undefined or empty releases nothing. */
+  readonly token: (url: string) => string | undefined
+  /** Observes each rejected token. */
+  readonly reject?: (token: string) => void
+  /** The sign-out signal released credentials carry. */
+  readonly signedOut?: AbortSignal
+}
+
+/**
+ * An account service releasing request credentials: the token header, the
+ * sign-out signal, and an invalidation that reports no failure.
+ * @param options - token policy, rejection observer, and sign-out signal.
+ * @returns the stand-in, typed as the service face `ctx.provide` takes.
+ */
+interface AccountStub {
+  resolveRequestCredential(url: string): Promise<AccountRequestCredential | undefined>
+}
+
+function accountStub(options: AccountStubOptions): AccountStub {
+  const signedOut = options.signedOut ?? new AbortController().signal
+  return {
+    async resolveRequestCredential(url) {
+      const token = options.token(url)
+      if (token === undefined || token.length === 0) return undefined
+      return {
+        headers: { 'x-dsh-auth-token': token },
+        revoked: signedOut,
+        reject: async () => { options.reject?.(token) },
+      }
+    },
+  }
+}
 
 afterEach(disposeMounted)
 

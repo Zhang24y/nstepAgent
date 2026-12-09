@@ -13,7 +13,7 @@ import { SlotTestRuntime, stubConfigForm } from '@deepseek-ai/dsh-client-test-ru
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
-  ConversationEventRegistry, ConversationViewRegistry, EMPTY_CONVERSATION_SNAPSHOT, type ConvViewOwnerProps,
+  ConversationEventRegistry, ConversationViewRegistry, EMPTY_CONVERSATION_SNAPSHOT,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { ConversationInteractionRegistry } from '@deepseek-ai/dsh-client-ui-conversation/src/client/conversation/interaction-registry.ts'
 import { en as conversationEn, NS as CONVERSATION_NS, zh as conversationZh } from '@deepseek-ai/dsh-client-ui-conversation/src/client/locales.ts'
@@ -90,15 +90,8 @@ function snapshotWith(
 
 /** Test-owned AppFrame role: declares and renders the Chat view list. */
 type AppRootProps = PropsRenderSlots<'conversation.view'>
-const VIEW_OWNER: ConvViewOwnerProps = {
-  inspectCall: undefined,
-  inspectRequest: undefined,
-  viewRequest: null,
-  openView: () => {},
-  completeViewRequest: () => {},
-}
 function AppRoot({ renderSlot }: AppRootProps) {
-  return <>{renderSlot('conversation.view', VIEW_OWNER, { only: 'chat' })}</>
+  return <>{renderSlot('conversation.view', {}, { only: 'chat' })}</>
 }
 
 const ROOT_CHILDREN = {
@@ -119,7 +112,7 @@ async function bench(snapshot: ChatSnapshot) {
   const events = new ConversationEventRegistry(ctx)
   const views = new ConversationViewRegistry(ctx)
   ctx.provide('connection', { state: createSnapshotStore('connected') } as never)
-  ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
+  ctx.provide('configForms', { get: () => stubConfigForm().scope } as never)
   ctx.provide('uiConversation', {
     events,
     views,
@@ -246,22 +239,6 @@ describe('program sub-calls through the real chat machinery', () => {
       .toBe('Source code')
   })
 
-  it('heads an Auto-denied program call with the denial and no program description', async () => {
-    const parent = 'call-64'
-    const denied: ToolResultNode = {
-      ...codeResult(10, parent), isError: true, content: [],
-      error: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED', reason: 'not authorized' },
-    }
-    const b = await bench(snapshotWith([denied], []))
-    const view = mountApp(b.runtime)
-    const header = view.container.querySelector('[data-program-call] [data-disclosure-row]')!
-    expect(header.textContent).toBe('Tool callRejected by Auto review')
-    fireEvent.click(header)
-    expect(view.container.querySelector('[data-variant="code"] [data-disclosure-row]')?.textContent)
-      .toBe('Source codeRejected by Auto review')
-    expect(view.queryByText('List the notes directory')).toBeNull()
-  })
-
   it('lists the first sub-calls of a long program above an omission row', async () => {
     const parent = 'call-64'
     const subCalls = Array.from({ length: 33 }, (_, index) => subCall(11 + index, parent, index + 1, 'mystery', { n: index }, 'ok'))
@@ -311,19 +288,22 @@ describe('program sub-calls through the real chat machinery', () => {
     expect(omission()?.textContent).toBe('Show more (130 hidden)')
   })
 
-  it.each([false, true])('renders the CUA program and its nested calls while running=%s', async (running) => {
-    const parent = 'cua-program'
-    const program = "var app = await cua.getApp('Calculator')\nconsole.log(app)"
-    const argsRaw = JSON.stringify({ code: program, description: 'Select Calculator' })
-    const child = subCall(11, parent, 1, 'cua', { method: 'getApp', params: { selector: 'Calculator' } }, 'Calculator')
+  it.each([false, true])('renders the program and its unregistered nested call while running=%s', async (running) => {
+    const parent = 'run-program'
+    const program = "const page = await tools.browser_open({ url: 'https://example.com' })\nconsole.log(page)"
+    const argsRaw = JSON.stringify({ code: program, description: 'Open the page' })
+    const child = subCall(11, parent, 1, 'browser_open', { url: 'https://example.com' }, 'opened')
     const b = await bench(snapshotWith(
-      running ? [] : [codeResult(10, parent, 'cua_run_code', argsRaw)], [child],
-      running ? [runningCode(parent, 'cua_run_code', argsRaw)] : [],
+      running ? [] : [codeResult(10, parent, 'run_code', argsRaw)], [child],
+      running ? [runningCode(parent, 'run_code', argsRaw)] : [],
     ))
     const view = mountApp(b.runtime)
-    expect(view.container.querySelector('[data-program-call="cua_run_code"]')?.textContent).toContain('Select Calculator')
+    expect(view.container.querySelector('[data-program-call="run_code"]')?.textContent).toContain('Open the page')
     openProgramCall(view.container)
-    expect(view.container.querySelector('[data-subcalls] [data-tool="cua"]')).not.toBeNull()
+    // A nested call without a keyed row keeps the generic row.
+    const nested = view.container.querySelector('[data-subcalls] [data-tool="browser_open"]')
+    expect(nested).not.toBeNull()
+    expect(nested?.textContent).toContain('Tool call')
     fireEvent.click(view.getByText('Source code'))
     expect(view.container.querySelector('pre.shiki')?.textContent).toBe(program)
   })
@@ -356,28 +336,6 @@ describe('program sub-calls through the real chat machinery', () => {
     expect(nest!.querySelector('[data-terminal]')).not.toBeNull()
     expect(view.getByText('ls notes')).toBeTruthy()
     expect(nest!.querySelector('[data-terminal]')!.textContent).toContain('demo.txt')
-  })
-
-  it('renders Cordis sub-calls with lifecycle titles over the generic variants', async () => {
-    const parent = 'call-cordis'
-    const subCalls = [
-      subCall(11, parent, 1, 'cordis_runtime_inspect', { what: 'temporary' }, '## Dynamic Packages'),
-      subCall(12, parent, 2, 'cordis_run', { id: 'dyn-2' }, 'Dynamic package dyn-2 is running'),
-      subCall(13, parent, 3, 'cordis_undefine', { id: 'dyn-2' }, 'Dynamic package dyn-2 was discarded.'),
-    ]
-    const b = await bench(snapshotWith([codeResult(10, parent)], subCalls))
-    const view = mountApp(b.runtime)
-    openProgramCall(view.container)
-    const nest = view.container.querySelector('[data-subcalls]')!
-
-    // Each run-control verb names its act and shows the package id; without the
-    // owned titles all three would read "Tool call · cordis_run · dyn-2".
-    expect(nest.querySelector('[data-tool="cordis_runtime_inspect"]')?.textContent).toContain('Query Cordis environment')
-    expect(nest.querySelector('[data-tool="cordis_run"]')?.textContent).toContain('Run Cordis Plugindyn-2')
-    expect(nest.querySelector('[data-tool="cordis_undefine"]')?.textContent).toContain('Remove Cordis Plugindyn-2')
-    // None of them is a code row: the program belongs to cordis_define, whose
-    // own keyed card renders it (the next case covers the code row itself).
-    expect(nest.querySelector('[data-variant="code"]')).toBeNull()
   })
 
   it('expanding the code row reveals the program body verbatim (shiki-tokenized)', async () => {

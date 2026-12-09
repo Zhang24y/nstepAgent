@@ -2,9 +2,9 @@
 
 [English](session-title.md) | 中文
 
-[`@deepseek-ai/dsh-session-title`](../../packages/session/session-title) 所拥有的持久、后写覆盖的标题状态与可选异步提供方词汇。共享执行模块负责精确的辅助请求记录。各包 README 负责时序、回退、失败与 fork 行为；生成的[持久化日志事件目录](../persistence-catalog.zh.md)负责完整的事件声明。
+[`@deepseek-ai/dsh-session-title`](../../packages/session/session-title) 所拥有的持久、后写覆盖的标题状态与可选异步提供方词汇。各包 README 负责时序、回退、失败与 fork 行为；生成的[持久化日志事件目录](../persistence-catalog.zh.md)负责完整的事件声明。
 
-源码：[`packages/session/session-title/src/index.ts`](../../packages/session/session-title/src/index.ts)、[`packages/session/session-title-llm/src/index.ts`](../../packages/session/session-title-llm/src/index.ts)
+源码：[`packages/session/session-title/src/index.ts`](../../packages/session/session-title/src/index.ts)
 
 ## 持久标题状态
 
@@ -59,30 +59,6 @@ interface SessionTitleSnapshot extends SessionTitleEventData {
   readonly eventSeq: SessionSeq
   /** Timestamp of the latest `session/title` event. */
   readonly updatedAt: number
-}
-```
-
-## 辅助请求记录
-
-共享执行模块会在调用模型前，记录每一项已经过验证且可分发的标题请求。即使后续生成失败，载荷仍会复现模型可见的系统输入与消息输入、路由、输出上限、解析后的推理强度、提供方归属和源消息归因。
-
-```ts type-equiv
-/** Exact model-visible request recorded before one auxiliary title dispatch. */
-interface SessionTitleLlmRequestEventData {
-  /** Registered title-provider identity responsible for the request. */
-  readonly titleProvider: SessionTitleProviderId
-  /** Exact human `user/message` seqs represented in `messages`. */
-  readonly messageSeqs: SessionSeq[]
-  /** Exact auxiliary LLM route. */
-  readonly route: SessionTitleModelIdentity
-  /** Exact auxiliary system prompt. */
-  readonly system: string
-  /** Exact auxiliary message list. */
-  readonly messages: Message[]
-  /** Exact auxiliary output-token cap. */
-  readonly maxTokens: number
-  /** Resolved reasoning effort when recorded; older requests can omit it. */
-  readonly reasoningEffort?: ReasoningEffortId
 }
 ```
 

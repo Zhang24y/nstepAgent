@@ -8,7 +8,7 @@ import type {
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import {
-  Button, FenceCodeBlock, IconChevronDownOutlineRegular, MarkdownDelegateProvider, Modal,
+  FenceCodeBlock, IconChevronDownOutlineRegular, MarkdownDelegateProvider,
   type MarkdownDelegateFenceInfo, type MarkdownMenuTarget,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { isAtOrOutside } from '../contract/group-tree.ts'
@@ -23,12 +23,6 @@ import { useChatScroll } from './use-chat-scroll.ts'
 import { fileMediaUrl, resolveWorkspacePath, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import css from './ChatView.module.css'
-
-/** Host/OS refusal text for the file-open dialog; empty throws keep a locale fallback. */
-function openFailureMessage(error: unknown, fallback: string): string {
-  const message = error instanceof Error ? error.message : String(error)
-  return message === '' ? fallback : message
-}
 
 /**
  * Durable input identities suppress matching echoes in the same render.
@@ -65,7 +59,7 @@ const MOTION_TAIL_MS = 800
 export function ChatView({
   useSession, useChat, useConversation, useSessions, renderSlot,
   sessionId, openFile, openExternalLink, resolveFilePath, useContextMenu,
-  loadOlder, consumeOlder, loadThrough, loadImage, inspectCall, inspectRequest, chatScroll, forkAt,
+  loadOlder, consumeOlder, loadThrough, chatScroll, forkAt,
   usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
 }: ChatViewSlotProps) {
   const { getTriggerProps } = useContextMenu()
@@ -142,40 +136,13 @@ export function ChatView({
   const loadingOlder = useSession(s => s.loadingOlder)
   const historyLoadStatus = useSession(s => s.historyLoadStatus)
   const historyWasPartial = useSession(s => s.historyWasPartial)
-  const [fileOpenError, setFileOpenError] = useState<{ path: string; message: string } | null>(null)
-  const [fileOpenBusy, setFileOpenBusy] = useState(false)
-  // Close/retry must ignore a settlement that started before the latest
-  // gesture; otherwise a cancelled in-flight refusal reopens the dialog.
-  const fileOpenRequest = useRef(0)
-
+  // Opening a file navigates to it; a refused navigation reports itself there,
+  // so the view keeps no open dialog of its own.
   const requestOpenFile = useCallback((path: string, options?: OpenFileOptions) => {
-    const id = ++fileOpenRequest.current
-    setFileOpenBusy(true)
-    void (options === undefined ? openFile(path) : openFile(path, options)).then(
-      () => {
-        if (id !== fileOpenRequest.current) return
-        setFileOpenError(null)
-        setFileOpenBusy(false)
-      },
-      (error: unknown) => {
-        if (id !== fileOpenRequest.current) return
-        setFileOpenError({
-          path,
-          message: openFailureMessage(
-            error,
-            t('fileOpen.unknown'),
-          ),
-        })
-        setFileOpenBusy(false)
-      },
-    )
-  }, [openFile, t])
-
-  const closeFileOpenError = useCallback(() => {
-    fileOpenRequest.current += 1
-    setFileOpenError(null)
-    setFileOpenBusy(false)
-  }, [])
+    void (options === undefined ? openFile(path) : openFile(path, options)).catch(() => {
+      // The navigation surface owns the report for a refused file.
+    })
+  }, [openFile])
 
   const inboxSteering = useMemo(
     () => inbox?.['next-step'].filter(message => message.source.kind === 'user') ?? [],
@@ -286,7 +253,7 @@ export function ChatView({
             >
               {renderSlot('conversation.chat.flow', {
                 entries, pendingInputs, lastInputTurn, deferCollapse,
-                cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt, loadImage,
+                cwd, openFile: requestOpenFile, forkAt,
               }, { hookContext: flowContext })}
             </MarkdownDelegateProvider>
             <div ref={interactionSurfaceRef} className={css.textInteraction} data-text-interaction-surface=""
@@ -296,9 +263,8 @@ export function ChatView({
                 dismiss: textInteraction.dismiss, clearSelection: textInteraction.clearSelection,
               }, { entryKey: textInteraction.active.id })}
             </div>
-            {/* No pending placeholders: questions (ui-user-questions) and approvals
-                (ApprovalPanel) both take over the composer, so a flow card would
-                double-render the same wait. */}
+            {/* No pending placeholders: a pending approval (ApprovalPanel) takes
+                over the composer, so a flow card would double-render the same wait. */}
           </div>
           {/* Fold room is reclaimed by viewport scroll, content-growth, and display-mode policies. */}
           <div className={css.turnSpacer} data-chat-turn-spacer aria-hidden="true" />
@@ -316,42 +282,6 @@ export function ChatView({
           </button>
         </div>
       )}
-      {fileOpenError !== null && (
-        <FileOpenErrorDialog
-          message={fileOpenError.message}
-          busy={fileOpenBusy}
-          onClose={closeFileOpenError}
-          onRetry={() => { requestOpenFile(fileOpenError.path) }}
-          t={t}
-        />
-      )}
     </div>
-  )
-}
-
-/** In-page Host open-path refusal: the wire reason plus a retry of the same path. */
-function FileOpenErrorDialog({
-  message, busy, onClose, onRetry, t,
-}: {
-  message: string
-  busy: boolean
-  onClose: () => void
-  onRetry: () => void
-  t: ChatViewSlotProps['t']
-}) {
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      closeLabel={t('close')}
-      title={t('fileOpen.title')}
-      description={message}
-      footer={(
-        <>
-          <Button variant="outline" className={css.modalAction} onClick={onClose}>{t('cancel')}</Button>
-          <Button variant="primary" className={css.modalAction} disabled={busy} onClick={onRetry}>{t('retry')}</Button>
-        </>
-      )}
-    />
   )
 }

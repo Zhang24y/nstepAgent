@@ -64,7 +64,7 @@ ctx.tools.register(defineTool({
 
 定义中的 `guidance` 是既有工具只在该工具可用时显示的系统提示词段：`ctx.tools.register()` 在注册工具的同一个 effect 中注册该段，并且只有当查看方作用域的注册项解析出该定义时才原样渲染它；在随附的 Native 与 PTC 根注册表下，这意味着该作用域可以直接或在程序中调用该工具，因此限制或更近的同名定义会隐藏该段。以同一 `section` 命名的多个工具共享一个段，该段的文本会带上该作用域解析出的工具名称；这些工具必须声明相同的使用指引，因为由最近的注册作用域中最新的注册决定它。新增使用指引不被鼓励（[理由](../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.zh.md)）；使用指引可以提及另一个插件的工具，而无需检查该工具是否存在。
 
-统一 schema DSL 支持 `string`、`number`、`integer`、`boolean`、`null`、`array`、`object`、仅供作者使用的 `json` 与恰好匹配一个分支的 `oneOf`；`InferValue` 在 16 层容器内保留精确类型，之后加宽为 `JsonValue`。原始 JSON Schema（`JsonSchemaNode`）是与 subagent、工作流和 MCP 共享的协议级对应类型。
+统一 schema DSL 支持 `string`、`number`、`integer`、`boolean`、`null`、`array`、`object`、仅供作者使用的 `json` 与恰好匹配一个分支的 `oneOf`；`InferValue` 在 16 层容器内保留精确类型，之后加宽为 `JsonValue`。原始 JSON Schema（`JsonSchemaNode`）是 PTC 工具注册表读取的协议级对应类型。
 
 <a id="compose-registries"></a>
 ### 组合注册表
@@ -85,7 +85,7 @@ ctx.tools.register(defineTool({
 
 在每个模型步骤之前，AgentLoop 把 `ctx.tools.getAll(agent)` 捕获为 `ToolStep`。该步骤的提示词声明这些条目，其批次调用与程序调用只执行这些确切的定义；模型响应期间注册或替换的工具从下一个步骤起生效，而对已声明、但其提供方已将其移除或为该 Agent 撤下的工具的调用以 `UNKNOWN_TOOL` 失败。模型直接调用根注册表只在程序中绑定的工具时，该调用会在 `tools/pre-execute`、审批、守卫和执行包装层之前以 `UNKNOWN_TOOL` 失败，其消息会列出该步骤可以调用的条目。调用任何地方都未注册的名称，或调用因限制或其提供方而未向该 Agent 提供的工具时，策略照常运行，调用随后在分发时失败。分发恰好运行准备该调用时捕获的定义。请求重试保留该步骤的工具。
 
-工具依赖 Agent 状态的提供方会引入一个 `AgentToolRegistry`（与 `ToolStep`、`NativeToolRegistry` 一起从 `@deepseek-ai/dsh-tools/pipeline` 导出），把该工具注册在其中，并在状态变化时调用 `set(agent, names)`：Agent 创建或恢复时、插件加载时（针对已存在的 Agent）、状态本身变化时，以及空白会话的预设变化（`agent-preset/selected`）把活跃 Agent 移入该提供方所属预设时。步骤使用的是它开始之前已设置的工具。不限作用域的视图列出每个已注册工具，因此限制与 `toolOrder` 可以在 Agent 看到该工具之前指名它；不带 Agent 的调用会到达工具主体，工具主体在需要 Agent 时检查 `exec.agent`。Web 工具在该 Agent 的模型路由、某个凭据或 Web 提供方变化时调用 `set()`；Plan、Office 与 Team 在各自的状态变化时调用它。按 Agent 提供工具的提供方依据自己的注册表为每个 Agent 决定其使用指引，例如 `registry.get(name, agent)`。
+工具依赖 Agent 状态的提供方会引入一个 `AgentToolRegistry`（与 `ToolStep`、`NativeToolRegistry` 一起从 `@deepseek-ai/dsh-tools/pipeline` 导出），把该工具注册在其中，并在状态变化时调用 `set(agent, names)`：Agent 创建或恢复时、插件加载时（针对已存在的 Agent）、状态本身变化时，以及空白会话的预设变化（`agent-preset/selected`）把活跃 Agent 移入该提供方所属预设时。步骤使用的是它开始之前已设置的工具。不限作用域的视图列出每个已注册工具，因此限制与 `toolOrder` 可以在 Agent 看到该工具之前指名它；不带 Agent 的调用会到达工具主体，工具主体在需要 Agent 时检查 `exec.agent`。按 Agent 提供工具的提供方依据自己的注册表为每个 Agent 决定其使用指引，例如 `registry.get(name, agent)`。
 
 ### 按 agent 限制工具
 
@@ -142,7 +142,7 @@ ctx.tools.register(defineTool({
 <a id="extension-points"></a>
 ### 扩展点
 
-工具插件调用 `ctx.tools.register()`，其 schema 经由选中的根注册表流入提示词组装。`tools/pre-execute` 是可重排的允许／拒绝／询问门禁；`ctx.tools.guard()` 在其后添加单调的拥有方策略；`tools/execute` 为超时、重试或指标包装规范化后的规范分发；`tools/post-execute` 可以替换内容或值、通过反馈阻止，或附加有序上下文；`tools/result` 观测不可变的最终结果。MCP 服务器发现工具后，用服务器的 schema 调用 `ctx.tools.register()`。
+工具插件调用 `ctx.tools.register()`，其 schema 经由选中的根注册表流入提示词组装。`tools/pre-execute` 是可重排的允许／拒绝／询问门禁；`ctx.tools.guard()` 在其后添加单调的拥有方策略；`tools/execute` 为超时、重试或指标包装规范化后的规范分发；`tools/post-execute` 可以替换内容或值、通过反馈阻止，或附加有序上下文；`tools/result` 观测不可变的最终结果。
 
 </details>
 
@@ -203,9 +203,9 @@ ctx.tools.register(defineTool({
 
 - **并发策略不是事件门禁**：`executionMode()` 直接读取已解析的工具定义；插件只能在自身拥有的定义上声明分类器。
 - **`tools/pre-execute` 有意不允许改写 `exec.arguments`**：否则日志记录与呈现的参数会与实际运行内容失去同步；改写设计记录在[拟议的 Agent Note](../../../.agents/notes/proposed/feature/2026-06-30-pre-tool-input-rewrite.zh.md)中。
-- **调用方定义的 subagent 与工作流结构化输出仍要求对象根**：这是消费方层面的守卫；共享 schema 词汇与工具输出支持任意 JSON 根。
+- **调用方定义的结构化输出仍要求对象根**：这是消费方层面的守卫；共享 schema 词汇与工具输出支持任意 JSON 根。
 - **定义中的 `timeoutMs` 仅作声明之用**：注册表绝不会强制执行截止时间；要强制执行，必须使用 `@deepseek-ai/dsh-tool-call-timeout-policy` 包装层。
-- **部分工具提示词文本在该工具被限制时仍会保留**：只有定义中的 `guidance` 跟随工具的可用性。用 `systemPrompt.section()` 与工具分开注册的段（例如 bash 的段）在其插件加载期间一直保留。按 Agent 提供工具的提供方（Web、Plan、Office、Team）与 CUA 的段、委派深度上下文、subagent 身份上下文中的 `send_message` 与 `list_agents` 两行，以及 skill（技能）目录消息也是如此。
+- **部分工具提示词文本在该工具被限制时仍会保留**：只有定义中的 `guidance` 跟随工具的可用性。用 `systemPrompt.section()` 与工具分开注册的段（例如 bash 的段）在其插件加载期间一直保留。
 
 `defineTool()`、注册表模式投影和系统提示组装会保留 `deferLoading: true`。该标记请求延迟加载工具定义，并不意味着存在 `tool-addition` 记录；提供方执行语义的限制见 [LLM 包](../../../packages/llm/llm/README.zh.md#known-limitations-and-deferred-work)。
 

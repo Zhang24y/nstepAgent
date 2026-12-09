@@ -6,11 +6,10 @@ import { parsedToolCall } from './raw-tool-call.ts'
 
 /**
  * The image-card material one settled call contributes: the read path plus the
- * durable references the attachment slot renders as a gallery.
+ * durable references whose recorded pixel size and byte count the card lists.
  *
- * The bytes are not here. `attachmentId` is opaque and provider-owned, so a UI
- * resolves it to a Gateway-authorized URL at render time; this model never parses
- * it nor derives a path from it.
+ * The bytes are not here. `attachmentId` is opaque and provider-owned; this
+ * model never parses it nor derives a path from it.
  */
 export interface ImageCardModel {
   /** The resolved path as recorded, unshortened; the row summary already shows the short form. */
@@ -100,7 +99,7 @@ function imageMeta(meta: unknown): ImageMeta | null {
  * tool actually returned and what a post-execute hook would replace together
  * with the rest of the content. Every field arrives unvalidated over the wire,
  * so any malformed image block declines to the generic card rather than
- * rendering a partial gallery.
+ * listing a partial set of images.
  *
  * The attachment id is checked for existence only — it is opaque and
  * provider-owned, so pattern-matching the local content-address form would reject
@@ -149,8 +148,8 @@ function imageReferences(content: readonly unknown[]): ImageAttachmentRef[] | nu
 
 /**
  * Join the text blocks other than the image envelope, in order. A post-execute
- * hook that appends further text blocks keeps them visible under the gallery
- * instead of being dropped.
+ * hook that appends further text blocks keeps them visible under the image
+ * facts instead of being dropped.
  * @param content - the settled result's text blocks.
  * @returns the joined text, or null when there is none.
  */

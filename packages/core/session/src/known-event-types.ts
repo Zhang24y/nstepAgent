@@ -6,11 +6,14 @@
  */
 
 /**
- * Every `SessionEventMap` member declared in this repository — the event
- * vocabulary this build understands. The persistence read path refuses to
- * interpret a log containing a type outside this set unless the event
- * carries the envelope's `ignorable` marker (see `SessionEvent.ignorable`
- * in `./types.ts`): such a log was likely written by a newer harness, and
+ * Every `SessionEventMap` member declared in this repository and every
+ * retired type listed in `scripts/gen-persistence-catalog.ts` — the event
+ * vocabulary this build understands, plus the types earlier builds of this
+ * repository wrote for features it no longer ships (nothing projects a
+ * retired event). The persistence read path refuses to interpret a log
+ * containing a type outside this set unless the event carries the
+ * envelope's `ignorable` marker (see `SessionEvent.ignorable` in
+ * `./types.ts`): such a log was likely written by a newer harness, and
  * silently skipping a required event would reconstruct a wrong session.
  * Downstream (out-of-repo) plugin events are outside this list by
  * construction. The persisted `SessionEvent.ignorable` marker is the

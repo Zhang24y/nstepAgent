@@ -32,4 +32,4 @@ Removing the provider is a deliberate compatibility cut for its opt-in database 
 
 ## Related
 
-- [SQLite event rows with derived tables](../architecture/2026-11-25-sqlite-event-rows-and-derived-tables.md) records the opt-in SQLite provider that exists again beside JSONL. JSONL remains the format shipped profiles select, and the conditions this note sets for a second provider apply to that one.
+- SQLite event rows with derived tables records the opt-in SQLite provider that exists again beside JSONL. JSONL remains the format shipped profiles select, and the conditions this note sets for a second provider apply to that one.

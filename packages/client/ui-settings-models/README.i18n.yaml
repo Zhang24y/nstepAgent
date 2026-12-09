@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-settings-models/README.md
 /:
-  en: d1bc4d9ef67bfb19
-  zh: d095e4dc76f1c5e0
+  en: 7951262035a738bc
+  zh: b414e406589fccf9
 /deepseek-ai-dsh-client-ui-settings-models:
-  en: 0db6fa836e1ff511
-  zh: 0e2968763e1fb7a5
+  en: 65e1e8a17a23e576
+  zh: 01de4e98a002d376
 /deepseek-ai-dsh-client-ui-settings-models/summary:
-  en: 51252c1e9fa6da0a
-  zh: 227b54d7898417fa
+  en: 9512293116f93093
+  zh: 79f9a4316aa12b9f
 /deepseek-ai-dsh-client-ui-settings-models/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-settings-models/use-this-package:
-  en: 2860318201a86096
-  zh: 0db16b337340d4c9
+  en: d8001d6de07f39c5
+  zh: 0a4638a9614f43a1
 /deepseek-ai-dsh-client-ui-settings-models/use-this-package/api-keys:
   en: 5a79f06ed1bb265c
   zh: 440b5386379b12b9
@@ -27,11 +27,11 @@
   en: c5f9d20f0e469951
   zh: 2d25b6d0ad1fd925
 /deepseek-ai-dsh-client-ui-settings-models/use-this-package/first-run-dialogs:
-  en: 589397a35f82244e
-  zh: 342fbceee2c173a2
+  en: 2696321d68f67098
+  zh: cd8ec733e1a15625
 /deepseek-ai-dsh-client-ui-settings-models/use-this-package/extension-slots:
-  en: 906a56fc8801d5ec
-  zh: aab5515be83ed613
+  en: e9cd3946710bdce5
+  zh: 5bec5d613e69216d
 /deepseek-ai-dsh-client-ui-settings-models/understand-the-implementation:
   en: 67733ee2be01bc6c
   zh: c25299102c1b77ef
@@ -42,11 +42,11 @@
   en: 6e04c00818f014cd
   zh: 2d57f8d8944e67ed
 /deepseek-ai-dsh-client-ui-settings-models/understand-the-implementation/onboarding-coordinator:
-  en: 566529db2e789084
-  zh: f170f0e3a55620b4
+  en: db5530129e8289c8
+  zh: a2d672fb5c9279d6
 /deepseek-ai-dsh-client-ui-settings-models/further-exploration:
-  en: 20abd8b98b6c20e2
-  zh: 6dfda7955ce5f33f
+  en: ebe784b59b29d781
+  zh: 7566b21db1fdf1f0
 /deepseek-ai-dsh-client-ui-settings-models/model-experience:
   en: 3120df665299c634
   zh: 1d9f365d091d0d2a

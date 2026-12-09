@@ -11,7 +11,7 @@ English | [中文](2026-11-23-apply-patch-follows-edit.zh.md)
 ## Decision
 
 - `tool-fs` resolves an unset `applyPatch` to the resolved `edit` value in an explicit `resolveConfig` step ([`src/index.ts`](../../../../packages/fs/tool-fs/src/index.ts)); an explicit `true` or `false` wins, and the schema carries no `applyPatch` default.
-- The `dsh-base` `tool-fs` row (headless, SDK, and ACP), the Web and Desktop `standard`, `ptc`, and `cordis` presets, and the shipped [PTC overlay](../../../../apps/cli/config/examples/ptc.yml) state no `applyPatch`, so each offers `apply_patch` beside `edit`: a JSON tool under native execution and a `run_code` binding under PTC. The Web `minimal` preset and `sdk-minimal` set `edit: false` and omit it. The SDK and Desktop `standard` and `ptc` tool sets stay equal.
+- The `dsh-base` `tool-fs` row (headless, SDK, and ACP), the Web and Desktop `standard`, `ptc`, and `cordis` presets, and the shipped PTC overlay state no `applyPatch`, so each offers `apply_patch` beside `edit`: a JSON tool under native execution and a `run_code` binding under PTC. The Web `minimal` preset and `sdk-minimal` set `edit: false` and omit it. The SDK and Desktop `standard` and `ptc` tool sets stay equal.
 - The fixed-budget compaction scenarios keep pinning `applyPatch: false`, because their thresholds were tuned to the recorded tool set.
 
 ## Alternatives considered
@@ -22,7 +22,7 @@ English | [中文](2026-11-23-apply-patch-follows-edit.zh.md)
 
 ## Consequences
 
-Every `tool-fs` row that keeps `edit` and states no `applyPatch` registers `apply_patch`, including rows in third-party profiles, presets, and plugins; the [upgrade guide](../../../../docs/upgrade-guide/v0.2.3-alpha.2/apply-patch-default-on/guide.md) names the one-key opt-out. `dsh --dump-config` renders only stated keys, so the derived value is visible in model requests, not in the dump. Recorded expectations whose `tool-fs` rows enable `edit` without `applyPatch` carry the tool's guidance and schema.
+Every `tool-fs` row that keeps `edit` and states no `applyPatch` registers `apply_patch`, including rows in third-party profiles, presets, and plugins; the upgrade guide names the one-key opt-out. `dsh --dump-config` renders only stated keys, so the derived value is visible in model requests, not in the dump. Recorded expectations whose `tool-fs` rows enable `edit` without `applyPatch` carry the tool's guidance and schema.
 
 ## Testing
 

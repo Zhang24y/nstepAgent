@@ -32,7 +32,6 @@ import type {
   SchemaModel,
   ServiceModel,
   SignatureModel,
-  SourceDeclarationModel,
   SourceLocation,
   SymbolId,
   TypeDeclarationModel,
@@ -476,60 +475,8 @@ export class WorkspaceAnalyzer {
       .sort((left, right) => left.package.localeCompare(right.package))
   }
 
-  /**
-   * Index top-level exported type declarations without promoting them to graph
-   * roots. Consumers use this lexical index for ambiguity checks while all
-   * semantic traversal continues through {@link TypeGraph}.
-   * @returns declarations from the selected faces and package projects.
-   */
-  indexSourceDeclarations(): SourceDeclarationModel[] {
-    const selected = this.options.packages === undefined ? undefined : new Set(this.options.packages)
-    const declarations: SourceDeclarationModel[] = []
-    for (const registration of this.loadRegistrations(true)) {
-      if (!this.options.faces.includes(registration.face)
-        || (selected !== undefined && !selected.has(registration.name))) continue
-      for (const file of registration.config.parsed.fileNames) {
-        const relativeFile = slash(relative(this.options.root, file))
-        if (!existsSync(file)
-          || !isWithin(realPath(file), join(registration.root, 'src'))
-          || !/\.(?:cts|mts|ts)$/.test(file)
-        ) continue
-        const sourceFile = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
-        for (const statement of sourceFile.statements) {
-          if (!isTypeDeclaration(statement)
-            || statement.name === undefined
-            || !hasModifier(statement, ts.SyntaxKind.ExportKeyword)) continue
-          const position = sourceFile.getLineAndCharacterOfPosition(statement.getStart(sourceFile))
-          declarations.push({
-            face: registration.face,
-            package: registration.name,
-            name: statement.name.text,
-            kind: ts.isClassDeclaration(statement)
-              ? 'class'
-              : ts.isInterfaceDeclaration(statement)
-                ? 'interface'
-                : ts.isTypeAliasDeclaration(statement)
-                  ? 'alias'
-                  : 'enum',
-            location: {
-              file: relativeFile,
-              line: position.line + 1,
-              column: position.character + 1,
-            },
-            text: declarationText(statement),
-          })
-        }
-      }
-    }
-    return uniqueBy(declarations, declaration =>
-      `${declaration.face}\0${declaration.location.file}\0${String(declaration.location.line)}\0${declaration.name}`)
-      .sort((left, right) => left.face.localeCompare(right.face)
-        || left.location.file.localeCompare(right.location.file)
-        || left.location.line - right.location.line)
-  }
-
-  private loadRegistrations(includeVendor = false): PackageRegistration[] {
-    const inventoryKey = `${this.options.root}\0${this.options.hostConfig}\0${this.options.clientConfig}\0${String(includeVendor)}`
+  private loadRegistrations(): PackageRegistration[] {
+    const inventoryKey = `${this.options.root}\0${this.options.hostConfig}\0${this.options.clientConfig}`
     const cached = this.caches.registrations.get(inventoryKey)
     if (cached !== undefined) return cached
     const registrations: PackageRegistration[] = []
@@ -540,8 +487,7 @@ export class WorkspaceAnalyzer {
       for (const reference of aggregate.projectReferences) {
         const configPath = projectConfigPath(reference.path)
         const packageRoot = dirname(configPath)
-        if (!isWithin(realPath(packageRoot), join(this.options.root, 'packages'))
-          && !(includeVendor && isWithin(realPath(packageRoot), join(this.options.root, 'vendor')))) continue
+        if (!isWithin(realPath(packageRoot), join(this.options.root, 'packages'))) continue
         const manifestPath = join(packageRoot, 'package.json')
         if (!existsSync(manifestPath)) continue
         const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>

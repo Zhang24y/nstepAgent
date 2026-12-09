@@ -4,14 +4,13 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import semver from 'semver'
 
-/** Unmet dsh requirements and the exact plugin/runtime exemption decision. */
+/** Unmet dsh requirements of one plugin against the running runtime. */
 export interface PluginCompatibility {
   name: string
   version: string
   runtimeVersion: string
   /** Only requirements the running dsh version does not satisfy: `engines.dsh`, or dsh peer package names. */
   requirements: Record<string, string>
-  exempted: boolean
 }
 
 function objectOf(value: unknown, field: string): Record<string, unknown> {
@@ -79,14 +78,12 @@ function unmetRequirements(fields: Record<string, unknown>, runtimeVersion: stri
  * Prereleases participate in ranges. For peers only, workspace:^, workspace:~, and workspace:* refer to
  * the current runtime; other empty or invalid ranges, including any workspace: `engines.dsh`, are unmet.
  * @param manifest - parsed plugin package.json; inherited fields are ignored.
- * @param exemptions - exact plugin name@version keys mapped to exact runtime versions.
  * @param runtimeVersion - running dsh version, defaulting to this app-boot package.
- * @returns unmet requirements and exemption status, or undefined when every requirement is met.
+ * @returns the unmet requirements, or undefined when every requirement is met.
  * @throws for malformed manifest engines or peer fields, invalid runtime versions, or missing identity on a mismatch.
  */
 export function evaluatePluginCompatibility(
   manifest: object,
-  exemptions: Readonly<Record<string, readonly string[]>> = {},
   runtimeVersion = getDshRuntimeVersion(),
 ): PluginCompatibility | undefined {
   runtimeVersionOf(runtimeVersion)
@@ -95,23 +92,16 @@ export function evaluatePluginCompatibility(
   if (Object.keys(requirements).length === 0) return undefined
   const name = identityField(fields, 'name')
   const version = identityField(fields, 'version')
-  const key = `${name}@${version}`
-  const exemptedVersions = Object.hasOwn(exemptions, key) ? exemptions[key] : undefined
-  const exempted = exemptedVersions?.includes(runtimeVersion) === true
-  return { name, version, runtimeVersion, requirements, exempted }
+  return { name, version, runtimeVersion, requirements }
 }
 
 /**
- * Describe unmet requirements, their risk, and the exact-version remedy.
- * Surfaces with their own grant mechanism or locale render the structured result themselves.
- * @param issue - incompatible plugin/runtime result, including exempted mismatches.
+ * Describe unmet requirements and their risk.
+ * @param issue - incompatible plugin/runtime result.
  * @returns an English diagnostic for logs and stderr.
  */
 export function pluginCompatibilityWarning(issue: PluginCompatibility): string {
-  const key = `${issue.name}@${issue.version}`
-  return `Plugin ${key} is incompatible with dsh ${issue.runtimeVersion}: requirements ${JSON.stringify(issue.requirements)}. `
+  return `Plugin ${issue.name}@${issue.version} is incompatible with dsh ${issue.runtimeVersion}: requirements ${JSON.stringify(issue.requirements)}. `
     + 'Running it may cause crashes or data loss. '
-    + 'Update the plugin or install a plugin version compatible with this dsh runtime. '
-    + `To accept this risk explicitly, grant the exact-version exemption for ${key} on dsh ${issue.runtimeVersion} with \`dsh plugin allow-version\` or the plugin manager, then retry the installation or restart dsh. `
-    + `Exact-version exemption: ${issue.exempted ? 'active' : 'not active'}.`
+    + 'Update the plugin or install a plugin version compatible with this dsh runtime.'
 }

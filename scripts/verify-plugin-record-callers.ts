@@ -159,8 +159,8 @@ function declaresRestrictedFunction(source: string): boolean {
  * Check a source corpus and return its unadmitted references.
  * @param files - repository-relative path, in POSIX separators, to contents.
  * @returns every reference outside experimental source, the owner, tests, and this gate.
- * @throws when the corpus lacks the owner's exported declaration or any experimental or release
- *   package source, because the gate would then pass by checking the wrong files.
+ * @throws when the corpus lacks the owner's exported declaration or any release package source,
+ *   because the gate would then pass by checking the wrong files.
  */
 export function checkPluginRecordCallers(files: ReadonlyMap<string, string>): PluginRecordCaller[] {
   const owner = files.get(OWNER_FILE)
@@ -168,9 +168,8 @@ export function checkPluginRecordCallers(files: ReadonlyMap<string, string>): Pl
     throw new Error(`verify-plugin-record-callers: ${OWNER_FILE} no longer exports function ${RESTRICTED_NAME}; update this gate with the move or rename.`)
   }
   const paths = [...files.keys()]
-  if (!paths.some(file => file.startsWith(EXPERIMENTAL_PREFIX))
-    || !paths.some(file => file.startsWith('packages/') && !isAdmittedCaller(file))) {
-    throw new Error('verify-plugin-record-callers: the corpus lacks experimental or release package source; the file listing no longer matches the repository.')
+  if (!paths.some(file => file.startsWith('packages/') && !isAdmittedCaller(file))) {
+    throw new Error('verify-plugin-record-callers: the corpus lacks release package source; the file listing no longer matches the repository.')
   }
   return paths
     .filter(file => !isAdmittedCaller(file))

@@ -23,14 +23,10 @@ interface WorkspacePackage {
   manifest: PackageManifest
 }
 
-interface RuntimePlatform {
-  tag: string
-  executable: string
-}
+const AGENT_PRESET_GLOB = 'packages/bundle/nstep-app/presets/*.patch.yml'
 
-type RuntimePlatformManifest = Record<string, RuntimePlatform>
-
-const AGENT_PRESET_GLOB = 'packages/bundle/web-app/presets/*.patch.yml'
+/** Platform targets the Desktop installer builds; preset plugins must be active for each one. */
+const RUNTIME_TARGETS = ['linux-arm64', 'linux-x64', 'macos-arm64', 'macos-x64', 'win-x64'] as const
 
 export interface RuntimeClosureResult {
   failures: string[]
@@ -47,16 +43,15 @@ export interface RuntimeClosureResult {
  */
 export async function verifyRuntimeClosure(
   root: string,
-  manifestPath = 'python/sdk-runtime/package.json',
+  manifestPath = 'apps/cli/package.json',
   includePresets = true,
 ): Promise<RuntimeClosureResult> {
   const runtimeManifest = await loadManifest(resolve(root, manifestPath))
   const runtimeName = runtimeManifest.name ?? manifestPath
   const workspace = await loadWorkspacePackages(root)
   const runtimeDependencies = runtimeManifest.dependencies ?? {}
-  const platforms = includePresets ? await loadJson<RuntimePlatformManifest>(resolve(root, 'python/sdk-runtime/platforms.json')) : {}
   const presetPaths = includePresets ? globSync(AGENT_PRESET_GLOB, { cwd: root }).sort() : []
-  const targets = Object.keys(platforms).sort()
+  const targets = includePresets ? [...RUNTIME_TARGETS] : []
   const parents = new Map<string, string | undefined>()
   const queue: string[] = []
 
@@ -68,7 +63,6 @@ export async function verifyRuntimeClosure(
 
   const failures: string[] = []
   if (includePresets && presetPaths.length === 0) failures.push(`no agent presets matched ${AGENT_PRESET_GLOB}`)
-  if (includePresets && targets.length === 0) failures.push('python/sdk-runtime/platforms.json defines no runtime targets')
   failures.push(...await missingPresetPlugins(root, runtimeDependencies, presetPaths, targets))
   for (let index = 0; index < queue.length; index += 1) {
     const packageName = queue[index]
@@ -108,7 +102,7 @@ if (import.meta.main) {
   })
   const result = await verifyRuntimeClosure(root, values.manifest)
   if (result.failures.length > 0) {
-    console.error('verify-runtime-closure: preset plugins or required workspace peers are missing from python/sdk-runtime dependencies:')
+    console.error('verify-runtime-closure: preset plugins or required workspace peers are missing from the runtime dependencies:')
     for (const failure of result.failures) console.error(`  ${failure}`)
     process.exitCode = 1
   } else {
@@ -203,7 +197,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 async function loadWorkspacePackages(root: string): Promise<Map<string, WorkspacePackage>> {
-  const paths = globSync(['packages/*/*/package.json', 'vendor/*/package.json', 'vendor/im/*/package.json'], { cwd: root })
+  const paths = globSync(['packages/*/*/package.json', 'vendor/*/package.json'], { cwd: root })
     .sort()
     .map(relative => resolve(root, relative))
   const result = new Map<string, WorkspacePackage>()

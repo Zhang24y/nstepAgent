@@ -5,14 +5,13 @@ import { liveConfig, omitsGeneratedPage } from '../../../settings/settings/tests
 import { plainConfig } from '../../../settings/settings/src/schema.ts'
 import { Config, apply } from '../src/index.ts'
 
-it('defaults on, persists valid choices and removes its schema on disposal', async () => {
+it('declares no options and loads under the Loader', async () => {
   const ctx = new Context()
   const configuration = await liveConfig(ctx, { Config, apply })
   onTestFinished(() => ctx.fiber.dispose())
-  expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({ enabled: true })
-  await configuration.update({ enabled: false })
-  expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({ enabled: false })
-  await expect(configuration.update({ enabled: 'yes' })).rejects.toThrow()
+  expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({})
+  await configuration.update({})
+  expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({})
   await configuration.fiber.dispose()
 })
 

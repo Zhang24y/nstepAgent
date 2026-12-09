@@ -122,7 +122,7 @@ ui-workspace 的 [navigation](../../../../packages/client/ui-workspace/src/clien
 - 带草稿附件被淘汰出最近访问会话的 Session 保留输入框，但不保留窗口，切回时要重新请求历史。
 - 受关注保护的最近访问会话没有总量上限：完成未读会一直受保护直到用户读过，因此用户不在时每个以未读状态完成的 Session 都会保留其 generation、已加载的事件窗口和历史跟随流，直到被读过、标为已读、被移除或归档。
 - 漏写 `conversation: true` 的渲染方会看到未被保留的陈旧或空快照，不会报错。
-- `SessionRetainOptions` 与 `SessionRetainInfo` 只新增可选字段；以自己的来源 retain 并渲染 Session 的第三方 Client 插件需加上 `facets: { conversation: true }`，只需本地状态的插件可写 `connection: false`，见[升级指南](../../../../docs/upgrade-guide/v0.2.2-rc.3/session-retain-conversation-facet/guide.zh.md)。
+- `SessionRetainOptions` 与 `SessionRetainInfo` 只新增可选字段；以自己的来源 retain 并渲染 Session 的第三方 Client 插件需加上 `facets: { conversation: true }`，只需本地状态的插件可写 `connection: false`，见升级指南。
 
 ## 测试
 

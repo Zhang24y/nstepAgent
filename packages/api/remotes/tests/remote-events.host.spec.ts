@@ -104,45 +104,6 @@ describe('Remote event Host source', () => {
       value: { event: 'settings/document-updated', args: ['ui-theme', 1] },
     })
 
-    emitRaw(ctx, 'goal/activation-changed', [{
-      sessionId: 'session-1',
-      goal: { id: 'goal-1', revision: 1, activation: 'disarmed' },
-    }])
-    await expect(first.next()).resolves.toEqual({
-      done: false,
-      value: {
-        event: 'goal/activation-changed',
-        args: [{ sessionId: 'session-1', goal: { id: 'goal-1', revision: 1, activation: 'disarmed' } }],
-      },
-    })
-    await expect(second.next()).resolves.toEqual({
-      done: false,
-      value: {
-        event: 'goal/activation-changed',
-        args: [{ sessionId: 'session-1', goal: { id: 'goal-1', revision: 1, activation: 'disarmed' } }],
-      },
-    })
-
-    emitRaw(ctx, 'schedule/changed', [])
-    await expect(first.next()).resolves.toEqual({
-      done: false,
-      value: { event: 'schedule/changed', args: [] },
-    })
-    await expect(second.next()).resolves.toEqual({
-      done: false,
-      value: { event: 'schedule/changed', args: [] },
-    })
-
-    emitRaw(ctx, 'web/providers-changed', [])
-    await expect(first.next()).resolves.toEqual({
-      done: false,
-      value: { event: 'web/providers-changed', args: [] },
-    })
-    await expect(second.next()).resolves.toEqual({
-      done: false,
-      value: { event: 'web/providers-changed', args: [] },
-    })
-
     const firstDone = first.next()
     firstAbort.abort(new Error('first Client disconnected'))
     emitRaw(ctx, 'commands/change', [])
@@ -222,36 +183,36 @@ describe('Remote event Host source', () => {
     const agentCtx = ctx.extend()
     const agent = { id: 'agent-1', ctx: agentCtx }
     const target = scopeTarget(ctx, agent)
-    const request = { questions: [], agent }
+    const request = { toolName: 'bash', agent }
 
     await expect(async () => waterfallRaw(
       ctx,
       target,
-      'user-questions/request',
-      [{ questions: [], agent: { id: 'agent-2', ctx: ctx.extend() } }],
+      'approval/request',
+      [{ toolName: 'bash', agent: { id: 'agent-2', ctx: ctx.extend() } }],
       () => Promise.resolve('host fallback'),
     )).rejects.toThrow('must carry its Agent directly')
 
     const claimed = waterfallRaw(
       ctx,
       target,
-      'user-questions/request',
+      'approval/request',
       [request],
       () => Promise.resolve('host fallback'),
     )
     const claimedDispatch = invocationOf((await iterator.next()).value)
     expect(claimedDispatch).toMatchObject({
-      event: 'user-questions/request',
+      event: 'approval/request',
       request,
       context: { value: agentCtx, subject: agent, agentId: 'agent-1' },
     })
-    claimedDispatch.resolve({ kind: 'result', value: 'client answer' })
-    await expect(claimed).resolves.toBe('client answer')
+    claimedDispatch.resolve({ kind: 'result', value: 'allowed-once' })
+    await expect(claimed).resolves.toBe('allowed-once')
 
     const delegated = waterfallRaw(
       ctx,
       target,
-      'user-questions/request',
+      'approval/request',
       [request],
       () => Promise.resolve('host fallback'),
     )
@@ -259,13 +220,13 @@ describe('Remote event Host source', () => {
     delegatedDispatch.resolve({ kind: 'next' })
     await expect(delegated).resolves.toBe('host fallback')
 
-    const rejection = Object.assign(new Error('the user cancelled ask_user_question'), {
-      code: 'ASK_CANCELLED',
+    const rejection = Object.assign(new Error('the user dismissed the approval question'), {
+      code: 'APPROVAL_CANCELLED',
     })
     const rejected = waterfallRaw(
       ctx,
       target,
-      'user-questions/request',
+      'approval/request',
       [request],
       () => Promise.resolve('host fallback'),
     )
@@ -290,8 +251,8 @@ describe('Remote event Host source', () => {
     const pending = waterfallRaw(
       ctx,
       scopeTarget(ctx, agent),
-      'user-questions/request',
-      [{ questions: [], agent }],
+      'approval/request',
+      [{ toolName: 'bash', agent }],
       () => Promise.resolve('host fallback'),
     )
     const rejected = expect(pending).rejects.toBe(reason)

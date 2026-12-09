@@ -40,6 +40,9 @@ import type { InputBarProps } from '../src/client/skeleton/InputBar.tsx'
 import { en, zh } from '../src/client/locales.ts'
 import { createComposerFileIntake } from '../src/client/input/file-intake.ts'
 
+/** A test-owned dictionary hint for the fixture's claimed command. */
+const CLAIM_HINT = '目标内容（测试词典）'
+
 // Every fixture carries the resource hook the resources plugin merges into GlobalStandardProps.
 const useResource = (() => ({ status: 'none' as const, value: undefined, failure: undefined })) as GlobalStandardProps['useResource']
 
@@ -63,11 +66,6 @@ function snapshotOf(overrides: Partial<SessionSnapshot> = {}): SessionSnapshot {
 }
 
 interface BenchOptions {
-  planEntry?: React.ReactNode
-  /** The `plan` projection value the standard-kit useProjection serves. */
-  plan?: { active: boolean; pending: boolean }
-  /** The `goal` projection value used only to prove attachment intake remains ordinary. */
-  goal?: { phase: 'active'; objective: string }
   modelEntry?: React.ReactNode
   permissionEntry?: React.ReactNode
   /** Hot text-ref lexicon (injects a minimal slash stub exposing only lexicon()). */
@@ -183,7 +181,6 @@ function bench(over?: BenchOptions) {
     if (key === 'conversation.input.left') return over?.leftItems ?? null
     if (key === 'conversation.input.right') return over?.rightItems ?? null
     if (key === 'conversation.composer.dock') return over?.footer ?? null
-    if (key === 'conversation.input.plan') return over?.planEntry ?? null
     if (key === 'conversation.input.permission') return over?.permissionEntry ?? null
     if (key === 'conversation.input.model') return over?.modelEntry ?? null
     if (key === 'conversation.input.activity') return over?.activityEntry?.(owner as InputActivityOwnerProps) ?? null
@@ -210,13 +207,10 @@ function bench(over?: BenchOptions) {
     ...responsiveHooks({ mobile: over?.mobile ?? false }), ...themeHooks(),
     useAccess: endpoint => !(over?.deniedEndpoints ?? []).includes(endpoint),
     useProjection: ((key: string, selector: (v: unknown) => unknown = v => v) =>
-      selector(key === 'plan'
-        ? over?.plan
-        : key === 'goal' ? over?.goal
-          : key === 'conversationContinuation' ? over?.retryableFailure
-            : key === 'inbox' ? { 'next-turn': over?.queue ?? [], 'next-step': over?.nextStep ?? [] }
-              : key === 'imageLimits' ? over?.imageLimits
-                : key === 'contextPressure' ? over?.contextPressure : undefined)),
+      selector(key === 'conversationContinuation' ? over?.retryableFailure
+        : key === 'inbox' ? { 'next-turn': over?.queue ?? [], 'next-step': over?.nextStep ?? [] }
+          : key === 'imageLimits' ? over?.imageLimits
+            : key === 'contextPressure' ? over?.contextPressure : undefined)),
     useInput: bindSnapshotSelector(shell.state),
     inputActions: shell.actions,
     keyboard: shell,
@@ -479,17 +473,17 @@ describe('composer placeholder visibility', () => {
     (owner as InputPlaceholderOwnerProps).sessionId === SID ? <span>Review <kbd>@</kbd> files</span> : options?.fallback
 
   it('names each empty editor from its own Session hint and restores its name after typing', () => {
-    const options = { plan: { active: true, pending: false }, renderSlotChain: reviewHint }
+    const options = { renderSlotChain: reviewHint }
     const first = bench(options)
     const second = bench(options)
     second.view.rerender(<InputBar {...second.props} sessionId={'s2' as SessionId} />)
 
     expect(first.view.getByRole('textbox', { name: 'Review @ files' })).toBe(first.textarea)
-    expect(second.view.getByRole('textbox', { name: zh['placeholder.plan'] })).toBe(second.textarea)
+    expect(second.view.getByRole('textbox', { name: zh['placeholder.default'] })).toBe(second.textarea)
     expect(first.view.container.querySelector('[data-composer-placeholder] kbd')?.textContent).toBe('@')
     writeDraft(first.shell, 'My draft')
     expect(first.view.container.querySelector('[data-composer-placeholder]')).toBeNull()
-    expect(within(first.view.container).getByRole('textbox', { name: zh['placeholder.plan'] })).toBe(first.textarea)
+    expect(within(first.view.container).getByRole('textbox', { name: zh['placeholder.default'] })).toBe(first.textarea)
     writeDraft(first.shell, '')
     expect(first.view.getByRole('textbox', { name: 'Review @ files' })).toBe(first.textarea)
   })
@@ -797,17 +791,6 @@ describe('image draft rail', () => {
     const unknown = bench({ promptError: attachmentError('ATTACHMENT_NOT_REFERENCED') })
     expect(unknown.view.getByRole('alert').textContent).toContain('图片发送失败（ATTACHMENT_NOT_REFERENCED）')
     cleanup()
-    // A subagent refusal uses the same product copy for the same reason.
-    const subagent = bench({
-      promptError: {
-        op: 'send',
-        error: new RemoteError('subagent/attachment-invalid', 'raw wire text', {
-          reason: 'MODEL_DOES_NOT_SUPPORT_IMAGES',
-        }),
-      },
-    })
-    expect(subagent.view.getByRole('alert').textContent).toContain('当前模型不支持图片，请切换支持图片的模型')
-    cleanup()
     const other = bench({
       promptError: { op: 'send', error: new RemoteError('gateway/internal', 'boom', {}) },
     })
@@ -948,13 +931,6 @@ describe('Enter semantics', () => {
       queue: [row('q-1')],
       commandMenuOpen: true,
     }).placeholder).toBe('发消息或创建任务, / 调用指令, @ 文件或对话')
-    // The steer hint intentionally outranks the plan placeholder: while it
-    // shows, the whole-queue gesture is genuinely available in plan mode.
-    expect(bench({
-      running: true,
-      queue: [row('q-1')],
-      plan: { active: true, pending: false },
-    }).placeholder).toBe('Cmd/Ctrl+Enter 插话发送全部排队消息')
   })
 
   it('an open command menu withholds the whole-queue steering gesture', () => {
@@ -1538,23 +1514,6 @@ describe('running and lock semantics', () => {
     expect(empty.view.queryByRole('button', { name: '发送消息' })).toBeNull()
   })
 
-  it.each([
-    ['active plan', { plan: { active: true, pending: false } }],
-    ['active goal', { goal: { phase: 'active' as const, objective: 'inspect files' } }],
-  ])('%s keeps ordinary generic-file intake enabled', (_name, projection) => {
-    const added = vi.fn(() => null)
-    const { view, slotCalls, shell } = bench({ ...projection, addFiles: added })
-    expect(view.container.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(false)
-    expect(attachmentOwner(slotCalls).canAcceptDrop).toBe(true)
-    // The menu's File row opens the hidden input through the bound picker.
-    const click = vi.spyOn(HTMLInputElement.prototype, 'click')
-    onTestFinished(() => { click.mockRestore() })
-    expect(shell.canPickFiles()).toBe(true)
-    expect(shell.pickFiles()).toBe(true)
-    expect(click).toHaveBeenCalledOnce()
-    click.mockRestore()
-  })
-
   it('offers a continuable child an image-only File picker', () => {
     const { view, shell, slotCalls } = bench({ subagent: CONTINUABLE_CHILD, addFiles: () => null })
     const file = view.container.querySelector<HTMLInputElement>('input[type="file"]')!
@@ -1881,20 +1840,6 @@ describe('running and lock semantics', () => {
     }
     expect(onDocumentPointerDown).not.toHaveBeenCalled()
   })
-
-  it('the plan projection swaps the placeholder while its effective target is plan mode', () => {
-    const active = bench({ plan: { active: true, pending: false } })
-    expect(active.placeholder).toBe('描述你的任务以生成计划')
-    // /plan just ran: pending entry already reads as the plan target.
-    const entering = bench({ plan: { active: false, pending: true } })
-    expect(entering.placeholder).toBe('描述你的任务以生成计划')
-    // Pending exit: target is default again.
-    const leaving = bench({ plan: { active: true, pending: true } })
-    expect(leaving.placeholder).toBe('发消息或创建任务, / 调用指令, @ 文件或对话')
-    // Owner placeholder outranks the plan swap.
-    const custom = bench({ plan: { active: true, pending: false }, placeholder: 'Custom placeholder' })
-    expect(custom.placeholder).toBe('Custom placeholder')
-  })
 })
 
 describe('machine pending lock', () => {
@@ -1946,7 +1891,7 @@ describe('decorations', () => {
   })
 
   it('a locale entry for the claimed command overrides the raw claim hint (trailing-space token)', () => {
-    const { shell, textarea } = bench()
+    const { shell, textarea } = bench({ t: makeTranslate({ ...zh, 'hint.goal': CLAIM_HINT }, commonZh) })
     act(() => {
       shell.setDraft('/goal ')
       shell.beginCommand(
@@ -1954,11 +1899,11 @@ describe('decorations', () => {
         { start: 0, end: 6, draftRev: shell.snapshot.draftRev },
       )
     })
-    expect(textarea.style.getPropertyValue('--dsh-composer-hint')).toBe(JSON.stringify('输入目标，智能体将持续执行'))
+    expect(textarea.style.getPropertyValue('--dsh-composer-hint')).toBe(JSON.stringify(CLAIM_HINT))
   })
 
   it('the hint lookup keys on the claim name, so a localized claim token keeps the locale entry', () => {
-    const { shell, textarea } = bench()
+    const { shell, textarea } = bench({ t: makeTranslate({ ...zh, 'hint.goal': CLAIM_HINT }, commonZh) })
     act(() => {
       shell.setDraft('/目标 ')
       shell.beginCommand(
@@ -1966,7 +1911,7 @@ describe('decorations', () => {
         { start: 0, end: 4, draftRev: shell.snapshot.draftRev },
       )
     })
-    expect(textarea.style.getPropertyValue('--dsh-composer-hint')).toBe(JSON.stringify('输入目标，智能体将持续执行'))
+    expect(textarea.style.getPropertyValue('--dsh-composer-hint')).toBe(JSON.stringify(CLAIM_HINT))
   })
 
   it('suppresses placeholders throughout native composition, including a temporarily empty draft', async () => {
@@ -2233,11 +2178,10 @@ describe('command launcher chrome and control seats', () => {
     // seat set is the contract).
     expect([...new Set(slotCalls.map(c => c.key))]).toEqual([
       'conversation.input.overlay', 'conversation.input.attachments',
-      'conversation.input.permission', 'conversation.input.plan', 'conversation.input.left',
+      'conversation.input.permission', 'conversation.input.left',
       'conversation.input.right', 'conversation.input.model', 'conversation.input.activity',
       'conversation.composer.dock',
     ])
-    expect(view.queryByLabelText('Plan mode')).toBeNull()
     expect(view.queryByLabelText('Model')).toBeNull()
   })
 
@@ -2283,16 +2227,14 @@ describe('command launcher chrome and control seats', () => {
   it('a registered entry fills its seat and receives the locked owner prop', () => {
     const { view, slotCalls } = bench({
       disabled: true,
-      planEntry: <i data-testid="plan-entry" />,
       permissionEntry: <i data-testid="permission-entry" />,
       modelEntry: <i data-testid="model-entry" />,
     })
-    expect(view.getByTestId('plan-entry')).toBeTruthy()
     expect(view.getByTestId('permission-entry')).toBeTruthy()
     expect(view.getByTestId('model-entry')).toBeTruthy()
     // The bar hands its chrome disable state to the filling entry.
     const controlKeys = new Set([
-      'conversation.input.permission', 'conversation.input.plan', 'conversation.input.model',
+      'conversation.input.permission', 'conversation.input.model',
     ])
     const controls = slotCalls.filter(call => controlKeys.has(call.key))
     expect(controls.every(c => (c.owner as { locked: boolean }).locked)).toBe(true)

@@ -150,7 +150,7 @@ interface JobHandle {
 }
 ```
 
-`JobHooks.done` resolves after the producer releases its resources, not merely when work finishes. A job whose result is a value rather than a stream — a workflow's rendered result — returns it as `JobOutcome.result`; the model's first read after settlement carries it once.
+`JobHooks.done` resolves after the producer releases its resources, not merely when work finishes. A job whose result is a value rather than a stream returns it as `JobOutcome.result`; the model's first read after settlement carries it once.
 
 ```ts type-equiv
 /** Hooks through which the runtime controls and observes producer work. */
@@ -237,7 +237,7 @@ interface JobSourceRead {
 
 ## The output ring
 
-Every job owns one bounded ring. Pull sources are pumped into it and `JobHandle.append` pushes land whole; the model consumes the ring through a registry-kept cursor (`JobRegistry.read`), any number of observers read it at absolute byte offsets (`JobRegistry.readAt`), and neither disturbs the other. `JobChannel` labels `stdout`, `stderr`, and `log`; `log` is producer narration that reaches observers only, never the model's consuming read. Settlement ends the stream and trims retention to the settled cap — the ring has no separate lifecycle. The spill file a pull source keeps is job metadata (`JobView.output.spillPaths`, refreshed by every pump read), not per-chunk metadata, so the model's dropped-output notice names it after the ring evicted the bytes and even after the gap chunk itself is gone. Browsers reach the roster and the ring through `job.list` and `job.follow`, the Remote streams of [`dsh-api-job-controller`](../../packages/api/job-controller/README.md), whose frames are listed under its Cordis API section below.
+Every job owns one bounded ring. Pull sources are pumped into it and `JobHandle.append` pushes land whole; the model consumes the ring through a registry-kept cursor (`JobRegistry.read`), any number of observers read it at absolute byte offsets (`JobRegistry.readAt`), and neither disturbs the other. `JobChannel` labels `stdout`, `stderr`, and `log`; `log` is producer narration that reaches observers only, never the model's consuming read. Settlement ends the stream and trims retention to the settled cap — the ring has no separate lifecycle. The spill file a pull source keeps is job metadata (`JobView.output.spillPaths`, refreshed by every pump read), not per-chunk metadata, so the model's dropped-output notice names it after the ring evicted the bytes and even after the gap chunk itself is gone.
 
 ```ts type-equiv
 /** One chunk of a job's output ring: absolute offset, text, channel, and loss marker. */
@@ -272,7 +272,7 @@ interface JobOutputRead {
 
 ## Consumer views
 
-`JobView` is the one projection every reader consumes: the model tools, the browser roster, and the observation stream. `owner` carries the session id that fences access; the registry resolves the live `Agent` behind it for lifecycle cleanup and never hands the object out. `progress` is the producer's live line and is cleared at settlement; `detail` is the terminal reason, with a recorded kill reason merged in.
+`JobView` is the one projection every reader consumes: the model tools and the observation stream. `owner` carries the session id that fences access; the registry resolves the live `Agent` behind it for lifecycle cleanup and never hands the object out. `progress` is the producer's live line and is cleared at settlement; `detail` is the terminal reason, with a recorded kill reason merged in.
 
 ```ts type-equiv
 /**
@@ -400,54 +400,6 @@ The abstract [`JobRegistry`](../../packages/jobs/jobs/src/index.ts) Service Defi
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
-
-<a id="ctxjobcontroller--jobcontroller"></a>
-
-### `ctx.jobController` — `JobController`
-
-Host service backing the generated `ctx.remote.job` namespace.
-
-```ts cordis-catalog
-/**
- * Stream the jobs one session can see — its own plus every unowned job —
- * as whole-set frames: one on open, then one after each coalesced burst of
- * lifecycle commits. The stream has no natural end; the carrier closes it.
- *
- * The Gateway names this call's Session resource from `request.sessionId`
- * through the session controller's resolver; no explicit reader is needed.
- * @param request - the session whose visible set to mirror.
- * @param signal - cancellation owned by the Remote stream carrier.
- * @returns the roster frames.
- */
-@Remote({ mode: 'stream' }) list(request: JobListRequest, signal: AbortSignal): AsyncIterable<JobListFrame>
-
-/**
- * Stream one job's retained output from an absolute byte offset, then its
- * terminal projection once settled and drained. Non-consuming: the
- * model-facing cursor and notice state never observe these reads. The
- * request's session is the fenced read's caller; the registry rejects a
- * job the session cannot see and an unknown job.
- * @param request - target job, owning session, and optional resume offset.
- * @param signal - cancellation owned by the Remote stream carrier.
- * @returns anchor, coalesced output frames, and the terminal status.
- */
-@Remote({ mode: 'stream' }) follow(request: JobFollowRequest, signal: AbortSignal): AsyncIterable<JobFollowFrame>
-
-/**
- * Kill one background job on a human's behalf. The request's session is
- * the fenced read's caller, so the job must be one that session can see:
- * the registry's owner fence is the only access rule, and a child session's
- * own jobs are killable from its list like any other. The kill records
- * `cancelled by the user` as its reason; it is not one the model requested,
- * so the owning agent still receives the completion notice, and a shell
- * tool waiting on that job reads the reason in its own result.
- * @param request - Session whose job list carries the job, and the job id.
- * @returns the registry's admission of the kill request.
- */
-@Remote('kill') kill(request: JobKillRequest): JobKillValue
-```
-
-Source: [`packages/api/job-controller/src/index.ts`](../../packages/api/job-controller/src/index.ts)
 
 <a id="ctxjobs--jobregistry-abstract-seam"></a>
 

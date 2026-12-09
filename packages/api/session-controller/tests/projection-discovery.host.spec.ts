@@ -12,7 +12,6 @@ import type { SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persis
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionProjectionCache, {
-  checkpointRecord,
   projectionCacheDomainSpec,
   type CheckpointRecord,
 } from '@deepseek-ai/dsh-session-projection-cache'
@@ -20,7 +19,6 @@ import { titleProjectionDefinition } from '@deepseek-ai/dsh-session-title'
 import Storage from '@deepseek-ai/dsh-storage'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
-import { subagentCatalogProjectionDefinition } from '@deepseek-ai/dsh-subagent/src/catalog.ts'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { createSessionTestController } from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -50,7 +48,6 @@ async function harness(withPersistence = true) {
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.sessionProjections.register(subagentCatalogProjectionDefinition)
   await ctx.sessionProjections.register(titleProjectionDefinition)
   if (withPersistence) {
     await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'logs'), compression: 'none' })
@@ -96,31 +93,10 @@ async function stored(
 async function seedCache(
   fixture: Harness,
   header: SessionHeader,
-  catalog: 'child' | 'empty' | 'absent',
   matchingIdentity = true,
 ) {
   const rows: CheckpointRecord['rows'] = {
     title: { ver: titleProjectionDefinition.stateVersion, seq: SessionSeq(50), val: 'cached title' },
-  }
-  if (catalog !== 'absent') {
-    const empty = subagentCatalogProjectionDefinition.init(header, SessionLogOffset(0))
-    const state = catalog === 'empty' ? empty : subagentCatalogProjectionDefinition.apply(empty, {
-      type: 'subagent/catalog',
-      seq: SessionSeq(0),
-      time: 1,
-      data: {
-        version: 1,
-        childId: brandString<SessionId>('cached-child'),
-        childCreatedAt: 2,
-        mode: 'one-shot',
-        label: 'cached child',
-      },
-    })
-    const record = checkpointRecord.parse({
-      identity: { createdAt: header.createdAt },
-      rows: { subagentCatalog: { ver: subagentCatalogProjectionDefinition.stateVersion, seq: 50, val: state } },
-    })
-    Object.assign(rows, record.rows)
   }
   const record: CheckpointRecord = {
     identity: {
@@ -179,39 +155,24 @@ describe('Session projection discovery', () => {
     }
   })
 
-  it.each(['child', 'empty'] as const)('serves a valid %s catalog cache when migration is required', async (catalog) => {
+  it('serves cached hints when migration is required', async () => {
     const fixture = await harness()
     const parent = await stored(fixture, brandString<SessionId>('cached-parent'), {}, 3)
-    const cache = await seedCache(fixture, parent.header, catalog)
+    const cache = await seedCache(fixture, parent.header)
     const list = vi.spyOn(fixture.ctx.sessionQuery, 'listSessions').mockRejectedValue(new Error('unexpected fallback'))
-    await expect(fixture.controller.projections({ sessionId: parent.header.id }, new AbortController().signal)).resolves.toEqual({
-      kind: 'migration-required',
-      values: {
-        title: 'cached title',
-        subagentCatalog: catalog === 'empty' ? [] : [{ id: 'cached-child', createdAt: 2, mode: 'one-shot', label: 'cached child' }],
-      },
-    })
-    expect(list).not.toHaveBeenCalled()
-    expect(await readFile(cache.path, 'utf8')).toBe(cache.bytes)
-  })
-
-  it('serves other cached hints without inventing a missing catalog', async () => {
-    const fixture = await harness()
-    const parent = await stored(fixture, brandString<SessionId>('title-parent'), {}, 3)
-    await stored(fixture, brandString<SessionId>('title-child'), { origin: 'subagent', parentSession: parent.header.id })
-    const cache = await seedCache(fixture, parent.header, 'absent')
     await expect(fixture.controller.projections({ sessionId: parent.header.id }, new AbortController().signal)).resolves.toEqual({
       kind: 'migration-required',
       values: { title: 'cached title' },
     })
     expect(fixture.ctx.sessionProjectionCache.cachedSnapshot(parent.header)?.values).toEqual({ title: 'cached title' })
+    expect(list).not.toHaveBeenCalled()
     expect(await readFile(cache.path, 'utf8')).toBe(cache.bytes)
   })
 
   it('returns no hints from an unrelated cache identity', async () => {
     const fixture = await harness()
     const parent = await stored(fixture, brandString<SessionId>('recreated-parent'), {}, 3)
-    await seedCache(fixture, parent.header, 'child', false)
+    await seedCache(fixture, parent.header, false)
     await expect(fixture.controller.projections({ sessionId: parent.header.id }, new AbortController().signal)).resolves.toEqual({
       kind: 'migration-required', values: {},
     })
@@ -224,12 +185,12 @@ describe('Session projection discovery', () => {
     expect(list).not.toHaveBeenCalled()
   })
 
-  it('reads a current-format cold catalog from disk when its cache is absent', async () => {
+  it('reads a current-format cold title from disk when its cache is absent', async () => {
     const fixture = await harness()
     const parent = await stored(fixture, brandString<SessionId>('current-cold'))
     const event = {
-      type: 'subagent/catalog', seq: 0, time: 1,
-      data: { version: 1, childId: 'current-child', childCreatedAt: 2, mode: 'continuable', label: 'worker' },
+      type: 'session/title', seq: 0, time: 1,
+      data: { title: 'disk title', messageSeqs: [], source: { kind: 'user' } },
     }
     await writeFile(parent.path, `${parent.bytes}${JSON.stringify(event)}\n`)
     const open = vi.spyOn(fixture.ctx.sessionPersistence, 'open')
@@ -238,7 +199,7 @@ describe('Session projection discovery', () => {
 
     await expect(fixture.controller.projections({ sessionId: parent.header.id }, signal)).resolves.toMatchObject({
       kind: 'sequenced', asOfSeq: 0,
-      values: { subagentCatalog: [{ id: 'current-child', mode: 'continuable', label: 'worker' }] },
+      values: { title: 'disk title' },
     })
     expect(observe).toHaveBeenCalledWith(parent.header.id, { signal, projectionMode: 'all' })
     expect(open).toHaveBeenCalledWith(parent.header.id, 'read', { signal })
@@ -332,7 +293,7 @@ describe('Session projection discovery', () => {
     const live = fixture.ctx.sessions.create(brandString<SessionId>('live'), { meta: { cwd: fixture.root } })
     live.append('turn/start', { turn: 1 })
     const expected = fixture.ctx.sessionProjections.snapshot(live)
-    await seedCache(fixture, live.header, 'child')
+    await seedCache(fixture, live.header)
     const cached = vi.spyOn(fixture.ctx.sessionProjectionCache, 'cachedSnapshot')
     const stat = vi.spyOn(fixture.ctx.sessionPersistence, 'stat').mockRejectedValue(new Error('metadata unavailable'))
     await expect(fixture.controller.projections({ sessionId: live.id }, new AbortController().signal)).resolves.toEqual({

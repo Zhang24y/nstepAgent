@@ -5,7 +5,6 @@
  * explicit act of widening what features may do to the sessions domain.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
@@ -18,8 +17,15 @@ import type { SessionReferenceSource, SessionRetainFacet } from '../index.ts'
 
 export type { AgentContext } from '../scope.ts'
 
-/** Known Session identity or durable direct-parent subagent address; an address owns no lifetime. */
-export type SessionTarget = SessionId | SubagentAddress
+/** A durable direct-parent child address: the parent, the child, and how far the child may take further input. */
+export interface SessionChildAddress {
+  readonly parentSessionId: SessionId
+  readonly childSessionId: SessionId
+  readonly mode: 'one-shot' | 'continuable' | 'unknown'
+}
+
+/** Known Session identity or a durable direct-parent child address; an address owns no lifetime. */
+export type SessionTarget = SessionId | SessionChildAddress
 
 /** One independent use of an exact Client generation, without Host Agent ownership. */
 export interface SessionReference extends Disposable {
@@ -114,7 +120,7 @@ export interface ISessions {
    * @param id - possible addressed child id.
    * @returns a retained, catalog-derived, or unknown-mode listed address, without retaining a new selection or scope.
    */
-  subagentAddress(id: SessionId): SubagentAddress | undefined
+  subagentAddress(id: SessionId): SessionChildAddress | undefined
 
   /**
    * Read projections without starting migration; retry failed or migration-deferred reads.

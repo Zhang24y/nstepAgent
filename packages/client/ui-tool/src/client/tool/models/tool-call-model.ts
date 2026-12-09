@@ -1,8 +1,7 @@
-/**
- * Pure row-model derivation for tool summary rows: variant classification,
+/** Pure row-model derivation for tool summary rows: variant classification,
  * one-line summary, expansion-time body input, and flattened result output
  * from the frozen call slice. Labels keep the call arguments; navigation,
- * output, and errors use the settled result. A supported terminal
+ * output, and errors use the settled result. A supported shell
  * call gets its expanded body from `terminalCardModel` instead.
  */
 import type { ToolArgs, ToolCallBlock, ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
@@ -19,13 +18,7 @@ export type ToolRowVariant = 'search' | 'read' | 'bash' | 'write' | 'edit' | 'co
 /** Row lifecycle state used by summary styling and accessible status text. */
 export type ToolRowState = 'preparing' | 'running' | 'ok' | 'error' | 'stopped'
 
-/** Locale-neutral structured fact consumed only by the user-facing Tool row. */
-export interface AutoReviewDenial {
-  /** Raw persisted reviewer reason; display normalization happens at render time. */
-  reason: string | null
-}
-
-type ToolTitleKey = Extract<LocaleKeysOf<'conversation'>, `tool.title.${string}` | 'ask.rowTitle' | 'todo.rowTitle'>
+type ToolTitleKey = Extract<LocaleKeysOf<'conversation'>, `tool.title.${string}`>
 
 /** Locale key per generic row variant. */
 export const VARIANT_TITLE_KEYS = {
@@ -35,13 +28,9 @@ export const VARIANT_TITLE_KEYS = {
 } as const satisfies Record<ToolRowVariant, ToolTitleKey>
 
 /**
- * Known tool name -> variant.
- *
- * `cordis_define` is deliberately absent: ui-cordis registers a keyed
- * `tool.call.toolview` entry for it, and a keyed hit REPLACES the generic row
- * (this table is only reached through GenericToolCard, the dispatch fallback in
- * ToolCallTree). An entry here would be unreachable, and a second title for the
- * same call would be a second answer to a question the card already owns.
+ * Known tool name -> variant. A keyed `tool.call.toolview` registration
+ * replaces the generic row before this table is read; it classifies only
+ * calls that reach the generic row.
  */
 const TOOL_VARIANTS: Record<string, ToolRowVariant> = {
   bash: 'bash',
@@ -54,80 +43,22 @@ const TOOL_VARIANTS: Record<string, ToolRowVariant> = {
   // Left unclassified it falls to `others`, which titles the row generically and
   // derives no filePath — so the path the row advertises as openable never is.
   read_image: 'read',
-  web_fetch: 'read',
-  web_search: 'search',
   grep: 'search',
   glob: 'search',
   write: 'write',
   edit: 'edit',
   apply_patch: 'edit',
   run_code: 'code',
-  cua_run_code: 'code',
-  cordis_package_inspect: 'read',
-  cordis_runtime_inspect: 'read',
-  // The three run-control verbs take one package id and produce a receipt, so
-  // the generic row is the decided intent, not an unclassified default: there is
-  // no program to show (that is `cordis_define`'s card) and no file to open. The
-  // id lands in the summary slot, and the titles below name the act.
-  cordis_run: 'others',
-  cordis_stop: 'others',
-  cordis_undefine: 'others',
 }
 
 /** Tool-owned titles that refine a generic row variant without replacing it. */
 const TOOL_TITLE_KEYS: Record<string, ToolTitleKey> = {
   apply_patch: 'tool.title.applyPatch',
-  cordis_package_inspect: 'tool.title.inspect',
-  cordis_runtime_inspect: 'tool.title.inspect',
-  cordis_run: 'tool.title.runCordis',
-  cordis_stop: 'tool.title.stopCordis',
-  cordis_undefine: 'tool.title.removeCordis',
   pwsh: 'tool.title.pwsh',
   read_image: 'tool.title.readImage',
-  todo_write: 'todo.rowTitle',
-  ask_user_question: 'ask.rowTitle',
-  create_goal: 'tool.title.createGoal',
-  get_goal: 'tool.title.getGoal',
-  update_goal: 'tool.title.updateGoal',
-  schedule_create: 'tool.title.createSchedule',
-  schedule_list: 'tool.title.listSchedules',
-  schedule_view: 'tool.title.viewSchedule',
-  schedule_edit: 'tool.title.editSchedule',
-  schedule_delete: 'tool.title.deleteSchedule',
-  schedule_update: 'tool.title.updateSchedule',
-  cordis_inspect: 'tool.title.inspect',
-  cordis_inspect_list: 'tool.title.inspectProviders',
-  cordis_inspect_query: 'tool.title.queryRuntime',
-  cordis_inspect_self: 'tool.title.inspectPlugins',
-  workflow: 'tool.title.workflow',
-  ralph: 'tool.title.ralph',
-  session_event_read: 'tool.title.readEvent',
-  session_event_search: 'tool.title.searchEvents',
-  session_event_trace: 'tool.title.traceEvent',
-  session_search: 'tool.title.searchSessions',
-  session_trace: 'tool.title.traceSession',
-  list_subagent_models: 'tool.title.listModels',
-  subagent: 'tool.title.subagent',
-  subagent_fork: 'tool.title.subagentFork',
-  list_agents: 'tool.title.listAgents',
-  send_message: 'tool.title.sendMessage',
-  session_send_message: 'tool.title.sendMessage',
-  interrupt_agent: 'tool.title.interruptAgent',
   job_list: 'tool.title.listJobs',
   job_output: 'tool.title.readJob',
   job_kill: 'tool.title.killJob',
-  terminal_open: 'tool.title.openTerminal',
-  terminal_read: 'tool.title.readTerminal',
-  terminal_list: 'tool.title.listTerminals',
-  terminal_signal: 'tool.title.signalTerminal',
-  terminal_close: 'tool.title.closeTerminal',
-  lsp: 'tool.title.lsp',
-  spawn_teammate: 'tool.title.spawnTeammate',
-  team_task_create: 'tool.title.createTeamTask',
-  team_task_get: 'tool.title.getTeamTask',
-  team_task_update: 'tool.title.updateTeamTask',
-  team_task_list: 'tool.title.listTeamTasks',
-  wait_agent: 'tool.title.waitAgent',
 }
 
 /**
@@ -189,18 +120,7 @@ export interface ToolRowModel {
   output: string | null
   /** First line of the result text on an error row; null for every other state. */
   errorSummary: string | null
-  /** Structured Auto-review denial identity; null for every ordinary result. */
-  autoReviewDenial: AutoReviewDenial | null
   state: ToolRowState
-}
-
-function deriveAutoReviewDenial(block: ToolCallBlock): AutoReviewDenial | null {
-  if (!('kind' in block) || !block.isError) return null
-  const error = block.error
-  if (error?.name !== 'AutoReviewDeniedError' || error.code !== 'AUTO_REVIEW_DENIED') return null
-  // A durable record reaches this renderer without a type check on `reason`, so
-  // a non-string value degrades to the no-reason copy exactly as a missing one.
-  return { reason: typeof error.reason === 'string' ? error.reason : null }
 }
 
 /**
@@ -267,8 +187,8 @@ function pickString(args: Record<string, unknown>, keys: readonly string[]): str
 /** Summary key preference per variant (args-derived; result-derived summaries are a ledger item). */
 const SUMMARY_KEYS: Record<ToolRowVariant, readonly string[]> = {
   bash: ['description', 'command'],
-  read: ['path', 'file_path', 'url'],
-  search: ['query', 'pattern', 'url'],
+  read: ['path', 'file_path'],
+  search: ['query', 'pattern'],
   write: ['path', 'file_path'],
   edit: ['path', 'file_path'],
   code: ['description'],
@@ -280,10 +200,6 @@ function deriveSummary(variant: ToolRowVariant, argsRaw: string): string {
   const parsed = parseArgs(argsRaw)
   if (typeof parsed !== 'object' || parsed === null) return firstLine(argsRaw)
   const args = parsed as Record<string, unknown>
-  if (variant === 'search' && Array.isArray(args.queries)) {
-    const queries = args.queries.filter((query: unknown): query is string => typeof query === 'string' && query !== '')
-    if (queries.length > 0) return queries.map(firstLine).join(', ')
-  }
   const picked = pickString(args, SUMMARY_KEYS[variant])
   if (picked !== undefined) return firstLine(picked)
   for (const v of Object.values(args)) {
@@ -292,7 +208,7 @@ function deriveSummary(variant: ToolRowVariant, argsRaw: string): string {
   return firstLine(argsRaw)
 }
 
-/** Path keys only — never `url` (web_fetch lands on the read variant). */
+/** Path keys of the file-tool variants. */
 const FILE_PATH_KEYS = ['path', 'file_path'] as const
 
 /** File-tool variants whose summary may be an openable workspace path. */
@@ -442,7 +358,6 @@ export function toolRowModel(
     bodyRaw,
     output,
     errorSummary,
-    autoReviewDenial: deriveAutoReviewDenial(block),
     state,
   }
 }

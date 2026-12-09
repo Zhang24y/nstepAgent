@@ -1,8 +1,7 @@
 /** Business data for Chat process groups; source Nodes remain in the Chat store. */
 
 /** Process-group category ranked by distinct calls; `context` names a group whose members are all Context. */
-export type ProcessActivity = 'read' | 'readImage' | 'search' | 'write' | 'edit' | 'commands' | 'code'
-  | 'webSearch' | 'webFetch' | 'subagents' | 'plan' | 'questions' | 'tools' | 'context'
+export type ProcessActivity = 'read' | 'readImage' | 'search' | 'write' | 'edit' | 'commands' | 'code' | 'tools' | 'context'
 
 /** Categories a live tool call can report. */
 export type RunningProcessActivity = Exclude<ProcessActivity, 'context'>

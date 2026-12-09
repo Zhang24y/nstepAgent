@@ -33,7 +33,7 @@ kind: "package-reference"
 
 Factory `children` 仍是普通全局 Slots 且必须与 `SlotMap` 匹配，而局部 `slots` 为每个 occurrence 选择一个 Component。occurrence 继承其渲染位置的 scope；`renderFactorySlot()` 不接受 Session identity。共享 Store handle 使用普通 scope 解析。Store factory 保持 lazy，直到 occurrence 首次物化时才为该渲染位置创建一个 handle；若持久化 Store spec 会让 persistence key 在 occurrences 之间冲突，renderer 会拒绝它。
 
-在 DOM 查询中，`[data-slot-factory]` 标记已渲染的 Factory，`[data-slot-factory-children]` 标记调用方显式选中且已挂载的局部组件。选择器示例与行内根元素的声明方式见 [Factory DOM 迁移指南](../../../docs/upgrade-guide/v0.2.3-alpha.2/factory-content-roots/guide.zh.md)。
+在 DOM 查询中，`[data-slot-factory]` 标记已渲染的 Factory，`[data-slot-factory-children]` 标记调用方显式选中且已挂载的局部组件。
 
 ### 五个框架 props share
 

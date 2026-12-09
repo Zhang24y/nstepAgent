@@ -2,16 +2,14 @@ import { memo, useCallback, useMemo, type KeyboardEvent } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import clsx from 'clsx'
 import {
-  IconApiOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, InspectButton,
+  IconApiOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular,
   CommandText, TerminalBlock, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '../../contract/slots.ts'
 import {
   isBackgroundShellCall,
-  isSettledPersistentShellCall,
   isSpilledShellCall,
-  localizeTerminalCardModel,
   terminalBlockLabels,
   terminalCardModel,
   terminalFailed,
@@ -40,28 +38,27 @@ function stateStatus(state: ToolRowState, t: BashRowProps['t']): string | null {
 /**
  * Render expandable Bash output with an accessible lifecycle label. While the
  * call is preparing the row shows the description streamed so far and cannot expand.
- * @param props - tool call, Session sources, locale, and inspection callback.
+ * @param props - tool call, Session sources, and locale.
  * @returns the Bash output row.
  */
-export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSessions, inspect, useDisclosure, t }: BashRowProps) {
+export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSessions, useDisclosure, t }: BashRowProps) {
   const model = useMemo(() => toolRowModel(toolName, block), [toolName, block])
   // An omitted shell workdir is the session workspace; relative values resolve
   // against it before reaching the terminal primitive.
   const cwd = useSessions(list => list.byId[sessionId]?.cwd)
-  const terminalModel = useMemo(() => terminalCardModel(block, cwd), [block, cwd])
-  const terminal = useMemo(() => terminalModel === null ? null : localizeTerminalCardModel(terminalModel, t), [terminalModel, t])
+  const terminal = useMemo(() => terminalCardModel(block, cwd), [block, cwd])
   const labels = useMemo(() => terminalBlockLabels(t), [t])
   // Exit failures are result data even when the tool call itself succeeds.
-  const state = model.state === 'ok' && terminalModel !== null && terminalFailed(terminalModel)
+  const state = model.state === 'ok' && terminal !== null && terminalFailed(terminal)
     ? 'error'
     : model.state
   const status = stateStatus(state, t)
   const { expanded, toggle: toggleExpand } = useDisclosure()
   const background = isBackgroundShellCall(block)
   // Failed or interrupted background launches retain raw input/output, as do
-  // other execution failures, persistent results, and spill previews.
+  // other execution failures and spill previews.
   const genericBody = terminal === null
-    && (model.state === 'error' || isSettledPersistentShellCall(block) || isSpilledShellCall(block) || background)
+    && (model.state === 'error' || isSpilledShellCall(block) || background)
     && (model.bodyRaw !== null || model.output !== null)
   const expandable = terminal !== null || genericBody
   const open = expanded && expandable
@@ -72,7 +69,7 @@ export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSe
     [genericBody, model.bodyRaw, model.variant, open],
   )
   const normalSummary = terminal?.description ?? model.summary
-  const exitLabel = terminalExitLabel(terminalModel, t)
+  const exitLabel = terminalExitLabel(terminal, t)
   const settlementLine = exitLabel !== null ? null : state === 'error'
     ? model.errorSummary ?? normalSummary
     : state === 'stopped' ? t('bash.stopped') : null
@@ -93,7 +90,7 @@ export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSe
       )
       : BASH_ICON
   return (
-    <div className={css.card} data-inspect-scope>
+    <div className={css.card}>
       <div
         className={css.root}
         data-sample="bash"
@@ -155,9 +152,6 @@ export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSe
                 )}
               </div>
             )}
-          {inspect !== undefined && (
-            <InspectButton label={t('row.inspect')} onClick={inspect} />
-          )}
         </div>
       )}
     </div>

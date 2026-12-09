@@ -273,21 +273,6 @@ describe('WorkspaceAnalyzer', { timeout: 60_000 }, () => {
     }).analyze()).toThrow('@typert service requires exactly one nonempty Cordis service key')
   })
 
-  it('indexes authored top-level exports without promoting them to graph roots', () => {
-    const declarations = new WorkspaceAnalyzer({ root: pristineFixture() }).indexSourceDeclarations()
-    const agent = declarations.find(declaration => declaration.name === 'Agent')
-
-    expect(agent).toMatchObject({
-      face: 'host',
-      package: '@fixture/host',
-      name: 'Agent',
-      kind: 'class',
-    })
-    expect(agent?.location).toMatchObject({ file: 'packages/host/src/index.ts' })
-    expect(agent?.text).toContain('export class Agent<State extends object = {')
-    expect(declarations.some(declaration => declaration.name === 'IgnoredDeclaration')).toBe(false)
-  })
-
   it('omits overloaded implementations from public class declaration text', () => {
     const root = copyFixture('overloaded-class-')
     const path = join(root, 'packages/host/src/index.ts')
@@ -297,8 +282,9 @@ describe('WorkspaceAnalyzer', { timeout: 60_000 }, () => {
   dispatch(value: number): number
   dispatch(value: string | number): string | number { return value }
 `))
-    const declarations = new WorkspaceAnalyzer({ root }).indexSourceDeclarations()
-    const text = declarations.find(declaration => declaration.name === 'Agent')?.text
+    const model = new WorkspaceAnalyzer({ root }).analyze()
+    const text = model.faces.find(face => face.face === 'host')?.graph.declarations
+      .find(declaration => declaration.name === 'Agent')?.text
     expect(text).toContain('dispatch(value: string): string;')
     expect(text).toContain('dispatch(value: number): number;')
     expect(text).toContain('static dispatch(value: boolean): boolean;')
@@ -1231,10 +1217,13 @@ describe('WorkspaceAnalyzer', { timeout: 60_000 }, () => {
     const root = copyFixture('typert-split-project-')
     configureDualRuntimeClient(root, true)
 
-    const markers = new WorkspaceAnalyzer({ root }).indexSourceDeclarations()
-      .filter(declaration => declaration.package === '@fixture/client'
-        && declaration.name.endsWith('OnlyMarker'))
-      .map(declaration => ({ face: declaration.face, name: declaration.name }))
+    const markers = new WorkspaceAnalyzer({ root }).analyze().faces
+      .flatMap(face => face.packages
+        .filter(pkg => pkg.name === '@fixture/client')
+        .flatMap(pkg => pkg.exports)
+        .filter(entry => entry.name.endsWith('OnlyMarker'))
+        .map(entry => ({ face: face.face, name: entry.name })))
+      .sort((left, right) => left.face.localeCompare(right.face) || left.name.localeCompare(right.name))
     expect(markers).toEqual([
       { face: 'client', name: 'ClientOnlyMarker' },
       { face: 'host', name: 'HostOnlyMarker' },

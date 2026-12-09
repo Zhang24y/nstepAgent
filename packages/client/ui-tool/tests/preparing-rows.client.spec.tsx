@@ -12,18 +12,14 @@ import { FileMutationRow } from '../src/client/tool/toolviews/file-mutation-row.
 import { ReadRow } from '../src/client/tool/toolviews/read-row.tsx'
 import { ReadImageRow } from '../src/client/tool/toolviews/read-image-row.tsx'
 import { SearchRow } from '../src/client/tool/toolviews/search-row.tsx'
-import { WebRow } from '../src/client/tool/toolviews/web-row.tsx'
 import { DetailsRow } from '../src/client/tool/toolviews/details-row.tsx'
-import { TodoRow } from '../src/client/tool/toolviews/todo-row.tsx'
-import { AskQuestionRow } from '../src/client/tool/toolviews/ask-question-row.tsx'
 import { BashRow } from '../src/client/tool/toolviews/bash-sample.tsx'
 import { parsedToolCall } from '../src/client/tool/models/raw-tool-call.ts'
 import { toolRowModel } from '../src/client/tool/models/tool-call-model.ts'
 
 afterEach(cleanup)
 
-type Props = Parameters<typeof GenericToolCard>[0] & Parameters<typeof TodoRow>[0]
-  & Parameters<typeof ReadImageRow>[0] & Parameters<typeof AskQuestionRow>[0]
+type Props = Parameters<typeof GenericToolCard>[0] & Parameters<typeof ReadImageRow>[0]
 
 function preparation(name: string, args = new PartialArguments()): Extract<Props, { phase: 'preparing' }> {
   return {
@@ -31,9 +27,7 @@ function preparation(name: string, args = new PartialArguments()): Extract<Props
     useContextMenu: contextMenuHook(), resolveFilePath: path => path,
     phase: 'preparing', callId: 'call', toolName: name,
     block: { phase: 'preparing', args, callId: 'call', name, turn: 1, step: 1, time: 1, subCalls: [] },
-    cwd: '/workspace', t: makeTranslate(en, common), useDisclosure, openFile: vi.fn(), loadImage: vi.fn(),
-    useTodoHistory: vi.fn(), useSession: vi.fn(() => false), renderSlot: vi.fn(() => null),
-    useProjection: vi.fn(() => undefined), revealPanel: vi.fn(() => false), reviewPanel: vi.fn(() => false),
+    cwd: '/workspace', t: makeTranslate(en, common), useDisclosure, openFile: vi.fn(),
   } as Extract<Props, { phase: 'preparing' }>
 }
 
@@ -47,8 +41,7 @@ describe('tool preparation', () => {
 
   it.each([
     ['read', ReadRow], ['read_image', ReadImageRow], ['write', FileMutationRow], ['edit', FileMutationRow], ['apply_patch', FileMutationRow],
-    ['grep', SearchRow], ['glob', SearchRow], ['web_search', WebRow], ['web_fetch', WebRow],
-    ['todo_write', TodoRow], ['ask_user_question', AskQuestionRow], ['subagent', DetailsRow], ['subagent_fork', DetailsRow],
+    ['grep', SearchRow], ['glob', SearchRow], ['job_list', DetailsRow],
     ['run_code', GenericToolCard], ['custom_tool', GenericToolCard],
   ] as const)('%s has a tool-owned prefix without arguments or disclosure', (name, Component) => {
     const props = preparation(name)
@@ -73,38 +66,33 @@ describe('tool preparation', () => {
     expect(view.queryByRole('button')).toBeNull()
   })
 
-  it.each([
-    ['subagent', 'Create subagent'],
-    ['subagent_fork', 'Fork subagent'],
-  ])('%s keeps its streamed description through dispatch and creation', (name, title) => {
+  it('shows a streamed job-list description through dispatch and creation', () => {
     const args = new PartialArguments()
-    const props = preparation(name, args)
+    const props = preparation('job_list', args)
     const view = render(<DetailsRow {...props} />)
-    expect(view.getByText(title)).toBeTruthy()
-    args.append('{"prompt":"Research products in detail.","description":"Research')
+    expect(view.getByText('List background jobs')).toBeTruthy()
+    args.append('{"description":"List the running')
     view.rerender(<DetailsRow {...props} block={{ ...props.block }} />)
-    expect(view.getByText('Research')).toBeTruthy()
-    args.append(' CLI products"}')
+    expect(view.getByText('List the running')).toBeTruthy()
+    args.append(' jobs"}')
     view.rerender(<DetailsRow {...props} block={{ ...props.block }} />)
-    expect(view.getByText('Research CLI products')).toBeTruthy()
-    const argsRaw = JSON.stringify({ description: 'Research CLI products', prompt: 'Research products in detail.' })
+    expect(view.getByText('List the running jobs')).toBeTruthy()
+    const argsRaw = JSON.stringify({ description: 'List the running jobs' })
     const started: StartedToolCall = {
       ...props.block, phase: 'start', args: PartialArguments.fromText(argsRaw), argsRaw,
     }
     view.rerender(<DetailsRow {...props} phase="start" block={started} />)
-    expect(view.getByText('Research CLI products')).toBeTruthy()
+    expect(view.getByText('List the running jobs')).toBeTruthy()
     const settled: ToolResultNode = {
-      kind: 'tool-result', seq: 3, time: 3, callId: 'call', callTime: 2, name,
-      args: started.args, call: { name, argsRaw }, isError: false, subCalls: [],
-      content: [{ type: 'text', text: 'started subagent child-1' }],
+      kind: 'tool-result', seq: 3, time: 3, callId: 'call', callTime: 2, name: 'job_list',
+      args: started.args, call: { name: 'job_list', argsRaw }, isError: false, subCalls: [],
+      content: [{ type: 'text', text: 'j1 [bash] running — Build' }],
     }
     view.rerender(<DetailsRow {...props} phase="result" block={settled} />)
-    expect(view.getByText('Research CLI products')).toBeTruthy()
-    expect(view.queryByText('Agent response')).toBeNull()
+    expect(view.queryByText('List the running jobs', { exact: true })).toBeNull()
     fireEvent.click(view.getByRole('button', { expanded: false }))
-    expect(view.getAllByText('Research CLI products')).toHaveLength(2)
-    expect(view.getByText('Research products in detail.')).toBeTruthy()
-    expect(view.getByText('child-1')).toBeTruthy()
+    expect(view.getByText('Build')).toBeTruthy()
+    expect(view.getByText('j1')).toBeTruthy()
   })
 
   it('names patch files once the streamed patch text completes', () => {
@@ -190,33 +178,29 @@ describe('tool preparation', () => {
     expect(row?.textContent).toMatch(/2KB.*\+1 -1/)
   })
 
-  it.each([
-    ['custom_tool', GenericToolCard, 'Tool call', 'custom_tool · Inspect this file'],
-    ['subagent', DetailsRow, 'Create subagent', 'Inspect this file'],
-    ['subagent_fork', DetailsRow, 'Fork subagent', 'Inspect this file'],
-  ] as const)('%s retains its title and tool-name rule when arguments arrive', (name, Component, title, summary) => {
+  it('retains the generic title and tool-name rule when arguments arrive', () => {
+    const name = 'custom_tool'
     const props = preparation(name)
-    const view = render(<Component {...props} />)
-    expect(view.getByText(title, { exact: true })).toBeTruthy()
-    expect(toolRowModel(name, props.block).summary).toBe(name === 'custom_tool' ? name : '')
-    expect(view.queryByText(name, { exact: true }) !== null).toBe(name === 'custom_tool')
+    const view = render(<GenericToolCard {...props} />)
+    expect(view.getByText('Tool call', { exact: true })).toBeTruthy()
+    expect(toolRowModel(name, props.block).summary).toBe(name)
     expect(view.queryByRole('button')).toBeNull()
     const started: StartedToolCall = {
       phase: 'start', args: PartialArguments.fromText('{"prompt":"Inspect this file"}'), callId: 'call', name, turn: 1, step: 1, time: 2, subCalls: [],
       argsRaw: '{"prompt":"Inspect this file"}',
     }
-    view.rerender(<Component {...props} phase="start" block={started} />)
-    expect(view.getByText(title, { exact: true })).toBeTruthy()
-    expect(view.getByText(summary, { exact: true })).toBeTruthy()
+    view.rerender(<GenericToolCard {...props} phase="start" block={started} />)
+    expect(view.getByText('Tool call', { exact: true })).toBeTruthy()
+    expect(view.getByText('custom_tool · Inspect this file', { exact: true })).toBeTruthy()
     expect(view.getByRole('button', { expanded: false })).toBeTruthy()
     const result: ToolResultNode = {
       kind: 'tool-result', seq: 3, time: 3, callId: 'call', callTime: 2,
       name, args: PartialArguments.fromText(started.argsRaw),
       call: { name, argsRaw: started.argsRaw }, content: [], isError: false, subCalls: [],
     }
-    view.rerender(<Component {...props} phase="result" block={result} />)
-    expect(view.getByText(title, { exact: true })).toBeTruthy()
-    expect(view.getByText(summary, { exact: true })).toBeTruthy()
+    view.rerender(<GenericToolCard {...props} phase="result" block={result} />)
+    expect(view.getByText('Tool call', { exact: true })).toBeTruthy()
+    expect(view.getByText('custom_tool · Inspect this file', { exact: true })).toBeTruthy()
   })
 
   it('updates edit progress when the combined strings cross a kilobyte', () => {

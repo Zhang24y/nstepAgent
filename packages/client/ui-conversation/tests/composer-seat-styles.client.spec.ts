@@ -58,7 +58,7 @@ describe('docked composer seat styles', () => {
   })
 })
 
-describe('composer statistics row styles', () => {
+describe('composer reading row styles', () => {
   it('reserves one reading row in the docked composer only', () => {
     expect(rule(inputBarCss, '.root:not(.hero) > .dock'))
       .toContain('min-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px))')

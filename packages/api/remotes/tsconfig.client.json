@@ -11,8 +11,6 @@
     "src/types.ts"
   ],
   "references": [
-    { "path": "../../team/agent-team" },
-    { "path": "../../client/product-analytics/tsconfig.client.json" },
     {
       "path": "../../../vendor/cordis"
     },
@@ -32,25 +30,7 @@
       "path": "../../context/file-reference"
     },
     {
-      "path": "../../context/session-reference"
-    },
-    {
       "path": "../../core/session"
-    },
-    {
-      "path": "../../extensions/cordis-host-runner"
-    },
-    {
-      "path": "../../goal/goal"
-    },
-    {
-      "path": "../../schedule/schedule"
-    },
-    {
-      "path": "../../feedback/message-feedback"
-    },
-    {
-      "path": "../../host/plugin-inventory"
     },
     {
       "path": "../../interaction/commands"
@@ -68,17 +48,10 @@
       "path": "../../settings/settings"
     },
     {
-      "path": "../../subagent/subagent"
-    },
-    {
       "path": "../../interaction/user-approval"
     },
     {
-      "path": "../../interaction/user-questions"
-    },
-    { "path": "../../learning/learning" },
-    {
-      "path": "../job-controller/tsconfig.client.json"
+      "path": "../../learning/learning"
     },
     {
       "path": "../session-controller/tsconfig.client.json"
@@ -94,36 +67,6 @@
     },
     {
       "path": "../../typert/protocol"
-    },
-    {
-      "path": "../../feedback/command-feedback"
-    },
-    {
-      "path": "../terminal-controller/tsconfig.client.json"
-    },
-    {
-      "path": "../../boot/plugin-manager"
-    },
-    {
-      "path": "../../mcp/mcp-manager"
-    },
-    {
-      "path": "../../boot/plugin-market"
-    },
-    {
-      "path": "../../interaction/action-cards"
-    },
-    {
-      "path": "../../extensions/plugin-recommendations"
-    },
-    {
-      "path": "../../document/office-kit"
-    },
-    {
-      "path": "../../account/deepseek-account"
-    },
-    {
-      "path": "../../web/web"
     }
   ]
 }

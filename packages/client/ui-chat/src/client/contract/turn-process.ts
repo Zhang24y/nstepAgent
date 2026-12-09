@@ -11,10 +11,8 @@ export interface TurnProcessSpec {
   readonly inlineReasoning: boolean
   /** Reply-bearing durable Assistant messages before the final answer. */
   readonly messageCount: number
-  /** Durable non-subagent Tool calls recorded by this Turn. */
+  /** Durable Tool calls recorded by this Turn. */
   readonly toolCallCount: number
-  /** Tool calls whose configured name identifies a subagent delegation. */
-  readonly subagentCount: number
 }
 
 /**
@@ -32,17 +30,6 @@ export function sameTurnProcessSpec(left: TurnProcessSpec, right: TurnProcessSpe
     && left.inlineReasoning === right.inlineReasoning
     && left.messageCount === right.messageCount
     && left.toolCallCount === right.toolCallCount
-    && left.subagentCount === right.subagentCount
-}
-
-/**
- * Recognize the shipped subagent delegation name and its configured variants.
- * Control tools use distinct names such as `send_message` and `list_agents`.
- * @param name - durable Tool-call name.
- * @returns whether the call creates or forks a subagent.
- */
-export function isSubagentDelegationTool(name: string): boolean {
-  return name === 'subagent' || name.startsWith('subagent_')
 }
 
 /**

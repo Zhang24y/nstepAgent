@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to give agents and users one catalog of reusable, task-specific instructions collected from local directories, embedded plugin data, or remote services. It resolves duplicate names predictably, validates entries, tolerates unavailable sources without discarding usable results, and loads the selected skill's full instructions on demand. Mount it when a composition needs skills from multiple or non-filesystem sources; pair it with `dsh-skill-filesystem` for local discovery and `dsh-tool-skill` for model access, because it includes no skill content itself.
+Use this package to give agents and users one catalog of reusable, task-specific instructions collected from local directories, embedded plugin data, or remote services. It resolves duplicate names predictably, validates entries, tolerates unavailable sources without discarding usable results, and loads the selected skill's full instructions on demand. Mount it when a composition needs skills from multiple or non-filesystem sources; it includes no skill content and no model-facing tool of its own, so providers and consumers are separate plugins that talk to `ctx.skills`.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Mount the plugin to give a composition one skill registry. Skill sources (provid
 
 ### When to choose it
 
-Use `dsh-skill` when agents should load skills from more than one source through one interface, or when the source of skills is not the local filesystem. Avoid it when a composition needs no skill loading at all — the plugin adds a service and a per-lookup discovery cost. The shipped local provider (`dsh-skill-filesystem`) and the model-facing consumer (`dsh-tool-skill`) are separate packages; mount them alongside when the deployment wants local skills and model access.
+Use `dsh-skill` when agents should load skills from more than one source through one interface, or when the source of skills is not the local filesystem. Avoid it when a composition needs no skill loading at all — the plugin adds a service and a per-lookup discovery cost. A provider that decides where skills come from and a consumer that gives the model or the user access are separate plugins; mount them alongside, each talking to `ctx.skills`.
 
 ### Mount and configure
 
@@ -63,9 +63,9 @@ An invocation policy on every skill decides which surfaces may advertise and loa
 
 ### Observable success and failures
 
-A skill that any provider reports appears in the merged catalog, and loading it by its exact kebab-case name returns the body; an invalid name returns no skill rather than throwing. A provider that fails discovery is logged and skipped, and the observation is reported incomplete so consumers can distinguish failed discovery from confirmed absence; an explicit incomplete observation still contributes its candidates. A malformed candidate, catalog observation, or loaded definition fails fast as `SkillError` with `SKILL_INVALID_DEFINITION` — the registry validates names, descriptions, invocation booleans, and provider ownership before caching or returning anything. `SkillError` also carries the `skill` tool's `SKILL_NOT_FOUND` and `SKILL_NOT_MODEL_INVOCABLE` failures and a provider's `SKILL_READ_FAILED`.
+A skill that any provider reports appears in the merged catalog, and loading it by its exact kebab-case name returns the body; an invalid name returns no skill rather than throwing. A provider that fails discovery is logged and skipped, and the observation is reported incomplete so consumers can distinguish failed discovery from confirmed absence; an explicit incomplete observation still contributes its candidates. A malformed candidate, catalog observation, or loaded definition fails fast as `SkillError` with `SKILL_INVALID_DEFINITION` — the registry validates names, descriptions, invocation booleans, and provider ownership before caching or returning anything. `SkillError` also carries `SKILL_NOT_FOUND` and `SKILL_NOT_MODEL_INVOCABLE` for a model-facing lookup that a consumer answers, and a provider's `SKILL_READ_FAILED`.
 
-Skill summaries retain the winning provider’s optional instruction-file `path` for discovery consumers that offer file previews. Listing still reads no skill body, and model-facing catalogs continue to select only their owned routing fields.
+Skill summaries retain the winning provider’s optional instruction-file `path` for discovery consumers that offer file previews. Listing still reads no skill body, and `renderSkillContent` is the one model-facing rendering of a loaded body.
 
 -----
 
@@ -108,11 +108,9 @@ The registry has no TTL: only a provider calling its registration-scoped `invali
 <a id="further-exploration"></a>
 ## Further Exploration
 
-Read these pages when the package-level contract is not enough. They move from the shared skill vocabulary to the shipped provider, the model-facing consumer, and the design rationale.
+Read these pages when the package-level contract is not enough. They move from the shared skill vocabulary to the design rationale.
 
-- [Skill subsystem reference](../../../docs/subsystems/skills.md) — the registry, provider contract, and local discovery priority.
-- [skill-filesystem package](../skill-filesystem/README.md) — the shipped local provider that discovers skills from disk.
-- [tool-skill package](../tool-skill/README.md) — the consumer that renders the session catalog and the `skill` tool.
+- [Skill subsystem reference](../../../docs/subsystems/skills.md) — the provider contract, skill identity, and the lookup API of `ctx.skills`.
 - [Generated configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-skill) — every config field and its source declaration.
 - [historical Skill invocation policy Agent Note](../../../.agents/notes/archived/feature/2026-07-28-skill-invocation-policy.md) — the rationale for the model and user invocation controls.
 
@@ -121,11 +119,11 @@ Read these pages when the package-level contract is not enough. They move from t
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through `dsh-tool-skill`, which renders provider summaries into durable initial or replacement catalog messages and loaded instruction bodies into retained tool results.
+Indirectly, through a consumer that decides what reaches the model: provider summaries rendered into durable initial or replacement catalog messages, and loaded instruction bodies rendered into retained tool results; `renderSkillContent` is the shared rendering of a loaded body.
 
 #### KV Cache effect
 
-No direct prompt effect. The named consumer owns the durable initial catalog and append-only replacements after invalidation.
+No direct prompt effect. A consumer that publishes catalogs owns the durable initial catalog and append-only replacements after invalidation.
 
 ## Known Limitations and Deferred Work
 

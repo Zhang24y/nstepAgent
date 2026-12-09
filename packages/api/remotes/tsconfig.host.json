@@ -33,16 +33,7 @@
       "path": "../../llm/llm"
     },
     {
-      "path": "../../goal/goal"
-    },
-    {
-      "path": "../../schedule/schedule"
-    },
-    {
       "path": "../../preset/agent-preset-registry"
-    },
-    {
-      "path": "../../extensions/cordis-host-runner"
     },
     {
       "path": "../../settings/settings"
@@ -60,9 +51,6 @@
       "path": "../../interaction/user-approval"
     },
     {
-      "path": "../../interaction/user-questions"
-    },
-    {
       "path": "../session-controller/tsconfig.host.json"
     },
     {
@@ -73,27 +61,6 @@
     },
     {
       "path": "../../typert/protocol"
-    },
-    {
-      "path": "../terminal-controller/tsconfig.host.json"
-    },
-    {
-      "path": "../../boot/plugin-manager"
-    },
-    {
-      "path": "../../mcp/mcp-manager"
-    },
-    {
-      "path": "../../boot/plugin-market"
-    },
-    {
-      "path": "../../host/plugin-inventory"
-    },
-    {
-      "path": "../../account/deepseek-account"
-    },
-    {
-      "path": "../../web/web"
     }
   ]
 }

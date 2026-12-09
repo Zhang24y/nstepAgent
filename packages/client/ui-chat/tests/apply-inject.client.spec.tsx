@@ -1,7 +1,5 @@
-import type { CompactionRowInjected } from '../src/client/chat/CompactionItem.tsx'
 import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import type { AssistantNodeInjected } from '../src/client/chat/AssistantNodeView.tsx'
-import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 // @vitest-environment jsdom
 /** Chat inject factories exercised over independently mounted Conversation and Chat plugins. */
@@ -24,8 +22,6 @@ import {
 import {
   apply as applyChat, inject as injectChat, type ChatFlowDataInjected, type ChatViewInjected,
 } from '@deepseek-ai/dsh-client-ui-chat/client'
-import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import type { SessionWireEvent } from '@deepseek-ai/dsh-api-session-controller/types'
 import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { createChatStore } from '../src/client/stores.ts'
@@ -65,7 +61,6 @@ async function bench(initialSettings?: ChatSettings, withProcessGroups = true) {
   const chatSettings = stubConfigForm<ChatSettings>()
   if (initialSettings !== undefined) chatSettings.publish({ value: initialSettings })
   runtime.ctx.provide('configForms', {
-    developerTools: { enabled: createSnapshotStore(true) },
     get: (id: string) => id === CHAT_SETTINGS_NAMESPACE ? chatSettings.scope : stubConfigForm().scope,
   } as never)
   const layout = { closeRightbar: vi.fn(), openRightbar: vi.fn() }
@@ -73,7 +68,6 @@ async function bench(initialSettings?: ChatSettings, withProcessGroups = true) {
   runtime.ctx.provide('fileDrag', { actions: fileDrag, read: () => undefined })
   runtime.ctx.provide('layout', layout as never)
   const sidebarRight = {
-    openContent: vi.fn<typeof runtime.ctx.sidebarRight.openContent>(),
     openResource: vi.fn<typeof runtime.ctx.sidebarRight.openResource>(),
     openTab: vi.fn<(kind: string, options?: unknown) => void>(),
   }
@@ -82,12 +76,7 @@ async function bench(initialSettings?: ChatSettings, withProcessGroups = true) {
   const openWorkspacePath = vi.fn<ClientRemote['session']['openWorkspacePath']>(
     () => Promise.resolve({ ok: true, value: { opened: true } }),
   )
-  const events = vi.fn<ClientRemote['session']['events']>(async ({ throughSeq }) => ({
-    ok: true, value: { cursor: 42, hasMore: false, records: [{ type: 'event', event: {
-      type: 'compaction/summary', seq: throughSeq ?? 42, time: 0, data: { summary: [{ type: 'text', text: '# Summary' }] },
-    } }] },
-  }))
-  runtime.remote.provideNamespaces({ session: { openWorkspacePath, events } })
+  runtime.remote.provideNamespaces({ session: { openWorkspacePath, events: vi.fn() } })
   const openSession = vi.fn<(id: SessionId) => void>()
   runtime.ctx.provide('uiWorkspace', {
     openWorkspace: vi.fn(async (_workspaceId: WorkspaceId, beforeOpen: (id: SessionId) => void) => {
@@ -95,8 +84,8 @@ async function bench(initialSettings?: ChatSettings, withProcessGroups = true) {
       openSession(ROOT)
     }),
     openSession,
-    forkSession: (sessionId: SessionId, onCreated: (childId: SessionId) => void, options: { atSeq: number }) =>
-      runtime.sessions.fork({ sessionId, atSeq: options.atSeq, increaseTitle: true, onCreated }),
+    forkSession: (sessionId: SessionId, options: { atSeq: number }) =>
+      runtime.sessions.fork({ sessionId, atSeq: options.atSeq, increaseTitle: true }),
   } as never)
   const session = sessionFakeFor()
   await runtime.sessions.add({
@@ -140,12 +129,7 @@ async function bench(initialSettings?: ChatSettings, withProcessGroups = true) {
     return { instance, injected: injectFlow(reference.sessionId) }
   }
   return {
-    compactionRow(key: 'compaction' | 'manual-compaction') {
-      const entry = runtime.slots.entries('conversation.chat.node').find(row => row.options.key === key)!
-      const inject = entry.inject as NonNullable<typeof entry.inject> & ((id: SessionId) => CompactionRowInjected)
-      return inject(ROOT)
-    },
-    events, runtime, chat, chatSettings,
+    runtime, chat, chatSettings,
     layout, openWorkspacePath, sidebarRight, session, chatViewApi, chatFlowApi, rootReference, openSession,
   }
 }
@@ -208,7 +192,7 @@ describe('Chat inject API', () => {
       setCollapseTiming('next-input')
       expect(presentation.getSnapshot()).toMatchObject({ mode: 'detailed', collapseTiming: 'next-input' })
       expect(b.chatSettings.set).toHaveBeenCalledWith('collapseTiming', 'next-input')
-      b.chatSettings.publish({ status: 'ready', value: { transcriptView: 'standard', performanceUsage: 'detailed', collapseTiming: 'next-input' }, revision: 1, writable: true })
+      b.chatSettings.publish({ status: 'ready', value: { transcriptView: 'standard', collapseTiming: 'next-input' }, revision: 1, writable: true })
       expect(presentation.getSnapshot()).toMatchObject({ mode: 'standard', collapseTiming: 'next-input' })
       setCollapseTiming('completion')
       expect(presentation.getSnapshot()).toMatchObject({ mode: 'standard', collapseTiming: 'completion' })
@@ -268,35 +252,19 @@ describe('Chat inject API', () => {
     void injected.loadThrough(SessionSeq(42))
     expect(b.session.loadThrough).toHaveBeenCalledWith(42)
 
-    const track = vi.fn()
-    b.runtime.ctx.provide('productAnalytics', { track } as never)
-    const forkCreated = vi.spyOn(b.runtime.sessions, 'fork').mockImplementation(async (input) => { input.onCreated?.(ROOT); return ROOT })
-    injected.forkAt(17)
-    expect(track).toHaveBeenCalledWith('branch_session_click', { session_id: ROOT, parent_session_id: ROOT, click_position: 'footer' })
-    await b.runtime.sessions.replaceEvents(ROOT, [
-      { type: 'event', event: { type: 'turn/start', seq: SessionSeq(10), time: 10, data: { turn: 1 } } },
-      { type: 'event', event: { type: 'step/start', seq: SessionSeq(11), time: 11, data: { turn: 1, step: 1 } } },
-      { type: 'event', event: { type: 'assistant/message', seq: SessionSeq(12), time: 12, surfaceOp: 'append', data: {
-        turn: 1, step: 1, stream: [], message: { id: brandString<MessageId>('reply'), role: 'assistant', content: [{ type: 'text', text: 'answer' }], source: { kind: 'model', provider: 'fixture', model: 'fixture' } },
-      } } },
-      { type: 'event', event: { type: 'turn/end', seq: SessionSeq(17), time: 17, data: { turn: 1, reason: { kind: 'completed' } } } },
-    ])
-    injected.forkAt(17)
-    expect(track).toHaveBeenLastCalledWith('branch_session_click', { session_id: ROOT, parent_session_id: ROOT, parent_message_id: 'reply', click_position: 'footer' })
-    forkCreated.mockRestore()
     injected.forkAt(17)
     await vi.waitFor(() => {
       expect(b.openSession).toHaveBeenCalledWith(ROOT)
     })
     expect(b.runtime.sessions.calls).toContainEqual({
-      method: 'fork', args: [{ sessionId: ROOT, atSeq: 17, increaseTitle: true, onCreated: expect.any(Function) as (childId: SessionId) => void }],
+      method: 'fork', args: [{ sessionId: ROOT, atSeq: 17, increaseTitle: true }],
     })
 
     const fork = vi.spyOn(b.runtime.sessions, 'fork').mockRejectedValueOnce(new Error('fork failed'))
     injected.forkAt(18)
     await vi.waitFor(() => {
       expect(fork).toHaveBeenCalledWith({
-        sessionId: ROOT, atSeq: 18, increaseTitle: true, onCreated: expect.any(Function) as (childId: SessionId) => void,
+        sessionId: ROOT, atSeq: 18, increaseTitle: true,
       })
     })
     await b.runtime.dispose()
@@ -322,7 +290,7 @@ describe('Chat inject API', () => {
 
     // A line travels as the `file` type's navigation parameter, not in the address.
     await injected.openFile('src/a.ts', { line: 7 })
-    expect(b.sidebarRight.openResource).toHaveBeenLastCalledWith('dsh-resource://file/session/root-1//proj/src/a.ts', { params: { line: 7 } })
+    expect(b.sidebarRight.openResource).toHaveBeenLastCalledWith('dsh-resource://file/session/root-1//proj/src/a.ts')
     await b.runtime.dispose()
   })
 
@@ -371,67 +339,6 @@ describe('Chat inject API', () => {
       open.mockRestore()
       await b.runtime.dispose()
     }
-  })
-
-  it('opens recorded summaries by Session and stops pending reads when the viewer unloads', async () => {
-    const b = await bench()
-    try {
-      const row = b.compactionRow('manual-compaction')
-      const signal = new AbortController().signal
-      expect(await row.openCompaction(42, signal)).toBeNull()
-      expect(b.events).not.toHaveBeenCalled()
-      const viewer = await b.runtime.mount({ apply(ctx) { ctx.provide('documentPreviews', {} as never) } })
-      await vi.waitFor(() => { expect(row.hooks.compactionPreview.getSnapshot()).toBe(true) })
-      await row.openCompaction(42, signal)
-      expect(b.events).toHaveBeenLastCalledWith({ address: { kind: 'session', sessionId: ROOT }, throughSeq: 42, maxMessages: 1 }, expect.any(AbortSignal))
-      expect(b.sidebarRight.openContent).toHaveBeenCalledWith('compaction-summary',
-        { summaryMarkdown: '# Summary' }, { key: JSON.stringify([ROOT, 42]) })
-      const child = { parentSessionId: 'parent/1' as SessionId, childSessionId: ROOT, mode: 'continuable' as const }
-      vi.spyOn(b.runtime.ctx.sessions, 'subagentAddress').mockReturnValue(child)
-      await row.openCompaction(42, signal)
-      expect(b.events).toHaveBeenLastCalledWith({ address: { kind: 'subagent', ...child }, throughSeq: 42, maxMessages: 1 }, expect.any(AbortSignal))
-      expect(b.sidebarRight.openContent.mock.calls[0]![2]?.key).not.toBe(b.sidebarRight.openContent.mock.calls[1]![2]?.key)
-      b.events.mockImplementationOnce(async (_query, active) => {
-        await viewer.dispose()
-        expect(active?.aborted).toBe(true)
-        throw new Error('cancelled')
-      })
-      expect(await row.openCompaction(42, signal)).toBeNull()
-      expect(row.hooks.compactionPreview.getSnapshot()).toBe(false)
-      expect(b.sidebarRight.openContent).toHaveBeenCalledTimes(2)
-    } finally { await b.runtime.dispose() }
-  })
-
-  it('reports unreadable summaries and keeps cancelled reads out of the sidebar', async () => {
-    const b = await bench()
-    try {
-      const row = b.compactionRow('compaction')
-      const signal = new AbortController().signal
-      await b.runtime.mount({ apply(ctx) { ctx.provide('documentPreviews', {} as never) } })
-      await vi.waitFor(() => { expect(row.hooks.compactionPreview.getSnapshot()).toBe(true) })
-      const event = { seq: 42, time: 0, type: 'compaction/summary', data: { summary: [{ type: 'text', text: 'summary' }] } }
-      const records: SessionWireEvent[] = [{ ...event, seq: 41 }, { ...event, type: 'other' },
-        ...[null, {}, { summary: [null] }, { summary: [{}] }, { summary: [{ type: 'text', text: 5 }] },
-          { summary: [{ type: 'image' }, { type: 'text', text: ' ' }] }].map(data => ({ ...event, data }))]
-      for (const invalid of records) {
-        b.events.mockResolvedValueOnce({ ok: true, value: { cursor: 42, hasMore: false, records: [{ type: 'event', event: invalid }] } })
-        expect(await row.openCompaction(42, signal)).toContain('摘要不可用')
-      }
-      b.events.mockRejectedValueOnce(new Error('offline'))
-      expect(await row.openCompaction(42, signal)).toBe('无法读取摘要')
-      b.events.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) })
-      expect(await row.openCompaction(42, signal)).toBe('无法读取摘要')
-      b.events.mockResolvedValueOnce({ ok: true, value: { cursor: 42, hasMore: false, records: [] } })
-      expect(await row.openCompaction(42, signal)).toContain('摘要不可用')
-      expect(await row.openCompaction(42, AbortSignal.abort())).toBeNull()
-      const pending = new AbortController()
-      b.events.mockImplementationOnce(async () => {
-        pending.abort()
-        return { ok: true, value: { cursor: 42, hasMore: false, records: [{ type: 'event', event }] } }
-      })
-      expect(await row.openCompaction(42, pending.signal)).toBeNull()
-      expect(b.sidebarRight.openContent).not.toHaveBeenCalled()
-    } finally { await b.runtime.dispose() }
   })
 
   it('leaves skill preview injection to the skill reference owner', async () => {
@@ -509,11 +416,6 @@ describe('Chat inject API', () => {
     expect(injected.chatScroll.read()).toEqual(position)
     injected.chatScroll.save(null)
     expect(injected.chatScroll.read()).toBeNull()
-
-    const loaded = await injected.loadImage(ATTACHMENT)
-    expect(loaded).toEqual(expect.any(String))
-    expect(b.session.readAttachment).toHaveBeenCalledWith(ATTACHMENT)
-    expect(injected.loadImage.peek?.(ATTACHMENT)).toBe(loaded)
     await b.runtime.dispose()
   })
 })

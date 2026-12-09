@@ -17,16 +17,16 @@ sequenceDiagram
   participant LLM as ctx.llm
   participant Tools as ctx.tools
   participant Session
-  participant SDK as UI or SDK listener
+  participant Listener as UI or plugin listener
   User->>Agent: followup(content)
-  Agent-->>SDK: <code>agent/inbox/spliced</code>
-  Agent-->>SDK: <code>agent/inbox/inserted</code> { message }
+  Agent-->>Listener: <code>agent/inbox/spliced</code>
+  Agent-->>Listener: <code>agent/inbox/inserted</code> { message }
   Agent->>Driver: queued work wakes driver
-  Driver-->>SDK: <code>agent/status</code> running
+  Driver-->>Listener: <code>agent/status</code> running
   Driver->>Session: <code>turn/start</code>
   Note over Agent,Driver: claim pending next-step input plus one queued prompt
-  Driver-->>SDK: <code>agent/inbox/spliced</code> pure deletion
-  Driver-->>SDK: <code>agent/inbox/claimed</code> { message, turn } per message
+  Driver-->>Listener: <code>agent/inbox/spliced</code> pure deletion
+  Driver-->>Listener: <code>agent/inbox/claimed</code> { message, turn } per message
   Driver->>Tools: capture the root's entries as the step's ToolStep
   Driver->>Prompt: <code>system-prompt/assemble</code> waterfall with the ToolStep
   Driver->>Hooks: <code>agent/pre-step</code> waterfall
@@ -45,16 +45,16 @@ sequenceDiagram
   Driver->>Driver: derive and freeze request from the log
   Driver->>LLM: bound prepared call through <code>llm/stream</code> waterfall
   LLM-->>Driver: StreamChunk*
-  Driver-->>SDK: <code>agent/assistant-stream</code> chunk*
+  Driver-->>Listener: <code>agent/assistant-stream</code> chunk*
   alt final adapter or terminal in-band request failure
     Driver->>Session: <code>assistant/attempt</code>
-    Driver-->>SDK: <code>agent/assistant-stream</code> committed end
+    Driver-->>Listener: <code>agent/assistant-stream</code> committed end
     Driver->>Hooks: <code>agent/request-error</code> waterfall
     Hooks-->>Driver: return retry action or preserve the original error
     Note over Driver,LLM: retry in the open step: prepare and reconcile the same rendered assembly without repeating pre-step or users
   else model request succeeded
   Driver->>Session: <code>assistant/message</code>
-  Driver-->>SDK: <code>agent/assistant-stream</code> committed end
+  Driver-->>Listener: <code>agent/assistant-stream</code> committed end
   Driver->>Tools: classify pending call by executionMode
   loop barriers and bounded rolling pool, reclassify before start
     opt call starts
@@ -73,14 +73,14 @@ sequenceDiagram
   end
   opt next-step input is pending
     Driver-->>Driver: claim pending next-step input
-    Driver-->>SDK: <code>agent/inbox/claimed</code> { message, turn } per message
+    Driver-->>Listener: <code>agent/inbox/claimed</code> { message, turn } per message
     Driver->>Hooks: <code>agent/pre-step</code> waterfall
     Hooks-->>Driver: authoritative reject or enter(messages)
   end
   end
   end
   Driver->>Session: <code>turn/end</code>
-  Driver-->>SDK: <code>agent/status</code> idle
+  Driver-->>Listener: <code>agent/status</code> idle
 ```
 
 `assistant/message` 事件会记录每次成功的提供方调用，包括返回空内容或以 `max-tokens` 结束的调用，并嵌入精确的紧凑带时间 stream。空内容不会进入派生历史。失败、重试、取消或 stream error attempt 到达 settlement 时，如果没有 surface message，就会把 stream 记录为 `assistant/attempt`。实时 `agent/assistant-stream` chunk frame 是瞬态数据；回放读取任一种持久 settlement，如果进程在 settlement 前硬中断，则不会留下持久 attempt stream。
@@ -89,6 +89,6 @@ sequenceDiagram
 
 以返回的 `agent/pre-step` 决策为准；通过包装 `next()` 的监听器会保留下游消息与 `startsRequestSeries`，除非有意替换。steering（中途引导）和注入的上下文在后续的认领操作取得其下一步骤批次后，会经过同一 waterfall（瀑布式事件）。
 
-需要可回放 transcript（文本记录）数据的 SDK 用户应当消费 `session/event`；`agent/*` 是用于队列与状态、提示词拦截、请求构造、steering、继续执行和错误处理的实时协调接口。
+需要可回放 transcript（文本记录）数据的监听方应当消费 `session/event`；`agent/*` 是用于队列与状态、提示词拦截、请求构造、steering、继续执行和错误处理的实时协调接口。
 
 维护模式：英文源文件包含人工维护的 Mermaid 时序图，并由生成器写出；本中文文件作为经评审对侧通过双语配对维护。确切的事件签名位于生成的 Cordis 目录中。

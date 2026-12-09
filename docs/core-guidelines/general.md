@@ -63,7 +63,7 @@ Review: flag a rule that deviates from this format. `verify-translation-pairing`
 ### Reason
 
 - Hard to read and reason about. The type of a callback parameter does not say when the callee calls it, how often, or what happens when it throws.
-- Not serializable. A function cannot cross a process boundary, so the interface cannot be a `@Remote` or SDK method.
+- Not serializable. A function cannot cross a process boundary, so the interface cannot be a `@Remote` method.
 
 ### Example, bad
 
@@ -110,7 +110,7 @@ Order, failure, and cancellation follow the iteration protocol. The caller's exc
 
 ### Note
 
-A public interface is a package entry-point export, a Cordis service method, a `@Remote` method, or an SDK method.
+A public interface is a package entry-point export, a Cordis service method, or a `@Remote` method.
 
 ### Enforcement
 

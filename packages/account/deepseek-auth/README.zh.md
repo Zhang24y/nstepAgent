@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-deepseek-auth` 通过 `ctx.deepseekAuth` 为发往 DeepSeek API 的请求鉴权。消费方给出其 API 接受的凭据种类（API 密钥、账号登录，或两者）以及其设置选择的计费方式。服务排定种类的顺序，把每一种绑定到其凭据所属的部署，并释放第一个持有凭据的种类的请求头。DeepSeek 模型路由、Search 与 Fetch API、Messages 搜索以及实验性的语音识别 Provider 都使用它。它不存储任何东西：密钥来自凭据存储或启动环境，登录凭据来自账号服务。
+`dsh-deepseek-auth` 通过 `ctx.deepseekAuth` 为发往 DeepSeek API 的请求鉴权。消费方给出其 API 接受的凭据种类（API 密钥、账号登录，或两者）以及其设置选择的计费方式。服务排定种类的顺序，把每一种绑定到其凭据所属的部署，并释放第一个持有凭据的种类的请求头。它不存储任何东西：密钥来自凭据存储或启动环境，登录凭据来自账号服务，而本仓库中没有包提供账号服务。`llm-deepseek-api-key` 模型路由是它的消费方。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 何时使用
 
-Host 插件发往 DeepSeek 部署的每一个请求都使用它。凡是挂载了 DeepSeek 模型路由或 DeepSeek Web 提供方的组合都要挂载它，这些插件依赖它。它不需要配置。凭据服务和账号服务已挂载时它会读取它们，两者都没有时也能工作。
+Host 插件发往 DeepSeek 部署的每一个请求都使用它。凡是挂载了 DeepSeek 模型路由的组合都要挂载它；`llm-deepseek-api-key` 依赖它。它不需要配置。凭据服务和账号服务已挂载时它会读取它们，两者都没有时也能工作。
 
 ### 为请求鉴权
 
@@ -58,11 +58,11 @@ await fetch(authorization.endpoint, { method: 'POST', headers: authorization.hea
 |---|---|---|
 | `api-key` | 任意 | API 密钥 |
 | `account` | 任意 | 账号登录 |
-| `auto` | 为账号登录登记的路由，即 `deepseek-account` | 账号登录，然后 API 密钥 |
+| `auto` | 某插件为账号登录登记的路由 | 账号登录，然后 API 密钥 |
 | `auto` | 为 API 密钥登记的路由，即 `deepseek-official` | API 密钥 |
 | `auto` | 其他任何路由，或不在会话中 | API 密钥，然后账号登录 |
 
-只有注册某条路由的插件已挂载并登记了它，该路由才属于前两行 `auto`。记录在 `deepseek-account` 或 `deepseek-official` 上的会话，在对应插件未挂载时按最后一行处理。
+只有登记某条路由的插件仍处于挂载状态，该路由才属于前两行 `auto`。记录在插件未挂载的路由上的会话，按最后一行处理。
 
 `destination` 是拼接到所选种类部署 origin 之后的路径，或一个绝对 `url`。只有当绝对 URL 位于某种类部署的 origin 之下且不内嵌凭据时，该种类才为它服务，因此密钥不会被发往其他 origin。
 
@@ -75,7 +75,7 @@ await fetch(authorization.endpoint, { method: 'POST', headers: authorization.hea
 | 种类 | 其模型路由已挂载 | 未挂载 |
 |---|---|---|
 | API 密钥 | `deepseek-official` 路由设置里的密钥引用和 base URL，即 Models 页面编辑的那份 | `DEEPSEEK_API_KEY`，发往 `https://api.deepseek.com` |
-| 账号登录 | 账号服务的凭据，发往 `deepseek-account` 路由 base URL 的 origin | 账号服务的凭据，发往 `DEEPSEEK_BASE_URL` 所指的 origin，默认为官方 API |
+| 账号登录 | 账号服务的凭据，发往账号插件登记的 base URL 的 origin | 账号服务的凭据，发往 `DEEPSEEK_BASE_URL` 所指的 origin，默认为官方 API |
 
 模型路由插件在 `ctx.effect()` 内登记它注册的提供方路由和自己的设置：
 
@@ -140,8 +140,8 @@ ctx.effect(() => ctx.deepseekAuth.connect('api-key', 'deepseek-official', () => 
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [账号包映射](../README.zh.md)——账号服务与本服务。
-- [DeepSeek 账号子系统](../../../docs/subsystems/account.zh.md)——账号登录以及本服务释放的请求凭据。
+- [账号包映射](../README.zh.md)——本包是其中唯一的包。
+- [DeepSeek 请求认证子系统](../../../docs/subsystems/account.zh.md)——两种凭据种类以及本服务释放的请求头。
 - [凭据引用 seam](../../credentials/credentials/README.zh.md)——密钥引用如何读取与检查。
 - [DeepSeek 请求鉴权](../../../.agents/notes/implemented/architecture/2026-11-10-deepseek-request-authentication.zh.md)——决策及被否决的替代方案。
 
@@ -163,7 +163,7 @@ ctx.effect(() => ctx.deepseekAuth.connect('api-key', 'deepseek-official', () => 
 这些限制说明本包在何时不适用或需要特别注意。它们是当前的包约束，不是任务积压。
 
 - **每个种类一个部署**——第二条带有自己密钥和端点的 `deepseek-official` 式路由无法登记；需要另一把密钥的消费方在请求里传入自己的连接。
-- **路由只在其插件已登记时才算 DeepSeek 路由**——记录在 `deepseek-account` 或 `deepseek-official` 上的会话，在对应插件未挂载时按其他路由的顺序处理（先 API 密钥，后账号登录）；经由其他提供方插件访问的 DeepSeek 模型也是如此。
+- **路由只在其插件已登记时才算 DeepSeek 路由**——记录在 `deepseek-official` 上的会话，在对应插件未挂载时按其他路由的顺序处理（先 API 密钥，后账号登录）；经由其他提供方插件访问的 DeepSeek 模型也是如此。
 - **不校验凭据**——`configured()` 只报告是否存在，所以错误的密钥在目标拒绝它之前都算已配置。
 
 <a id="dev-note"></a>
@@ -173,7 +173,5 @@ ctx.effect(() => ctx.deepseekAuth.connect('api-key', 'deepseek-official', () => 
 <summary>维护者的工作上下文——点击展开</summary>
 
 本开发备注是维护者的工作上下文：未决问题和尚未确定的方向。它明确不具权威性——已交付的行为、限制和已接受的理由见上文各节、包代码和链接的 Agent Note。
-
-`/v1/tools/` 下的语音和文档 API 目前只接受 API 密钥。它们的消费方声明 `accepts: ['api-key']`，待服务端接受账号登录后再加入 `account`。
 
 </details>

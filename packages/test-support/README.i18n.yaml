@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/test-support/README.md
 /:
-  en: 153552d99906a932
-  zh: 1ec65b3c667ee9e0
+  en: 9862729e9a3d03ac
+  zh: 4d4b94ee48b5c1b5
 /packages-test-support:
   en: 26c7cdd3ac864a70
   zh: 9abb6890cea6d237
 /packages-test-support/summary:
-  en: bff3516d0a7412e5
-  zh: 8f50c44d73116bed
+  en: 982c8f504bc2e1d1
+  zh: 11e100c71e919a69
 /packages-test-support/table-of-contents:
   en: 1eb35b015a6c423f
   zh: a8a3dceee2c9e943
 /packages-test-support/packages:
-  en: 01b5061f1f3ab692
-  zh: ea21b66abff9e961
+  en: 1453d9f483999097
+  zh: 2095781c248d165f
 /packages-test-support/related-documentation:
-  en: 938bb087afd96c3e
-  zh: 0d51d0d7c0915602
+  en: 6a0d393cb477371f
+  zh: 080c898a2ef03eac
 /packages-test-support/dev-note:
   en: 5de1d6304e00c58f
   zh: 8d8225361cfa29e5

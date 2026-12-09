@@ -120,10 +120,10 @@ it('permits missing Chinese resources for loadable plugins', () => {
 
 it('excludes packages formally classified as test helpers', () => {
   const root = fixture()
-  const directory = join(root, 'packages/test-support/llm-replay')
+  const directory = join(root, 'packages/test-support/loader-smoke')
   mkdirSync(join(directory, 'src'), { recursive: true })
   writeFileSync(join(directory, 'src/index.ts'), 'export function apply() {}')
-  writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-llm-replay' }))
+  writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-loader-smoke' }))
   expect(localeMetadataProblems(root)).toEqual([])
 })
 

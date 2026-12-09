@@ -17,7 +17,6 @@ it('collects path resolution failures while retaining resolved paths and checkin
   expect(await t.bytes('a')).toBe('old\n')
   await expect(t.bytes('c')).rejects.toMatchObject({ code: 'ENOENT' })
   expect(t.observations).toEqual([])
-  expect(await t.editIntent('a')).toEqual({ version: await t.version('a') })
 })
 
 it('retains a resolved move source when only its destination cannot be resolved', async () => {
@@ -34,7 +33,6 @@ it('retains a resolved move source when only its destination cannot be resolved'
   ] })
   expect(await t.bytes('a')).toBe('old\n')
   expect(t.observations).toEqual([])
-  expect(await t.editIntent('a')).toEqual({ version: await t.version('a') })
 })
 
 it('returns aborted resolution refusals for a signal aborted before entry', async () => {
@@ -46,5 +44,4 @@ it('returns aborted resolution refusals for a signal aborted before entry', asyn
   ] })
   await expect(t.bytes('a')).rejects.toMatchObject({ code: 'ENOENT' })
   expect(t.observations).toEqual([])
-  await expect(t.editIntent('a')).rejects.toMatchObject({ code: 'FS_NOT_OBSERVED' })
 })

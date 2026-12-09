@@ -6,7 +6,6 @@ import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { AssistantMarkdown, type AssistantMarkdownProps } from '../src/client/chat/AssistantMarkdown.tsx'
 import { useDetailedPresentation } from './presentation-fixture.client.ts'
-import { unusedImageLoader } from './reasoning-component-fixture.tsx'
 import { useDisclosure } from '../src/client/chat/use-disclosure.ts'
 import { useSearchableHidden } from '../src/client/chat/searchable-hidden.ts'
 import { zh } from '../src/client/locale.ts'
@@ -19,7 +18,7 @@ describe('tails', () => {
   it('enables quoting on the existing Markdown root without replacing streamed content', () => {
     const body = (textInteractionSource: boolean, streaming: boolean) => (
       <AssistantMarkdown renderSlot={() => null} useDisclosure={useDisclosure} useGroupAction={useSearchableHidden}
-        usePresentation={useDetailedPresentation} t={t} loadImage={unusedImageLoader}
+        usePresentation={useDetailedPresentation} t={t}
         blocks={[{ kind: 'text', text: 'source words' }]} textInteractionSource={textInteractionSource} streaming={streaming} />
     )
     const view = render(body(false, true))
@@ -47,7 +46,6 @@ describe('tails', () => {
           { kind: 'other', block: { type: 'mystery' } },
         ]}
         streaming
-        loadImage={unusedImageLoader}
       />,
     )
     expect(view.getByText('思考')).toBeTruthy()
@@ -60,10 +58,29 @@ describe('tails', () => {
         blocks={[{ kind: 'text', text: 'partial words' }]}
         streaming={false}
         interrupted
-        loadImage={unusedImageLoader}
       />,
     )
     expect(stopped.getByText('已停止')).toBeTruthy()
+  })
+
+  it('AssistantMarkdown renders nothing for an image block', () => {
+    // The bytes are a durable attachment this product does not draw; the text
+    // around the block stays.
+    const view = render(
+      <AssistantMarkdown renderSlot={() => null} useDisclosure={useDisclosure} useGroupAction={useSearchableHidden}
+        usePresentation={useDetailedPresentation}
+        t={t}
+        blocks={[
+          { kind: 'text', text: 'before' },
+          { kind: 'image', attachment: { attachmentId: 'sha256:image' as never, mediaType: 'image/png', bytes: 68, width: 640, height: 320 } },
+          { kind: 'text', text: 'after' },
+        ]}
+        streaming={false}
+      />,
+    )
+    expect(view.getByText('before')).toBeTruthy()
+    expect(view.getByText('after')).toBeTruthy()
+    expect(view.container.textContent).not.toContain('sha256:image')
   })
 
   it('AssistantMarkdown skips the root shell when only tool-call heads remain', () => {
@@ -75,14 +92,13 @@ describe('tails', () => {
         t={t}
         blocks={[{ kind: 'tool-call', callId: 'c', name: 'todo_write', argsRaw: '{}' }]}
         streaming={false}
-        loadImage={unusedImageLoader}
       />,
     )
     expect(empty.container.firstChild).toBeNull()
     const blank = render(
       <AssistantMarkdown renderSlot={() => null} useDisclosure={useDisclosure} useGroupAction={useSearchableHidden}
         usePresentation={useDetailedPresentation}
-        t={t} blocks={[]} streaming={false} loadImage={unusedImageLoader} />,
+        t={t} blocks={[]} streaming={false} />,
     )
     expect(blank.container.firstChild).toBeNull()
   })

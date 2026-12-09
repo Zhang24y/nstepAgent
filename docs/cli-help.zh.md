@@ -12,12 +12,7 @@
 ## 目录
 
 - [`dsh`](#dsh)
-- [`dsh plugin`](#dsh-plugin)
-- [`dsh acp`](#dsh-acp)
-- [`dsh headless`](#dsh-headless)
 - [`dsh nstep`](#dsh-nstep)
-- [`dsh sdk`](#dsh-sdk)
-- [`dsh sdk-minimal`](#dsh-sdk-minimal)
 
 <a id="dsh"></a>
 ## `dsh`
@@ -26,7 +21,6 @@
 
 ```text
 Usage: dsh [--profile] <name> [options] [app-args...]
-       dsh plugin --profile <name> <pnpm-args...>
 
 dsh: boot a DeepSeek Harness profile — an ordered stack of plugin-bundle patch
 layers under your own overrides.
@@ -49,102 +43,24 @@ Options:
                                  or --patch overlays and exit
 
 Examples:
-  dsh web                                   boot the web profile (same as: dsh --profile web)
-  dsh rescue --from-default-profile web
-                                            recreate rescue from the shipped web template, then boot it
-  dsh headless "run the tests"              answer one task, print the result, and exit
+  dsh nstep                                 boot the nstep profile (same as: dsh --profile nstep)
+  dsh rescue --from-default-profile nstep
+                                            recreate rescue from the shipped nstep template, then boot it
   dsh tui --patch ./extra.yml               boot a custom profile with one extra overlay
   dsh tui --resume <session>                arguments after the launcher flags reach the app
-  dsh web --help                            the web app's own flags and help
-  dsh plugin --profile tui add <package>    install a plugin into the tui profile
-
-```
-
-<a id="dsh-plugin"></a>
-## `dsh plugin`
-
-调用方式: `dsh plugin --help`
-
-```text
-Usage: dsh plugin [options] [args...]
-
-manage a profile's plugins by forwarding the remaining arguments to pnpm in the
-profile directory
-
-Arguments:
-  args              pnpm arguments, forwarded verbatim (add <pkg>, remove <pkg>,
-                    why <pkg>, ...)
-
-Options:
-  --profile <name>  the profile whose plugins to manage (initialized on first
-                    use)
-  -h, --help        show this help
-```
-
-<a id="dsh-acp"></a>
-## `dsh acp`
-
-调用方式: `dsh acp --help`, `dsh --profile acp --help`
-
-```text
-Usage: dsh --profile acp [options]
-
-Serve automation clients over Agent Client Protocol stdio.
-
-Options:
-  -h, --help  show this help
-
-Example:
-  dsh --profile acp     serve ACP until the client disconnects
-
-```
-
-<a id="dsh-headless"></a>
-## `dsh headless`
-
-调用方式: `dsh headless --help`, `dsh --profile headless --help`
-
-```text
-Usage: dsh --profile headless [options] [task...]
-
-Answer one task and exit; the answer goes to stdout and diagnostics to stderr.
-
-Arguments:
-  task                        the task text; multiple words are joined by
-                              spaces, and `-` reads stdin
-
-Options:
-  --json                      write newline-delimited run events to stdout
-                              instead of the final message
-  --session-id <id>           adopt the persisted Session with this id; an
-                              unknown id is an error
-  --permission-mode <preset>  select a configured permission preset for this
-                              task, including on resume
-  --approval-policy <policy>  set approval behavior after selecting the
-                              permission preset (choices: "ask", "never")
-  --add-dir <path>            allow an additional physical absolute directory
-                              under workspace-write (repeatable)
-  -h, --help                  show this help
-
-Examples:
-  dsh --profile headless "run the tests"          answer one task and exit
-  echo "run the tests" | dsh --profile headless   read the task from stdin
-  dsh --profile headless --json "run the tests"   emit machine-readable run events
-  dsh --profile headless --session-id session-… "continue"   resume an existing Session
-  dsh --profile headless --permission-mode workspace-write --add-dir /repo/.git "commit the fix"
-                                                        grant shared Git metadata for this task
+  dsh nstep --help                          the nstep app's own flags and help
 
 ```
 
 <a id="dsh-nstep"></a>
 ## `dsh nstep`
 
-调用方式: `dsh nstep --help`, `dsh --profile nstep --help`, `dsh web --help`, `dsh --profile web --help`
+调用方式: `dsh nstep --help`, `dsh --profile nstep --help`
 
 ```text
-Usage: dsh --profile web [options]
+Usage: dsh nstep [options]
 
-Serve the DeepSeek Harness browser UI.
+Serve the nstepAgent browser UI.
 
 Options:
   --host <host>                  bind address: one concrete IPv4 or IPv6 literal
@@ -154,8 +70,7 @@ Options:
   --port <port>                  listen port; pass 0 to let the OS pick a free
                                  one
   --public-url <url>             advertise this HTTP(S) root in the printed,
-                                 opened, runtime-context, and DSH_WEB_URL forms;
-                                 grants no trust
+                                 opened, and DSH_WEB_URL forms; grants no trust
   --trusted-host <authority...>  extra authority the /api browser-trust fence
                                  accepts (host or host:port; repeatable)
   --tls-cert <file>              PEM server certificate chain; requires
@@ -165,49 +80,13 @@ Options:
   -h, --help                     show this help
 
 Examples:
-  dsh --profile web                          serve on the composed host and port
-  dsh --profile web --no-open                serve without opening a browser
-  dsh --profile web --port 8080              serve on another port
-  dsh --profile web --host 10.0.0.7          bind one local interface address
-  dsh --profile web --public-url https://app.example/ui/ --trusted-host app.example
+  dsh nstep                                 serve on the composed host and port
+  dsh nstep --no-open                       serve without opening a browser
+  dsh nstep --port 8080                     serve on another port
+  dsh nstep --host 10.0.0.7                 bind one local interface address
+  dsh nstep --public-url https://app.example/ui/ --trusted-host app.example
                                              advertise a prefix-stripping HTTPS proxy entry and admit its authority
-  dsh --profile web --tls-cert ./server-chain.pem --tls-key ./server-key.pem
+  dsh nstep --tls-cert ./server-chain.pem --tls-key ./server-key.pem
                                              serve HTTPS with an existing certificate and key
-
-```
-
-<a id="dsh-sdk"></a>
-## `dsh sdk`
-
-调用方式: `dsh sdk --help`, `dsh --profile sdk --help`
-
-```text
-Usage: dsh --profile sdk [options]
-
-Serve DeepSeek Harness SDK clients over stdio JSON-RPC.
-
-Options:
-  -h, --help  show this help
-
-Example:
-  dsh --profile sdk     serve one SDK runtime until its client disconnects
-
-```
-
-<a id="dsh-sdk-minimal"></a>
-## `dsh sdk-minimal`
-
-调用方式: `dsh sdk-minimal --help`, `dsh --profile sdk-minimal --help`
-
-```text
-Usage: dsh --profile sdk-minimal [options]
-
-Serve DeepSeek Harness SDK clients over stdio JSON-RPC.
-
-Options:
-  -h, --help  show this help
-
-Example:
-  dsh --profile sdk-minimal     serve one SDK runtime until its client disconnects
 
 ```

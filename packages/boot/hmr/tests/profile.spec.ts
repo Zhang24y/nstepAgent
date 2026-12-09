@@ -1,4 +1,4 @@
-/** Profile watches share HMR's queue and readiness barrier without waiting for package installation. */
+/** Profile watches share HMR's queue and readiness barrier. */
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,7 +7,6 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
 import { boot, initProfile, readProfileManifest, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
-import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { FSWatcher } from 'chokidar'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import Hmr from '../src/index.ts'
@@ -48,7 +47,7 @@ async function fixture(beforeWatch?: (profile: ProfileContext) => void, overlays
   })
   const profile: ProfileContext = {
     name: 'test', dir, patchPath: join(dir, 'cordis.patch.yml'), home, cwd: home,
-    installAnchor: join(home, 'package.json'), startedBundles: [], overlayPaths, telemetryDisabledEnv: undefined,
+    installAnchor: join(home, 'package.json'), startedBundles: [], overlayPaths,
   }
   const rows = [{ insert: [
     { id: 'timer', name: 'cordis:timer' },
@@ -103,18 +102,6 @@ it('waits for application readiness and applies profile, home and manifest chang
   f.emit(2, manifest)
   await f.drain()
   expect(f.ctx.get('profileProbe')).toBe('edited')
-})
-
-it('applies configuration while a CLI operation holds the package writer lock', async () => {
-  const f = await fixture()
-  f.commit()
-  await withFileLock(join(f.dir, 'package.json'), async () => {
-    const original = readFileSync(f.profile.patchPath, 'utf8')
-    writeFileSync(f.profile.patchPath, original.replace('initial', 'during-install'))
-    f.emit(0, f.profile.patchPath)
-    await f.drain()
-    expect(f.ctx.get('profileProbe')).toBe('during-install')
-  })
 })
 
 it('ignores dependency-only manifest changes and reloads a changed bundle list', async () => {

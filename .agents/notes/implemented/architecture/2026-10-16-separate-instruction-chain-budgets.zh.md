@@ -28,7 +28,7 @@ Status: implemented
 
 ## 影响
 
-- 同时包含两条链的基线或批次最多可达 `maxBytes` 的两倍；把 `maxBytes` 当作总预算设定的部署应将其减半，见[升级指南](../../../../docs/upgrade-guide/v0.2.1-rc.1/agent-instructions-chain-budgets/guide.zh.md)。
+- 同时包含两条链的基线或批次最多可达 `maxBytes` 的两倍；把 `maxBytes` 当作总预算设定的部署应将其减半，见升级指南。
 - 用户全局指令不会因项目指令链较大而被移除。
 - `agent-instructions-budget` snapshot 显示被截断的用户全局文件与完整的项目文件；`agent-instructions-budget-chains` 显示两条只能各自放下的链。
 - 包 README、`Config.maxBytes` 的 JSDoc 与配置目录说明了按链计算的上限。

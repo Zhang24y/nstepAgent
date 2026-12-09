@@ -1,9 +1,9 @@
-/** Installed metadata and shared bundle activation across profile package operations. */
+/** Installed profile dependencies and bundle-list updates. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { readProfilePlugins, reconcileProfilePlugins, writeProfileBundles, type ProfilePluginLocation } from '../src/profile-plugins.ts'
+import { readProfilePlugins, writeProfileBundles, type ProfilePluginLocation } from '../src/profile-plugins.ts'
 
 const roots: string[] = []
 afterEach(() => {
@@ -30,18 +30,6 @@ function installed(location: ProfilePluginLocation, name: string, bundle = true)
     name, version: '1.0.0', ...(bundle ? { dsh: { bundle: { patch: 'unbuilt.yml' } } } : {}),
   })
 }
-
-it('refuses automatic activation on an unsupported Host without changing the bundle selection', () => {
-  const location = fixture()
-  const before = readProfilePlugins(location)
-  writeManifest(location.profileDir, { dependencies: { restricted: '1.0.0' }, dsh: { profile: { bundles: [] } } })
-  writeManifest(join(location.profileDir, 'node_modules/restricted'), { name: 'restricted', dsh: { bundle: {
-    patch: 'unused.yml', platforms: [process.platform === 'darwin' ? 'win32' : 'darwin'],
-  } } })
-  const saved = readFileSync(join(location.profileDir, 'package.json'), 'utf8')
-  expect(() => reconcileProfilePlugins({ ...location, before, preserveDisabled: true })).toThrow('Host is running')
-  expect(readFileSync(join(location.profileDir, 'package.json'), 'utf8')).toBe(saved)
-})
 
 describe('profile plugin inventory', () => {
   it('uses dependency alias keys, installed versions, and the loader installation precedence', () => {
@@ -83,55 +71,19 @@ describe('profile plugin inventory', () => {
   })
 })
 
-describe('profile plugin reconciliation', () => {
-  it.each([false, true])('reconciles declarations and removal while preserveDisabled=%s', (preserveDisabled) => {
+describe('profile bundle list', () => {
+  it('writes the bundle list while preserving the rest of the profile manifest', () => {
     const location = fixture()
-    const beforeManifest = {
-      name: 'custom-profile', private: false, custom: { keep: true },
-      dependencies: { active: '^1', disabled: '^1', gaining: '^1', losing: '^1', removed: '^1' },
-      dsh: { profile: { bundles: ['template', 'template', 'active', 'losing', 'removed'] } },
-    }
-    writeManifest(location.profileDir, beforeManifest)
-    for (const name of Object.keys(beforeManifest.dependencies)) installed(location, name, name !== 'gaining')
-    const before = readProfilePlugins(location)
     writeManifest(location.profileDir, {
-      ...beforeManifest,
-      dependencies: { active: '^2', disabled: '^2', gaining: '^2', losing: '^2', added: '^1', 'new-library': '^1' },
+      name: 'custom-profile', private: false, custom: { keep: true }, dependencies: { plugin: '^1' },
+      dsh: { profile: { bundles: ['plugin'] }, bundle: { patch: 'patch.yml' } },
     })
-    installed(location, 'gaining')
-    installed(location, 'losing', false)
-    installed(location, 'added')
-    installed(location, 'new-library', false)
-    const result = reconcileProfilePlugins({ ...location, before, preserveDisabled })
-    const bundles = ['template', 'template', 'active', ...preserveDisabled ? [] : ['disabled'], 'gaining', 'added']
-    expect(result.plugins.manifest.dsh?.profile?.bundles).toEqual(bundles)
-    expect(result.plugins.dependencies.filter(dependency => dependency.enabled).map(dependency => dependency.name))
-      .toEqual(['active', ...preserveDisabled ? [] : ['disabled'], 'gaining', 'added'])
-    expect(result.addedPlainDependencies).toEqual(['new-library'])
-    expect(JSON.parse(readFileSync(join(location.profileDir, 'package.json'), 'utf8'))).toMatchObject({
-      custom: { keep: true }, private: false, dsh: { profile: { bundles } },
+    const { manifest } = readProfilePlugins(location)
+    expect(writeProfileBundles(location.profileDir, manifest, ['template', 'plugin']).dsh?.profile?.bundles)
+      .toEqual(['template', 'plugin'])
+    expect(JSON.parse(readFileSync(join(location.profileDir, 'package.json'), 'utf8'))).toEqual({
+      name: 'custom-profile', private: false, custom: { keep: true }, dependencies: { plugin: '^1' },
+      dsh: { profile: { bundles: ['template', 'plugin'] }, bundle: { patch: 'patch.yml' } },
     })
-    const bytes = readFileSync(join(location.profileDir, 'package.json'), 'utf8')
-    expect(reconcileProfilePlugins({ ...location, before: result.plugins, preserveDisabled }).addedPlainDependencies).toEqual([])
-    expect(readFileSync(join(location.profileDir, 'package.json'), 'utf8')).toBe(bytes)
-  })
-
-  it('writes newly activated bundles when profile metadata is absent', () => {
-    const location = fixture()
-    const before = readProfilePlugins(location)
-    writeManifest(location.profileDir, { dependencies: { added: '^1' } })
-    installed(location, 'added')
-    expect(reconcileProfilePlugins({ ...location, before, preserveDisabled: false }).plugins.manifest.dsh?.profile?.bundles)
-      .toEqual(['added'])
-  })
-
-  it('removes an unresolved dependency layer while preserving custom profile metadata', () => {
-    const location = fixture()
-    writeManifest(location.profileDir, { dependencies: { missing: '^1' }, dsh: { profile: { bundles: ['missing', 'template'] } } })
-    const before = readProfilePlugins(location)
-    const reconciled = reconcileProfilePlugins({ ...location, before, preserveDisabled: true })
-    expect(reconciled.plugins.manifest.dsh?.profile?.bundles).toEqual(['template'])
-    expect(writeProfileBundles(location.profileDir, reconciled.plugins.manifest, ['template', 'manual']).dsh?.profile?.bundles)
-      .toEqual(['template', 'manual'])
   })
 })

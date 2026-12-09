@@ -519,7 +519,7 @@ describe('built-in conversation node Definitions', () => {
       .toMatchObject({ processStartSeq: 30.1, answerAnchorSeq: 30.1, answerStep: 4 })
   })
 
-  it('counts Assistant messages, Tool calls, and subagent delegations per Turn', () => {
+  it('counts Assistant messages and Tool calls per Turn', () => {
     const value = assembler([
       at(1, 'turn/start', { turn: 1 }),
       at(2, 'step/start', { turn: 1, step: 1 }),
@@ -532,25 +532,18 @@ describe('built-in conversation node Definitions', () => {
       at(5, 'tool/result', {
         turn: 1, step: 1, message: toolResult('call-read', 'read done'),
       }, { surfaceOp: 'append' }),
-      at(6, 'tool/call', {
-        turn: 1, step: 1, callId: 'call-subagent', name: 'subagent_fork', arguments: '{}',
-      }),
-      at(7, 'tool/result', {
-        turn: 1, step: 1, message: toolResult('call-subagent', 'delegation done'),
-      }, { surfaceOp: 'append' }),
-      at(8, 'step/end', { turn: 1, step: 1 }),
-      at(9, 'step/start', { turn: 1, step: 2 }),
-      at(10, 'assistant/message', {
+      at(6, 'step/end', { turn: 1, step: 1 }),
+      at(7, 'step/start', { turn: 1, step: 2 }),
+      at(8, 'assistant/message', {
         turn: 1, step: 2, message: assistantMessage('message-2', 'final answer'),
       }, { surfaceOp: 'append' }),
-      at(11, 'step/end', { turn: 1, step: 2 }),
-      at(12, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+      at(9, 'step/end', { turn: 1, step: 2 }),
+      at(10, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
     ])
     const process = snapshot(value).timeline.turns.get(1)?.data.get('turn-process')
     expect(process).toMatchObject({
       messageCount: 1,
       toolCallCount: 1,
-      subagentCount: 1,
     })
   })
 
@@ -1936,44 +1929,6 @@ describe('built-in conversation node Definitions', () => {
     expect(tail.branchUnavailable).toBe(true)
   })
 
-  it('publishes exact Turn usage only after pagination supplies the full lifecycle window', () => {
-    const value = assembler([
-      at(3, 'assistant/message', {
-        turn: 1,
-        step: 1,
-        message: assistantMessage('usage-assistant', 'done'),
-        usage: {
-          inputTokens: 10,
-          outputTokens: 4,
-          totalTokens: 17,
-          cacheReadTokens: 2,
-          cacheWriteTokens: 1,
-          reasoningTokens: 1,
-        },
-      }, { surfaceOp: 'append' }),
-      at(4, 'step/end', { turn: 1, step: 1 }),
-      at(5, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
-    ], true)
-
-    expect((node(snapshot(value), 'turn-tail')?.data as TurnTailChatData).tokenUsage).toBeUndefined()
-
-    value.prepend([
-      at(1, 'turn/start', { turn: 1 }),
-      at(2, 'step/start', { turn: 1, step: 1 }),
-    ], false)
-    value.flush()
-
-    expect((node(snapshot(value), 'turn-tail')?.data as TurnTailChatData).tokenUsage).toEqual({
-      uncachedInputTokens: 10,
-      outputTokens: 4,
-      totalTokens: 17,
-      cacheReadTokens: 2,
-      cacheWriteTokens: 1,
-      reasoningTokens: 1,
-      routes: [{ provider: 'fake', model: 'fake' }],
-    })
-  })
-
   it('replays inbox predecessors after prepend and reclassifies the dependent message as steering', () => {
     const value = assembler([
       at(3, 'user/message', textMessage('steer-1', 'change direction'), { surfaceOp: 'append' }),
@@ -3332,15 +3287,6 @@ describe('built-in conversation node Definitions', () => {
   })
 })
 
-
-it('retains a sign-out cancellation notice when reopening a partial turn', () => {
-  const value = assembler([
-    at(7, 'turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'hook', reason: 'deepseek-account/signed-out' } } }),
-  ], true)
-  expect(node(snapshot(value), 'turn-error')?.data).toMatchObject({
-    code: 'ACCOUNT_SIGNED_OUT', message: 'Stopped because you signed out of DeepSeek.',
-  })
-})
 
 it('reports a turn closed after its process exited as a stopped turn', () => {
   const value = assembler([

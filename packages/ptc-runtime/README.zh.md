@@ -22,7 +22,7 @@ kind: "package-group"
 <a id="packages"></a>
 ## 包
 
-这两个包共同提供程序执行能力；每个 README 描述其各自部分做什么。
+这两个包共同提供程序执行能力；每个 README 描述其各自部分做什么。两者都是测试夹具：`ptc-runtime` 是 `tool-registry-ptc` 注册表的执行约定，`spill-policy` 的测试在 `ptc-runtime-node` 上运行 PTC 程序，出厂 profile 一个都不挂载它们。
 
 | 包 | 角色 | ctx 键 |
 |---|---|---|

@@ -2,15 +2,21 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/account.md
-/deepseek-account:
-  en: 2302e2999588bac3
-  zh: 5e0ac058b50036dc
-/deepseek-account/request-credentials:
-  en: a5d0001547d8341f
-  zh: 0c553f214b9ce6ea
-/deepseek-account/embedded-platform-credentials:
-  en: 9a651d70acbe83a6
-  zh: 4624b0299f5fdd8e
-/deepseek-account/cordis-api/deepseek-account-events/deepseek-account-signed-out-emit:
-  en: 3065c17cb319f756
-  zh: e69c2692a109c38b
+/deepseek-request-authentication:
+  en: a4b27825249c493a
+  zh: 3cc884c38d3c8d65
+/deepseek-request-authentication/billing-order:
+  en: 971085f26dc41323
+  zh: e624b2c2e4874da3
+/deepseek-request-authentication/destination-binding:
+  en: d7407bc8b7a49d72
+  zh: 2d59d9cb2ce9dd8e
+/deepseek-request-authentication/candidates-and-authorization:
+  en: acf2e207406b4db8
+  zh: bcec62a8b2288be5
+/deepseek-request-authentication/failures:
+  en: 6af2671adb638a15
+  zh: d4354ffbececa76a
+/deepseek-request-authentication/cordis-api/ctx-deepseekauth-deepseekauth:
+  en: e1ae58538360ad4a
+  zh: e886a271e2b1375b

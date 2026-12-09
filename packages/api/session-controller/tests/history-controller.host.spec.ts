@@ -52,10 +52,10 @@ describe('HistoryController passive reads', () => {
     })
     const stream = f.history.observeProjections({ sessionId: f.session.id }, f.abort.signal)[Symbol.asyncIterator]()
     expect(await stream.next()).toMatchObject({ value: { type: 'ready' } })
-    receive?.(f.session, [{ key: 'title', val: 'new title' }, { key: 'goal', val: null }], SessionSeq(0))
+    receive?.(f.session, [{ key: 'title', val: 'new title' }, { key: 'workingDirectory', val: null }], SessionSeq(0))
     expect(await stream.next()).toEqual({
       done: false,
-      value: { type: 'projection', seq: 0, changes: [{ key: 'title', val: 'new title' }, { key: 'goal', val: null }] },
+      value: { type: 'projection', seq: 0, changes: [{ key: 'title', val: 'new title' }, { key: 'workingDirectory', val: null }] },
     })
     expect(observe).not.toHaveBeenCalled()
     f.abort.abort()

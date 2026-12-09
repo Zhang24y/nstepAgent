@@ -18,7 +18,6 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import PermissionPresetService from '@deepseek-ai/dsh-permission-presets'
-import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import ApprovalService from '@deepseek-ai/dsh-user-approval'
 import { omitsGeneratedPage } from '../../../settings/settings/tests/live-config.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -53,12 +52,6 @@ async function agentFor(ctx: Context, session: Session) {
   return { agent, inject }
 }
 
-async function mountAuto(ctx: Context) {
-  return ctx.plugin(Object.assign((pluginCtx: Context) => {
-    pluginCtx.permissionPresets.registerAuto(() => {})
-  }, { inject: ['permissionPresets'] }))
-}
-
 describe('permissions projection unit', () => {
   it('serves only the pinned new-session current value', async () => {
     const { ctx, session } = await harness()
@@ -88,51 +81,27 @@ describe('permissions projection unit', () => {
     expect(value).toEqual({ currentValue: 'custom' })
   })
 
-  it('publishes Auto only through the process catalog and never changes Session seq or projection', async () => {
+  it('serves the configured presets from the process catalog without touching the Session', async () => {
     const { ctx, session } = await harness()
     const beforeSeq = session.seq
     const beforeProjection = ctx.sessionProjections.snapshot(session)
-    const notifications: number[] = []
-    ctx.on('permission-presets/catalog-changed', () => { notifications.push(notifications.length + 1) })
-
-    expect(ctx.permissionPresets.catalog().options.map(option => option.value))
-      .toEqual(['workspace-write', 'danger-full-access'])
-    const fiber = await mountAuto(ctx)
-    expect(ctx.permissionPresets.catalog().options.map(option => option.value))
-      .toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
+    expect(ctx.permissionPresets.catalog()).toEqual({
+      options: [
+        {
+          value: 'workspace-write',
+          name: 'workspace-write',
+          description: 'Write inside the workspace and permitted temporary directories; wider retries require approval.',
+        },
+        {
+          value: 'danger-full-access',
+          name: 'danger-full-access',
+          description: 'Full file access without approval prompts.',
+        },
+      ],
+      defaultPreset: 'workspace-write',
+    })
     expect(session.seq).toBe(beforeSeq)
     expect(ctx.sessionProjections.snapshot(session)).toEqual(beforeProjection)
-
-    await fiber.dispose()
-    expect(ctx.permissionPresets.catalog().options.map(option => option.value))
-      .toEqual(['workspace-write', 'danger-full-access'])
-    expect(session.seq).toBe(beforeSeq)
-    expect(ctx.sessionProjections.snapshot(session)).toEqual(beforeProjection)
-
-    const reinstalled = await mountAuto(ctx)
-    expect(ctx.permissionPresets.catalog().options.map(option => option.value))
-      .toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
-    expect(notifications).toEqual([1, 2, 3])
-    await reinstalled.dispose()
-    expect(notifications).toEqual([1, 2, 3, 4])
-  })
-
-  it('contains synchronous and asynchronous catalog notification failures', async () => {
-    const { ctx } = await harness()
-    const warned = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
-    ctx.on('permission-presets/catalog-changed', () => { throw new Error('sync observer failed') })
-    ctx.on('permission-presets/catalog-changed', () => { throw 'sync non-error failed' })
-    // oxlint-disable-next-line typescript/no-misused-promises -- the runtime intentionally contains thenable listeners.
-    ctx.on('permission-presets/catalog-changed', () => Promise.reject(new Error('async observer failed')))
-    // oxlint-disable-next-line typescript/no-misused-promises -- the runtime intentionally contains thenable listeners.
-    ctx.on('permission-presets/catalog-changed', async () => { throw 'async non-error failed' })
-
-    const fiber = await mountAuto(ctx)
-    await vi.waitFor(() => { expect(warned).toHaveBeenCalledTimes(4) })
-    expect(warned).toHaveBeenCalledWith('permission: catalog-changed listener failed: sync non-error failed')
-    expect(warned).toHaveBeenCalledWith('permission: catalog-changed listener failed: async non-error failed')
-    expect(ctx.permissionPresets.names).toContain(AUTO_PRESET)
-    await fiber.dispose()
   })
 
   it('has no permissions key without the service, and drops it on unload (HMR safety)', async () => {
@@ -147,20 +116,6 @@ describe('permissions projection unit', () => {
 })
 
 describe('/permission command', () => {
-  it('lists and switches a contributed current-session preset', async () => {
-    const { ctx, session } = await harness()
-    await mountAuto(ctx)
-    const { agent } = await agentFor(ctx, session)
-    const listed = await ctx.commands.execute(agent, '/permission', [], new AbortController().signal)
-    expect(listed?.result).toEqual({
-      kind: 'success',
-      text: 'current preset workspace-write (available: workspace-write, danger-full-access, auto)',
-    })
-    const switched = await ctx.commands.execute(agent, '/permission auto', [], new AbortController().signal)
-    expect(switched?.result).toEqual({ kind: 'success', text: 'preset auto' })
-    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
-  })
-
   it('switches through permission.set and logs the lifecycle pair', async () => {
     const { ctx, session } = await harness()
     const { agent, inject } = await agentFor(ctx, session)

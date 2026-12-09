@@ -36,10 +36,8 @@ const SEATS = {
   'sidebar.workspaces': { kind: 'single', scope: 'root' }, 'sidebar.panellist': { kind: 'list', scope: 'root' },
   'settings.notice': { kind: 'single', scope: 'root' }, 'settings.section': { kind: 'list', scope: 'root' },
   'settings.models.footer': { kind: 'list', scope: 'root' }, 'settings.general.group.display.item': { kind: 'list', scope: 'root' },
-  'settings.general.group.updates.item': { kind: 'list', scope: 'root' },
-  'conversation.session.header.corner': { kind: 'single', scope: 'session' }, 'conversation.input.permission': { kind: 'single', scope: 'session' },
-  'conversation.input.model': { kind: 'single', scope: 'session' }, 'conversation.input.overlay': { kind: 'list', scope: 'session' },
-  'conversation.composer.dock': { kind: 'list', scope: 'session' }, 'conversation.chat.user.before': { kind: 'chain', scope: 'session' },
+  'conversation.session.header.corner': { kind: 'single', scope: 'session' },
+  'conversation.input.overlay': { kind: 'list', scope: 'session' }, 'conversation.chat.user.before': { kind: 'chain', scope: 'session' },
   'conversation.input.placeholder': { kind: 'chain', scope: 'session', inline: true },
   'tool.call.toolview': { kind: 'keyed', scope: 'session' }, 'conversation.chat.node': { kind: 'keyed', scope: 'session' },
   'conversation.chat.turnTail': { kind: 'list', scope: 'session' },
@@ -269,11 +267,8 @@ describe('the learning surfaces plugin', () => {
   it('takes the place of the coding product’s controls in a learning conversation and in Settings', async () => {
     const m = await mounted()
     const shadowed: readonly (readonly [string, string | undefined])[] = [
-      ['conversation.input.permission', undefined], ['conversation.input.model', undefined],
-      ['conversation.input.overlay', 'command-popup'], ['conversation.input.overlay', 'slash-menu'],
-      ['conversation.composer.dock', 'activity'], ['conversation.composer.dock', 'usage'],
-      ['settings.general.group.display.item', 'permission'], ['settings.general.group.display.item', 'transcript-view'],
-      ['settings.general.group.display.item', 'performance-usage'], ['settings.general.group.updates.item', 'current-version'],
+      ['conversation.input.overlay', 'slash-menu'],
+      ['settings.general.group.display.item', 'transcript-view'],
     ]
     for (const [seat, id] of shadowed) {
       const occupant = m.slots.entries(seat as never).find(item => item.options.id === id && item.component === Nothing)

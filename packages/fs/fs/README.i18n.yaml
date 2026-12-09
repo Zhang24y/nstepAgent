@@ -9,8 +9,8 @@
   en: c4c564fe43efe006
   zh: 736312b9959f58bc
 /deepseek-ai-dsh-fs/summary:
-  en: ac24e6ad53b50d3f
-  zh: b2489c715e5cf711
+  en: d9ac95601c4a31fd
+  zh: 204bb63d294e94f2
 /deepseek-ai-dsh-fs/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,8 +18,8 @@
   en: 130aa12ccf7a1752
   zh: 22d69bb7b5793fc9
 /deepseek-ai-dsh-fs/use-this-package/choosing-and-mounting-a-backend:
-  en: 8e2f904a21ba4dfb
-  zh: 76d9ce7503c84a5c
+  en: 6281ce762ff93d33
+  zh: 4d2a771bdab9fa45
 /deepseek-ai-dsh-fs/use-this-package/what-the-service-lets-you-do:
   en: 37170f96c2697d80
   zh: f4b409e6c1e67f8d
@@ -27,8 +27,8 @@
   en: 7e13d669ecc96d59
   zh: b5fe7ae65812d926
 /deepseek-ai-dsh-fs/understand-the-implementation/design-philosophy:
-  en: 955232f787df6d64
-  zh: ab572b040ab3554e
+  en: 3e242fd0d65657d7
+  zh: c8827c5236aab2b3
 /deepseek-ai-dsh-fs/understand-the-implementation/source-map:
   en: 8ab63fdfa9f95759
   zh: bb88918900d7458b
@@ -36,14 +36,14 @@
   en: 3cefede64907731c
   zh: 529ef3851c2fb5c1
 /deepseek-ai-dsh-fs/understand-the-implementation/the-fs-policy-events:
-  en: 9addf6fbfab04db1
-  zh: b29942be20c13558
+  en: 45e32e90f72f3501
+  zh: fe3d95c73a907008
 /deepseek-ai-dsh-fs/understand-the-implementation/invariants:
   en: 15b98bc9800b6eae
   zh: 434d9dd05fa1a332
 /deepseek-ai-dsh-fs/further-exploration:
-  en: faca30b042b7f72d
-  zh: e436ca4c5bbfd3e4
+  en: 9b571be283501cd7
+  zh: 806998ca8f5a9268
 /deepseek-ai-dsh-fs/model-experience:
   en: 8ef3a43a11a7e187
   zh: 0fee346e68f6e2ac

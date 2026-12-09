@@ -1,5 +1,5 @@
 ---
-description: "The nstepAgent profile bundle: the learning agent, its pages, this machine's model gateway as the default route with two direct GLM routes beside it, and the conversation presets, layered over the Web application, with the coding product's rows a learner never sees switched off; for maintainers of the learning product."
+description: "The nstepAgent profile bundle: the learning agent, its pages, this machine's model gateway as the default route with two direct GLM routes beside it, and the conversation presets, layered over the shared core and the browser application; for maintainers of the learning product."
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Launch `dsh nstep` to run nstepAgent, the personal learning agent this repository builds. The bundle changes the browser application in three places: it mounts the learning service and its pages, adds the model routes with this machine's own gateway as the default, and switches off the rows of the coding-agent product that a learner never sees. The `web` profile keeps the coding product unchanged.
+Launch `dsh nstep` to run nstepAgent, the personal learning agent this repository builds. The bundle adds three things to the browser application: it mounts the learning service and its pages, adds the model routes with this machine's own gateway as the default, and declares the conversation presets of the learning agent.
 
 ## Table of Contents
 
@@ -41,7 +41,7 @@ A patch replaces the whole `config` of the row it targets, so every entry of `co
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-`cordis.patch.yml` holds three kinds of entries. An `insert` mounts the learning service, its client plugin, and the provider rows: the gateway route, which asks for no key, and the two direct GLM routes, each of which names a credential. Configuration entries set what the learning product needs: the default model, a persona without the harness identity, the learning workspace, the preset registry's default, and the composer, sidebar, and workspace controls. Last come the rows switched off with `disabled: true`, each a control or a service of the coding-agent product.
+`cordis.patch.yml` holds two kinds of entries. An `insert` mounts the learning service, its client plugin, and the provider rows: the gateway route, which asks for no key, and the two direct GLM routes, each of which names a credential. Configuration entries set what the learning product needs: the default model, a persona without the harness identity, the learning workspace, the preset registry's default, and the composer, sidebar, and workspace controls. The two bundles under it carry only the rows this product runs.
 
 `presets/nstep.patch.yml` inserts the four presets `nstep-plain`, `nstep-goal`, `nstep-learn`, and `nstep-full`. The learning service mounts one of them on every agent it creates; `nstep-plain` is the registry default for a session that is not a learning conversation. The package's source entry carries no runtime interface.
 
@@ -49,7 +49,7 @@ A patch replaces the whole `config` of the row it targets, so every entry of `co
 
 | File | Role |
 |---|---|
-| [`cordis.patch.yml`](cordis.patch.yml) | The learning rows, the configuration, and the rows switched off |
+| [`cordis.patch.yml`](cordis.patch.yml) | The learning rows and the configuration |
 | [`presets/nstep.patch.yml`](presets/nstep.patch.yml) | The four conversation presets of the learning agent |
 | [`src/index.ts`](src/index.ts) | Bundle package entry |
 | [`tests/nstep-app.spec.ts`](tests/nstep-app.spec.ts) | Shipped files, inserted rows with their dependencies, presets, default model, and profile order |
@@ -90,7 +90,6 @@ A persona stays fixed for the life of its conversation, so its prefix is reused;
 
 - **The gateway route carries a fixed `Authorization` value** — pi-ai's OpenAI-compatible implementation refuses a route that has neither a stored key nor an `Authorization` header, and this machine's gateway checks no key. The value takes the place of a key: a gateway that checks keys needs the `headers` entry removed from the route and a credential named instead, with the key typed on the Models page.
 - **The default route is not probed** — the product reports the model as ready because the route lists it, so a gateway that is not running, or a key the provider refuses, fails the conversation that calls it. No test in this repository calls a live model; the route was verified by a scripted browser run against the gateway.
-- **The remote-connection settings page stays** — the Web application's page for reaching this installation from another device remains in Settings.
 
 <a id="dev-note"></a>
 ### Dev Note

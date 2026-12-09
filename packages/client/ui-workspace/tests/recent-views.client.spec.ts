@@ -169,7 +169,9 @@ describe('recently viewed Sessions', () => {
   it('neither counts nor evicts Sessions awaiting the user or holding an unread completion until they are read', () => {
     const ids = Array.from({ length: 13 }, (_, index) => sid(`u${index}`))
     const b = bench(ids)
-    b.setStatus(sid('u0'), { pendingInteraction: { key: 'question:1', kind: 'question', sessionId: sid('u0') } as SessionPendingInteraction })
+    b.setStatus(sid('u0'), {
+      pendingInteraction: { key: 'approval:1', kind: 'approval', sessionId: sid('u0') } as SessionPendingInteraction,
+    })
     b.setStatus(sid('u1'), { completionUnread: true })
     b.setStatus(sid('u2'), { completionUnread: true, completionFailed: true })
     b.visit(ids)

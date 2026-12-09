@@ -80,7 +80,7 @@ None; consumers own any request content.
 
 - **No typo tolerance** — a transposed or wrong letter (`pluign`) does not match; fuzzysort matches subsequences only.
 - **Dictionary copy matches one language** — client locale dictionaries resolve only the active language through `t()`, so lists whose labels come from them, such as built-in `/` commands and shortcut names, match those labels only in the current language. Their names still match in every language.
-- **Plugin market and file `@` search are separate** — the plugin market keeps its MiniSearch index on the Host, and file references keep their path ranking; both serve larger lists than this package targets.
+- **File `@` search is separate** — file references keep their path ranking and serve larger lists than this package targets.
 
 <a id="dev-note"></a>
 ### Dev Note

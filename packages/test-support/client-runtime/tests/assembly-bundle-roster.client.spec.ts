@@ -38,7 +38,7 @@ describe('webApp (the real web profile)', () => {
     const names = webApp.rows.map(row => row.name)
     expect(names).toContain('@deepseek-ai/dsh-client-ui-settings-general')
     expect(names).not.toContain('@deepseek-ai/dsh-llm') // Host only
-    expect(names).toContain('@deepseek-ai/dsh-client-ui-schedule')
+    expect(names).toContain('@deepseek-ai/dsh-client-ui-secret-mask')
     expect(names).not.toContain('@deepseek-ai/dsh-web-app') // Host runtime glue, its `/startup` row is a subpath
   })
 })
@@ -54,16 +54,6 @@ describe('nstepApp (the learning product over the web profile)', () => {
     expect(dangling).toEqual([])
     expect(names).toContain('@deepseek-ai/dsh-client-ui-learning')
     expect(names).toContain('@deepseek-ai/dsh-client-ui-chat')
-  })
-
-  it('drops the browser rows of the coding product the learning product neither shows nor runs', () => {
-    const names = nstepApp.rows.map(row => row.name)
-    for (const dropped of [
-      '@deepseek-ai/dsh-client-ui-schedule', '@deepseek-ai/dsh-client-ui-trajectory', '@deepseek-ai/dsh-client-ui-attachment',
-      '@deepseek-ai/dsh-client-ui-settings-account', '@deepseek-ai/dsh-client-ui-account-notifications',
-    ]) {
-      expect(names).not.toContain(dropped)
-    }
   })
 })
 

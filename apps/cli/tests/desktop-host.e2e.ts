@@ -4,7 +4,7 @@ import { fork } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { finished } from 'node:stream/promises'
 import { expect, it, onTestFinished } from 'vitest'
@@ -44,8 +44,8 @@ it.each([
   writeFileSync(join(modules, 'dsh', 'package.json'), '{"type":"module","exports":{"./profile-boot":"./profile-boot.js"}}')
   writeFileSync(join(modules, 'dsh', 'profile-boot.js'), `
     import { writeFileSync } from 'node:fs';
-    export function runProfile(options) {
-      process.send({ type: 'booting', packageManager: options.packageManager });
+    export function runProfile() {
+      process.send({ type: 'booting' });
       return new Promise((resolve, reject) => {
         const settle = () => {
           process.off('disconnect', settle);
@@ -63,9 +63,7 @@ it.each([
   `)
   const entry = join(root, 'index.js')
   copyFileSync(join(hostDirectory, 'lib', 'index.js'), entry)
-  const pnpm = join(root, 'bundled-pnpm.mjs')
-  const nodeBin = join(root, 'bin')
-  const child = fork(entry, [root, root, root, pnpm, nodeBin], { execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
+  const child = fork(entry, [root, root, root], { execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
   let stderr = ''
   child.stderr!.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk })
   const exited = new Promise<number | null>(resolve => child.once('exit', resolve))
@@ -78,29 +76,20 @@ it.each([
     rmSync(root, { recursive: true, force: true })
   })
   try {
-    const boot = await new Promise<{
-      packageManager: { command: string; args: string[]; env: Record<string, string> }
-    } | undefined>((resolve, reject) => {
+    const booting = await new Promise<boolean>((resolve, reject) => {
       child.on('message', (message) => {
         if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'starting') {
-          if (phase === 'credentials') { resolve(undefined); return }
+          if (phase === 'credentials') { resolve(false); return }
           child.send({ type: 'desktop-auth', secret: randomBytes(32).toString('base64url') }, (error) => {
             if (error !== null) reject(error)
           })
         }
-        if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'booting' && 'packageManager' in message) {
-          resolve(message as { packageManager: { command: string; args: string[]; env: Record<string, string> } })
-        }
+        if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'booting') resolve(true)
       })
       child.once('error', reject)
       child.once('exit', (code) => { reject(new Error(`Host exited before ${phase}: ${String(code)} ${stderr}`)) })
     })
-    if (phase === 'startup') {
-      expect(boot?.packageManager.command).toBe(process.execPath)
-      expect(boot?.packageManager.args).toEqual(['--expose-internals', pnpm])
-      expect(boot?.packageManager.env.ELECTRON_RUN_AS_NODE).toBe('1')
-      expect(boot?.packageManager.env.PATH).toBe(`${nodeBin}${delimiter}${process.env.PATH ?? ''}`)
-    }
+    if (phase === 'startup') expect(booting).toBe(true)
     if (event === 'disconnect') child.disconnect()
     else await new Promise<void>((resolve, reject) => {
       child.send(event === 'shutdown' ? { type: 'shutdown' } : { type: 'desktop-auth', secret: 'bad-secret' }, (error) => {

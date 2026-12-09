@@ -1,84 +1,15 @@
 /** Boot the materialized target runtime without access to a user's Harness profile. */
 
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
-import { fileURLToPath } from 'node:url'
-import { readPrimaryRuntime, workspaceDependencyPaths } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
 import { DesktopHostProcess } from '../src/host-process.ts'
-import { PRODUCT } from '../src/product.ts'
 import { createPluginProfile } from '../src/project-manager.ts'
 import type { DesktopRuntimeDescriptor } from '../src/runtime-tree.ts'
 
-const OFFICE_SKILLS = ['office']
-
-/** Services the probes after the route check use, and whether the product's profile provides each. */
-const PROFILE_SERVICES = {
-  officeKit: PRODUCT.officeDocuments, pluginManager: PRODUCT.pluginInstallation, skills: PRODUCT.officeDocuments,
-} as const
-type ProfileService = keyof typeof PROFILE_SERVICES
-
-/** How long a service the profile provides may take to answer after the Host is ready, and how often it is asked for. */
-const SERVICE_TIMEOUT = 30_000
-const SERVICE_INTERVAL = 500
-
 /**
- * Name the services whose presence differs from what the product's profile declares.
- * @param present - Whether each service answers in the running profile.
- * @returns The service names that differ; none when the profile provides what the product declares.
- */
-export function profileServiceDrift(present: Record<ProfileService, boolean>): ProfileService[] {
-  return (Object.keys(PROFILE_SERVICES) as ProfileService[]).filter(name => present[name] !== PROFILE_SERVICES[name])
-}
-
-/** Ask the running profile which of the probe services it provides. */
-async function probeServices(url: string, cookie: string): Promise<Record<ProfileService, boolean>> {
-  const response = await fetch(new URL('/desktop-smoke-services', url), { headers: { cookie } })
-  const present: Record<ProfileService, boolean> = await response.json()
-  return present
-}
-
-/**
- * Ask which probe services the running profile provides until that matches what the product declares.
- * A service the profile provides may still be starting, so its absence is waited for; a service the product
- * leaves out is a mismatch as soon as it answers.
- * @param url - The ready Host's page URL.
- * @param cookie - The Host's readiness cookie.
- * @returns Resolves when the profile provides what the product declares.
- * @throws Error naming both sides when a service the product leaves out answers or a declared one stays absent.
- */
-async function profileServicesMatch(url: string, cookie: string): Promise<void> {
-  const deadline = Date.now() + SERVICE_TIMEOUT
-  let present = await probeServices(url, cookie)
-  let drift = profileServiceDrift(present)
-  while (drift.length > 0 && !drift.some(service => present[service]) && Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, SERVICE_INTERVAL))
-    present = await probeServices(url, cookie)
-    drift = profileServiceDrift(present)
-  }
-  if (drift.length > 0) {
-    throw new Error(`desktop runtime: the profile provides ${JSON.stringify(present)} where the product declares ${JSON.stringify(PROFILE_SERVICES)}`)
-  }
-}
-
-/**
- * Require the bundled `office` skill to be listed and loaded with a nonempty body.
- * @param results - Host probe results; `bytes` is the loaded body length, 0 when unlisted or not loaded.
- * @throws Error listing every result when the bundled `office` skill is missing or empty.
- */
-export function assertOfficeSkillsLoadable(results: ReadonlyArray<{ readonly name: string; readonly bytes: number }>): void {
-  if (!OFFICE_SKILLS.every(name => results.some(skill => skill.name === name && skill.bytes > 0))) {
-    throw new Error(`desktop runtime: packaged Office skills are not loadable: ${JSON.stringify(results)}`)
-  }
-}
-
-/**
- * Check CLI package operations, Host startup, its frontend, and external plugins; check plugin installation,
- * packaged Office skill loading, and real Office rendering, conversion, and recalculation only for a product whose
- * profile provides them.
+ * Check Host startup, its frontend, and an external plugin.
  * @param root - Materialized dsh resources.
  * @param node - Prepared target Electron executable.
  * @param runtime - Verified resource descriptor.
@@ -101,7 +32,6 @@ export async function smokeDesktopRuntime(
   }
   const host = new DesktopHostProcess(node, root, profile, {
     environment: hostEnvironment, primaryRuntime: join(resourcesRuntime, 'primary-runtime'),
-    packageManager: { pnpm: join(resourcesRuntime, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'), nodeBin: join(resourcesRuntime, 'bin') },
   })
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -110,44 +40,6 @@ export async function smokeDesktopRuntime(
     const pluginName = 'desktop-runtime-smoke-plugin'
     const plugin = join(home, pluginName)
     mkdirSync(plugin, { recursive: true })
-    const installedName = 'desktop-installed-smoke-plugin'
-    const installedPlugin = join(home, installedName)
-    mkdirSync(installedPlugin)
-    writeFileSync(join(installedPlugin, 'package.json'), JSON.stringify({
-      name: installedName, version: '1.0.0', type: 'module', exports: './index.js', dsh: { bundle: { patch: './bundle.yml' } },
-    }))
-    writeFileSync(join(installedPlugin, 'index.js'), `
-export function apply(ctx) {
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/desktop-smoke-installed',
-    handler(_request, response) { response.end('installed plugin ready') } }))
-}
-`)
-    writeFileSync(join(installedPlugin, 'bundle.yml'), `- insert:\n    - id: ${installedName}\n      name: ${installedName}\n      inject: [webServer]\n`)
-    appendFileSync(join(profile, 'pnpm-workspace.yaml'), 'offline: true\nupdateNotifier: false\n')
-    const cli = join(root, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
-    const runCli = (args: string[]) => promisify(execFile)(node,
-      ['--expose-internals', cli, 'plugin', '--profile', 'desktop', ...args],
-      { cwd: home, env: { ...hostEnvironment, ELECTRON_RUN_AS_NODE: '1' }, timeout: 120_000, windowsHide: true })
-    await runCli(['add', `file:${installedPlugin}`, '--offline', '--ignore-scripts'])
-    const installedEntry = join(profile, 'node_modules', installedName, 'index.js')
-    if (readFileSync(installedEntry, 'utf8') !== readFileSync(join(installedPlugin, 'index.js'), 'utf8')) {
-      throw new Error('desktop runtime: CLI did not install the local plugin')
-    }
-    await runCli(['remove', installedName])
-    if (existsSync(installedEntry)) throw new Error('desktop runtime: CLI did not remove the local plugin')
-    console.log('desktop runtime: CLI offline plugin installation and removal passed')
-    const primary = join(resourcesRuntime, 'primary-runtime')
-    // The Office probes convert documents that the bundled Python writes first; a product without Office documents needs none.
-    const inputs: { extension: string; bytes: string }[] = []
-    if (PRODUCT.officeDocuments) {
-      const dependencies = workspaceDependencyPaths(primary, await readPrimaryRuntime(primary))
-      await promisify(execFile)(dependencies.python, ['-I', '-B',
-        fileURLToPath(new URL('../tests/fixtures/office-conversion-inputs.py', import.meta.url)), home],
-      { env: environment, timeout: 120_000, windowsHide: true })
-      for (const extension of ['docx', 'xlsx', 'pptx']) {
-        inputs.push({ extension, bytes: readFileSync(join(home, `input.${extension}`)).toString('base64') })
-      }
-    }
     const cordis = runtime.sharedPackages.find(entry => entry.name === '@deepseek-ai/cordis')
     if (cordis === undefined) throw new Error('desktop runtime: missing shared Cordis package')
     writeFileSync(join(plugin, 'package.json'), JSON.stringify({
@@ -156,88 +48,10 @@ export function apply(ctx) {
     }))
     writeFileSync(join(plugin, 'index.js'), `
 import { Context } from '@deepseek-ai/cordis'
-import { inspect } from 'node:util'
-import { readFile } from 'node:fs/promises'
 export function apply(ctx) {
   if (!(ctx instanceof Context)) throw new Error('desktop runtime: external plugin loaded another Cordis instance')
-  // The probes below use a service when they are asked for it; the profile provides it only if the product does.
-  const service = (name) => {
-    const value = ctx.get(name)
-    if (value === undefined) throw new Error('desktop runtime: the profile provides no ' + name)
-    return value
-  }
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/desktop-smoke',
     handler(_request, response) { response.end('plugin route ready') } }))
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/desktop-smoke-services',
-    handler(_request, response) {
-      response.end(JSON.stringify(Object.fromEntries(${JSON.stringify(Object.keys(PROFILE_SERVICES))}
-        .map(name => [name, ctx.get(name) !== undefined]))))
-    } }))
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/desktop-smoke-install',
-    async handler(_request, response) {
-      try {
-        response.end(JSON.stringify(await service('pluginManager').installBundle(${JSON.stringify(installedPlugin)})))
-      } catch (error) {
-        response.statusCode = 500
-        response.end(inspect(error, { depth: 5 }))
-      }
-    } }))
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/desktop-smoke-skills',
-    async handler(_request, response) {
-      try {
-        const names = ${JSON.stringify(OFFICE_SKILLS)}
-        const listed = new Set((await service('skills').list()).map(skill => skill.name))
-        const loaded = await Promise.all(names.map(async name => {
-          const skill = listed.has(name) ? await service('skills').get(name) : undefined
-          return { name, bytes: skill?.content.length ?? 0 }
-        }))
-        response.end(JSON.stringify(loaded))
-      } catch (error) {
-        response.statusCode = 500
-        response.end(inspect(error, { depth: 5 }))
-      }
-    } }))
-  for (const input of ${JSON.stringify(inputs)}) {
-    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/desktop-smoke-office/' + input.extension,
-      async handler(_request, response) {
-        try {
-          const bytes = Buffer.from(input.bytes, 'base64')
-          const result = await service('officeKit').convert({ extension: input.extension, priority: 'foreground',
-            source: { key: 'desktop-smoke-' + input.extension, version: 'fixture', bytes: bytes.length,
-              async read() { return { bytes, version: 'fixture' } } } })
-          response.end(Buffer.from(result.pdf))
-        } catch (error) {
-          response.statusCode = 500
-          response.end(inspect(error, { depth: 5 }))
-        }
-      } }))
-    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/desktop-smoke-office-operations/' + input.extension,
-      async handler(_request, response) {
-        try {
-          const bytes = Buffer.from(input.bytes, 'base64')
-          const source = (operation) => ({ key: 'desktop-smoke-' + operation + '-' + input.extension, version: 'fixture', bytes: bytes.length,
-            async read() { return { bytes, version: 'fixture' } } })
-          const officeKit = service('officeKit')
-          const rendered = await officeKit.renderImages({ extension: input.extension, source: source('images'),
-            maxImages: 4, maxPixels: 16777216, maxDimension: 8192, maxBytes: 64 * 1024 * 1024 })
-          const format = { docx: 'odt', xlsx: 'ods', pptx: 'odp' }[input.extension]
-          const converted = await officeKit.convertTo({ extension: input.extension, format,
-            source: source('convert'), output: { owner: 'desktop-smoke', name: 'converted.' + format } })
-          const recalculated = input.extension === 'xlsx'
-            ? await officeKit.recalculate({ extension: 'xlsx', format: 'xlsx', source: source('recalculate'),
-              output: { owner: 'desktop-smoke', name: 'recalculated.xlsx' } })
-            : undefined
-          response.end(JSON.stringify({
-            images: rendered.images.map(image => Buffer.from(image.png.subarray(0, 8)).toString('hex')),
-            converted: (await readFile(converted.path)).subarray(0, 4).toString('hex'),
-            recalculated: recalculated === undefined ? null : (await readFile(recalculated.path)).subarray(0, 4).toString('hex'),
-          }))
-        } catch (error) {
-          response.statusCode = 500
-          response.end(inspect(error, { depth: 5 }))
-        }
-      } }))
-  }
 }
 `)
     writeFileSync(join(plugin, 'bundle.yml'), '- insert:\n    - id: desktop-runtime-smoke-plugin\n      name: desktop-runtime-smoke-plugin\n      inject: [webServer]\n')
@@ -261,52 +75,6 @@ export function apply(ctx) {
     }
     const pluginResponse = await fetch(new URL('/desktop-smoke', ready.url), { headers: { cookie } })
     if (await pluginResponse.text() !== 'plugin route ready') throw new Error('desktop runtime: plugin HTTP route failed')
-    await profileServicesMatch(ready.url, cookie)
-    if (PRODUCT.pluginInstallation) {
-      const installation = await fetch(new URL('/desktop-smoke-install', ready.url), {
-        headers: { cookie }, signal: AbortSignal.timeout(120_000),
-      })
-      const installationResult = await installation.text()
-      const installed = await fetch(new URL('/desktop-smoke-installed', ready.url), { headers: { cookie } })
-      if (!installation.ok || !installed.ok || await installed.text() !== 'installed plugin ready') {
-        throw new Error(`desktop runtime: bundled pnpm plugin installation failed: ${installationResult}`)
-      }
-    } else {
-      console.log('desktop runtime: the product installs no plugins from the application; that probe is skipped')
-    }
-    if (PRODUCT.officeDocuments) {
-      const skills = await fetch(new URL('/desktop-smoke-skills', ready.url), { headers: { cookie }, signal: AbortSignal.timeout(120_000) })
-      if (!skills.ok) throw new Error(`desktop runtime: Office skill loading failed: ${await skills.text()}`)
-      const loadedSkills = await skills.json() as { name: string; bytes: number }[]
-      assertOfficeSkillsLoadable(loadedSkills)
-      console.log('desktop runtime: packaged Office skills listed and loaded')
-      for (const { extension } of inputs) {
-        const converted = await fetch(new URL(`/desktop-smoke-office/${extension}`, ready.url), {
-          headers: { cookie }, signal: AbortSignal.timeout(120_000),
-        })
-        if (!converted.ok) throw new Error(`desktop runtime: ${extension} conversion failed: ${await converted.text()}`)
-        const pdf = Buffer.from(await converted.arrayBuffer())
-        if (!/^%PDF-\d\.\d/u.test(pdf.subarray(0, 8).toString())
-          || !pdf.subarray(-1024).toString().trimEnd().endsWith('%%EOF')) {
-          throw new Error(`desktop runtime: invalid ${extension} PDF output`)
-        }
-      }
-      for (const { extension } of inputs) {
-        const operations = await fetch(new URL(`/desktop-smoke-office-operations/${extension}`, ready.url), {
-          headers: { cookie }, signal: AbortSignal.timeout(240_000),
-        })
-        if (!operations.ok) throw new Error(`desktop runtime: ${extension} Office operations failed: ${await operations.text()}`)
-        const result = await operations.json() as { images: string[]; converted: string; recalculated: string | null }
-        // PNG images, then ZIP containers for OpenDocument and XLSX outputs.
-        if (result.images.length === 0 || result.images.some(signature => signature !== '89504e470d0a1a0a')
-          || result.converted !== '504b0304' || (extension === 'xlsx' ? result.recalculated !== '504b0304' : result.recalculated !== null)) {
-          throw new Error(`desktop runtime: invalid ${extension} Office operation output: ${JSON.stringify(result)}`)
-        }
-      }
-      console.log('desktop runtime: DOCX, XLSX, PPTX to PDF, image rendering, conversion, and recalculation passed')
-    } else {
-      console.log('desktop runtime: the product handles no Office documents; those probes are skipped')
-    }
   } finally {
     clearTimeout(timer)
     try { await host.stop() } finally {

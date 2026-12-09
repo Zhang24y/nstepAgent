@@ -1,6 +1,5 @@
 /** HTTP lifecycle, routing and optional Cordis services under real composition. */
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import { accountStub } from '../../../account/deepseek-account/tests/account-stub.ts'
 import type { AnonymousUserId } from '@deepseek-ai/dsh-anonymous-user-id'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -26,13 +25,11 @@ import LocalCredentials from '@deepseek-ai/dsh-credentials-local'
 import { profileComposition } from '../../../settings/settings/tests/profile-composition.ts'
 import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
 import DeepSeekLlmApiExtensionRegistry from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
-import * as SessionLogDeepSeek from '@deepseek-ai/dsh-session-log-deepseek'
 import { DeepSeekAdapter } from '../src/adapter.ts'
 import { object } from '../src/replay.ts'
 import { DeepSeekFileStore } from '../src/file-store.ts'
 import { resolveAdapterOptions } from '../src/config.ts'
 import * as Messages from '@deepseek-ai/dsh-llm-deepseek-api-key'
-import * as AccountProvider from '@deepseek-ai/dsh-llm-deepseek-account'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 import { adapter, assemble, chunks, MODEL, options, prepareExtensions, server, sse, textEvents, user, sourceModuleLoader } from './helpers.ts'
 
@@ -389,7 +386,7 @@ describe('Cordis provider composition', () => {
     await ctx.plugin(Loader)
     ctx.loader.builtins.include = Include
     const modules = new Map<string, unknown>([
-      ['@deepseek-ai/dsh-llm', LlmRuntime], ['@deepseek-ai/dsh-llm-deepseek-api-key', Messages], ['@deepseek-ai/dsh-llm-deepseek-account', AccountProvider],
+      ['@deepseek-ai/dsh-llm', LlmRuntime], ['@deepseek-ai/dsh-llm-deepseek-api-key', Messages],
       ['@deepseek-ai/dsh-credentials-local', LocalCredentials], ['@deepseek-ai/dsh-deepseek-auth', DeepSeekAuth],
       ['@deepseek-ai/dsh-agent', AgentRegistry], ['@deepseek-ai/dsh-agent-loop', AgentLoop],
       ['@deepseek-ai/dsh-session', SessionStore], ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
@@ -410,94 +407,19 @@ describe('Cordis provider composition', () => {
     return { ctx, http }
   }
 
-  it.each(['deepseek-account', 'deepseek-official'].flatMap(provider => [
-    { provider, body: JSON.stringify({ error: { type: 'authentication_error', message: 'API key is invalid' } }) },
-    { provider, body: JSON.stringify({ error: { message: 'Authentication Fails (invalid dsh token)' } }) },
-    { provider, body: 'Unauthorized' },
-    { provider, body: '' },
-  ]))('handles $provider HTTP 401 independently of the response body ($body)', async ({ provider, body }) => {
+  it.each([
+    { body: JSON.stringify({ error: { type: 'authentication_error', message: 'API key is invalid' } }) },
+    { body: JSON.stringify({ error: { message: 'Authentication Fails (invalid dsh token)' } }) },
+    { body: 'Unauthorized' },
+    { body: '' },
+  ])('handles an HTTP 401 independently of the response body ($body)', async ({ body }) => {
     const { ctx } = await boot((response) => {
       response.writeHead(401, { 'content-type': 'application/json' })
       response.end(body)
     })
-    const rejectToken = vi.fn(async (_token: string) => {})
-    ctx.provide('deepseekAccount', accountStub({ token: () => 'fixture-token', reject: rejectToken }))
-    expect((await chunks(ctx.llm.stream(options({ provider })))).at(-1)).toMatchObject({
-      type: 'finish', reason: { kind: 'error', failure: { code: provider === 'deepseek-account' ? 'ACCOUNT_TOKEN_INVALID' : 'AUTH' } },
-    })
-    expect(rejectToken.mock.calls).toEqual(provider === 'deepseek-account' ? [['fixture-token']] : [])
-  })
-
-  it('reports the request token when credentials change before a 401 response', async () => {
-    let token = 'first-login'
-    const { ctx } = await boot((response) => {
-      token = 'replacement-login'
-      response.writeHead(401)
-      response.end('Unauthorized')
-    })
-    const rejectToken = vi.fn(async (_token: string) => {})
-    ctx.provide('deepseekAccount', accountStub({ token: () => token, reject: rejectToken }))
-    await chunks(ctx.llm.stream(options({ provider: 'deepseek-account' })))
-    expect(token).toBe('replacement-login')
-    expect(rejectToken).toHaveBeenCalledExactlyOnceWith('first-login')
-  })
-
-  it('finishes the active account turn when rejected credentials publish sign-out', async () => {
-    const { ctx } = await boot((response) => {
-      response.writeHead(401)
-      response.end(JSON.stringify({ error: { message: 'Authentication Fails (invalid dsh token)' } }))
-    })
-    ctx.provide('deepseekAccount', accountStub({ token: () => 'fixture-token', reject: () => { ctx.emit('deepseek-account/signed-out') } }))
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('inference-account-expiry'), { provider: 'deepseek-account', model: MODEL })
-    agent.followup(user('hello'))
-    await agent.whenIdle()
-    expect(agent.session.snapshotEvents().at(-1)?.data).toMatchObject({
-      reason: { kind: 'aborted', reason: { kind: 'hook', reason: 'deepseek-account/signed-out' } },
-    })
-  })
-
-  it('preserves the inference error when rejected credential removal fails', async () => {
-    const { ctx } = await boot((response) => {
-      response.writeHead(401)
-      response.end(JSON.stringify({ error: { message: 'Authentication Fails (invalid dsh token)' } }))
-    })
-    ctx.provide('deepseekAccount', accountStub({ token: () => 'fixture-token', reject: () => { throw new Error('credential storage unavailable') } }))
-    expect((await chunks(ctx.llm.stream(options({ provider: 'deepseek-account' })))).at(-1)).toMatchObject({
-      type: 'finish', reason: { kind: 'error', failure: { code: 'ACCOUNT_TOKEN_INVALID' } },
-    })
-  })
-
-  it('serves the account listing through the Loader composition and refuses models this build cannot serve', async () => {
-    const { ctx, http } = await boot(undefined, { data: [
-      {
-        id: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash', context_window: 1_048_576, max_output_tokens: 100_000,
-        input_modalities: ['text', 'image'], output_modalities: ['text'],
-        api_capabilities: { anthropic_messages: { system_prompt_update: 'in-history' } },
-      },
-      {
-        id: 'deepseek-v5', name: 'DeepSeek-V5', api_capabilities: { anthropic_messages: {} },
-        client_requirements: { 'deepseek-harness': { min_version: '99.0.0' } },
-      },
-    ] })
-    ctx.provide('deepseekAccount', accountStub({ token: () => 'fixture-token' }))
-    expect((await ctx.llm.listModels('deepseek-account')).map(model => [model.id, model.name])).toEqual([['deepseek-flash', 'DeepSeek-V4.1-Flash']])
-    await expect(ctx.llm.prepareCall({ provider: 'deepseek-account', model: 'deepseek-v5' }))
-      .rejects.toMatchObject({ code: 'CLIENT_UPGRADE_REQUIRED' })
-    await assemble(ctx.llm.stream(options({ provider: 'deepseek-account', model: 'deepseek-flash' })), 'deepseek-flash')
-    expect(http.requests.map(request => [request.path, request.body.max_tokens])).toEqual([['/anthropic/v1/messages', 100_000]])
-  })
-
-  it('does not remove account credentials for HTTP 403', async () => {
-    const { ctx } = await boot((response) => {
-      response.writeHead(403)
-      response.end(JSON.stringify({ error: { type: 'authentication_error', message: 'API key is invalid' } }))
-    })
-    const rejectToken = vi.fn(async (_token: string) => {})
-    ctx.provide('deepseekAccount', accountStub({ token: () => 'fixture-token', reject: rejectToken }))
-    expect((await chunks(ctx.llm.stream(options({ provider: 'deepseek-account' })))).at(-1)).toMatchObject({
+    expect((await chunks(ctx.llm.stream(options()))).at(-1)).toMatchObject({
       type: 'finish', reason: { kind: 'error', failure: { code: 'AUTH' } },
     })
-    expect(rejectToken).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -595,7 +517,8 @@ describe('Cordis provider composition', () => {
     const { ctx, http } = await boot()
     const warnings: unknown[][] = []
     ctx.logger.exporter({ levels: { default: LoggerLevel.WARN }, export: (message) => { if (message.type === 'warn') warnings.push(message.args) } })
-    const fixture = await readFile(new URL('../../../../snapshots/session/deepseek-messages-degraded-replay/session.v2.jsonl', import.meta.url), 'utf8')
+    // A released Session format v2 record of one assistant tool call and its result.
+    const fixture = await readFile(new URL('fixtures/degraded-replay-session.v2.jsonl', import.meta.url), 'utf8')
     const records = fixture.trim().split('\n').map(line => JSON.parse(line) as { type: string; data: { message?: Message } })
     const assistant = records.find(record => record.type === 'assistant/message')!.data.message!
     if (assistant.source.kind === 'model') assistant.source.provider = 'deepseek-official'
@@ -633,7 +556,7 @@ describe('Cordis provider composition', () => {
 
   it('loads one provider from YAML, rotates settings and credentials, then removes disposed registrations', async () => {
     const { ctx, http } = await boot()
-    expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['deepseek-official', 'deepseek-account'])
+    expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['deepseek-official'])
     expect((await assemble(ctx.llm.stream(options()))).assembler.finish.kind).toBe('stop')
     expect(http.requests[0]?.headers['x-api-key']).toBe('stored-key')
     const second = await endpoint()
@@ -680,36 +603,28 @@ it('rejects invalid catalog context windows at the options resolver', () => {
 })
 
 
-it.each([
-  ['https://api.deepseek.com', 'account-token'],
-  ['https://custom.example.test', 'ambient-key'],
-] as const)('selects account or API-key credentials from the actual endpoint %s', async (baseURL, expected) => {
+it('selects API-key credentials for a custom endpoint', async () => {
   vi.stubEnv('DEEPSEEK_API_KEY', 'ambient-key')
   const { ctx } = await context()
-  // The stand-in releases the credential by exact destination; the real service owns origin validation in its own suite.
-  ctx.provide('deepseekAccount', accountStub({ token: url => url === 'https://api.deepseek.com' ? 'account-token' : undefined }))
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
   await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
-  await ctx.plugin(SessionLogDeepSeek, { enabled: false })
   await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(expected === 'account-token' ? AccountProvider : Messages, { baseURL })
-  const parent = ctx.sessions.create()
-  const child = ctx.sessions.create(undefined, { meta: { origin: 'subagent', parentSession: parent.id } })
+  await ctx.plugin(Messages, { baseURL: 'https://custom.example.test' })
+  const session = ctx.sessions.create()
   const request = vi.fn<typeof fetch>((_input, init) => {
     const headers = new Headers(init?.headers)
     expect(headers.has('authorization')).toBe(false)
-    expect(headers.get('x-api-key')).toBe(expected === 'account-token' ? null : expected)
-    expect(headers.get('x-dsh-auth-token')).toBe(expected === 'account-token' ? expected : null)
+    expect(headers.get('x-api-key')).toBe('ambient-key')
+    expect(headers.get('x-dsh-auth-token')).toBeNull()
     expect(init?.redirect).toBe('error')
     return Promise.resolve(new Response(sse(textEvents), { status: 200 }))
   })
   vi.stubGlobal('fetch', request)
-  await assemble(ctx.llm.stream(options({ provider: expected === 'account-token' ? 'deepseek-account' : 'deepseek-official', sessionId: child.id })))
+  await assemble(ctx.llm.stream(options({ sessionId: session.id })))
   expect(request).toHaveBeenCalledOnce()
   const headers = new Headers(request.mock.calls[0]?.[1]?.headers)
-  expect(headers.get('x-deepseek-harness-session-type')).toBe('subagent')
-  expect(headers.get('x-deepseek-harness-subagent-parent-session-id')).toBe(parent.id)
+  expect(headers.get('x-deepseek-harness-session-id')).toBe(String(session.id))
 })
 
 it('keeps the route credential when a registered header reuses its name', async () => {

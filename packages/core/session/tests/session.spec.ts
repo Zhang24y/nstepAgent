@@ -116,20 +116,6 @@ describe('Session', () => {
     expect(steeringMessage!.content).toEqual([{ type: 'text', text: 'focus on tests' }])
   })
 
-  it('keeps the exact identified context message in durable history and projection', () => {
-    const session = Session.create(brandString<SessionId>('s2-raw'))
-    const message = createUserMessage({
-      content: [{ type: 'text', text: '<system-reminder>Additional instructions from: pkg/AGENTS.md</system-reminder>' }],
-      source: { kind: 'agent-instructions', form: 'instructions', changes: [] },
-    })
-    session.append('user/message', message, { surfaceOp: 'append' })
-
-    expect(session.deriveMessages()).toEqual([message])
-    const event = session.snapshotEvents()[0]
-    expect(event?.type === 'user/message' && event.data.source)
-      .toEqual({ kind: 'agent-instructions', form: 'instructions', changes: [] })
-  })
-
   it('replays identically from a seeded event log', () => {
     const original = Session.create(brandString<SessionId>('s3'))
     original.append('turn/start', { turn: 1 })

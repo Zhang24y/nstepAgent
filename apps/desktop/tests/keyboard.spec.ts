@@ -36,7 +36,7 @@ vi.mock('electron', () => ({ ipcMain: ipc, BrowserWindow: overlays.Window, WebCo
   setDisplayMediaRequestHandler: vi.fn(), on: vi.fn(), webRequest: { onBeforeRequest: vi.fn() },
 }) } }))
 const { installDesktopShortcuts } = await import('../src/keyboard.ts')
-const { DesktopUpdateOverlays } = await import('../src/update-overlay.ts')
+const { DesktopShellDialogOverlays } = await import('../src/shell-dialog-overlay.ts')
 afterEach(() => { vi.clearAllMocks() })
 
 type FrameFixture = { url: WebFrameMain['url']; name: WebFrameMain['name']; parent: FrameFixture | null }
@@ -73,8 +73,8 @@ async function fixture(platform: 'macos' | 'windows' | 'linux' = 'macos') {
     isFocused: vi.fn(() => true), isEnabled: vi.fn(() => true), close: vi.fn() })
   let current: WindowFixture | undefined = window
   const updateMenu = vi.fn()
-  const updateOverlays = new DesktopUpdateOverlays()
-  const keyboard = installFixture(() => current, root, platform, updateMenu, window => updateOverlays.input(window))
+  const dialogOverlays = new DesktopShellDialogOverlays()
+  const keyboard = installFixture(() => current, root, platform, updateMenu, window => dialogOverlays.input(window))
   keyboard.attach(current)
   onTestFinished(() => { keyboard.dispose() })
   const handlers = new Map<string, (event: InvokeFixture, ...args: unknown[]) => unknown>(
@@ -84,11 +84,11 @@ async function fixture(platform: 'macos' | 'windows' | 'linux' = 'macos') {
   const definitions: readonly ShortcutDefinition[] = [
     { id: 'sidebar.left.toggle' as ShortcutCommandId, defaults: desktopDefaults({ code: 'KeyB', modifiers: ['primary'] }) },
   ]
-  return { keyboard, window, updateOverlays, contents, frame, event, handlers, call, definitions, updateMenu,
+  return { keyboard, window, dialogOverlays, contents, frame, event, handlers, call, definitions, updateMenu,
     detach: () => { current = undefined } }
 }
 
-function updateOverlayFixture(f: Awaited<ReturnType<typeof fixture>>) {
+function dialogOverlayFixture(f: Awaited<ReturnType<typeof fixture>>) {
   const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
   onTestFinished(() => { platform.mockRestore() })
   const parent: WindowFixture & Pick<BrowserWindow, 'getContentBounds'> = Object.assign(f.window, {
@@ -97,7 +97,7 @@ function updateOverlayFixture(f: Awaited<ReturnType<typeof fixture>>) {
   })
   Object.assign(f.contents, { insertCSS: vi.fn(async () => 'blur'), removeInsertedCSS: vi.fn(async () => {}) })
   return () => {
-    const overlay = f.updateOverlays.create(parent as BrowserWindow, 'test-overlay-preload')
+    const overlay = f.dialogOverlays.create(parent as BrowserWindow, 'test-overlay-preload')
     onTestFinished(() => { if (!overlay.isDestroyed()) overlay.destroy() })
     return overlay
   }
@@ -125,9 +125,9 @@ it('mirrors only successful bindings, suppresses recording menus, and invalidate
   expect((await f.call<ShortcutSaveResult>(DESKTOP_IPC.shortcutsEdit, { type: 'reset-all' }, saved.snapshot.revision)).status).toBe('stale')
 })
 
-it('blocks macOS shortcuts while an update overlay loads and clears held and consumed keys before dismissal', async () => {
+it('blocks macOS shortcuts while a shell dialog overlay loads and clears held and consumed keys before dismissal', async () => {
   const f = await fixture()
-  const open = updateOverlayFixture(f)
+  const open = dialogOverlayFixture(f)
   const snapshot = await f.call<ShortcutConfigSnapshot>(DESKTOP_IPC.shortcutsGet, [
     { id: 'page.close', defaults: { 'desktop:macos': { code: 'KeyA', secondCode: 'KeyB', modifiers: [] } } },
     { id: 'sidebar.left.toggle', defaults: desktopDefaults({ code: 'KeyK', modifiers: ['primary'] }) },
@@ -721,7 +721,7 @@ it.each([
   expect(f.contents.send).not.toHaveBeenCalled()
   f.window.isEnabled.mockReturnValue(true)
 
-  const overlay = updateOverlayFixture(f)()
+  const overlay = dialogOverlayFixture(f)()
   ;(f.keyboard.settingsMenuItem('Settings…', true, focusWindow).click as () => void)()
   expect(focusWindow).not.toHaveBeenCalled()
   expect(f.contents.send).not.toHaveBeenCalled()

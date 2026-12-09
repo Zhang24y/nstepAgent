@@ -18,13 +18,10 @@ import {
 } from '../src/client/chat/MessageItem.tsx'
 import { AssistantMarkdown } from '../src/client/chat/AssistantMarkdown.tsx'
 import { useDetailedPresentation } from './presentation-fixture.client.ts'
-import { unusedImageLoader } from './reasoning-component-fixture.tsx'
 import { createUserContentFixture } from './user-content-component-fixture.tsx'
 import { useDisclosure } from '../src/client/chat/use-disclosure.ts'
 import { useSearchableHidden } from '../src/client/chat/searchable-hidden.ts'
-import { ActivityPill, UsagePill, type StatPillProps } from '../src/client/chat/StatsPills.tsx'
 import { zh } from '../src/client/locale.ts'
-import { chatSnapshotFixture } from './chat-snapshot-fixture.client.ts'
 
 afterEach(() => {
   cleanup()
@@ -33,7 +30,6 @@ afterEach(() => {
 })
 
 const t: ChatNodeViewProps['t'] = makeTranslate(zh, commonZh)
-const renderUserImages: Parameters<ReturnType<typeof createUserContentFixture>>[1] = () => null
 const userSlots: PropsRenderSlots<'conversation.chat.user.before'> = {
   renderSlot: () => null,
   renderSlotChain: (_key, _owner, opts) => opts?.fallback ?? null,
@@ -52,9 +48,7 @@ const useDetachedChat: ChatNodeViewProps['useChat'] = bindSnapshotSelector({
 interface MessageItemProps {
   readonly node: ConversationNode
   readonly t: ChatNodeViewProps['t']
-  readonly openCompaction?: React.ComponentProps<typeof CompactionNodeView>['openCompaction']
   readonly referenceLabels?: readonly string[]
-  readonly skillNames?: readonly string[]
   /** Whether the retry chain's owning turn ended with an error. */
   readonly retryFailed?: boolean
   /** Whether the latest retried request is still in flight. */
@@ -65,7 +59,7 @@ interface MessageItemProps {
 
 /** Legacy-node fixture adapter for the independently registered renderers. */
 function MessageItem({
-  node, t: translate, openCompaction, referenceLabels, skillNames,
+  node, t: translate, referenceLabels,
   retryFailed = false, retryInFlight = false, stepRunsGrouped = false,
 }: MessageItemProps) {
   const kind = node.kind === 'assistant' ? 'assistant-step' : node.kind
@@ -79,20 +73,16 @@ function MessageItem({
     visibility: 'visible',
     data: node.kind === 'model-retry'
       ? { attempts: [node], current: node, inFlight: retryInFlight, failed: retryFailed }
-      : (node.kind === 'user' || node.kind === 'steering') && (referenceLabels !== undefined || skillNames !== undefined)
-        ? {
-          ...node,
-          ...(referenceLabels === undefined ? {} : { referenceLabels }),
-          ...(skillNames === undefined ? {} : { skillNames }),
-        }
+      : (node.kind === 'user' || node.kind === 'steering') && referenceLabels !== undefined
+        ? { ...node, referenceLabels }
         : node,
   }
   const renderUserFactory: ChatNodeViewProps['renderFactorySlot'] = (name, input) => {
     if (name !== 'conversation.chat.user.content') throw new Error(`Unexpected user Factory: ${name}`)
-    return renderUserContent(input as UserContentInput, renderUserImages, translate)
+    return renderUserContent(input as UserContentInput, translate)
   }
   const props: Partial<Omit<ChatNodeViewProps, 'node'>> & { node: ChatConversationViewNode } = {
-    node: viewNode, t: translate, loadImage: unusedImageLoader, renderFactorySlot: renderUserFactory,
+    node: viewNode, t: translate, renderFactorySlot: renderUserFactory,
     openFile: vi.fn(), useChat: useDetachedChat, stepRunsGrouped,
   }
   switch (node.kind) {
@@ -103,8 +93,7 @@ function MessageItem({
     case 'context':
       return <ContextMessageNodeView {...props as ChatNodeViewProps<'context'>} />
     case 'compaction':
-      return <CompactionNodeView {...props as ChatNodeViewProps<'compaction'>}
-        openCompaction={openCompaction ?? vi.fn()} useCompactionPreview={select => select(openCompaction !== undefined)} />
+      return <CompactionNodeView {...props as ChatNodeViewProps<'compaction'>} />
     case 'model-retry':
       return <RetryNodeView {...props as ChatNodeViewProps<'model-retry'>} />
     case 'unknown':
@@ -152,38 +141,6 @@ describe('MessageItem arms', () => {
     expect(view.container.querySelector('[data-ref-chip="session"]')?.textContent).toBe('Research notes')
     expect(view.getByText('what changed?')).toBeTruthy()
     expect(view.getByText('引用会话 · Research notes')).toBeTruthy()
-  })
-
-  it('renders no-extension paths as files and leaves sentence punctuation outside the reference', () => {
-    const view = render(
-      <MessageItem t={t} node={{
-        kind: 'user',
-        seq: 1,
-        time: 1_000,
-        content: [{ type: 'text', text: 'Read @Dockerfile and @src/README.md, please.' }] as never,
-        source: null,
-      }} />,
-    )
-    const files = [...view.container.querySelectorAll('[data-ref-chip="file"]')]
-    expect(files.map(file => file.textContent)).toEqual(['Dockerfile', 'README.md'])
-    expect(files.every(file => file.querySelector('svg') !== null)).toBe(true)
-    expect(view.container.textContent).toContain('README.md, please.')
-  })
-
-  it('decorates a slash token as a skill chip only when the step resolved that skill', () => {
-    const message = {
-      kind: 'user' as const,
-      seq: 1,
-      time: 1_000,
-      content: [{ type: 'text', text: '/123 then /demo-skill go' }] as never,
-      source: null,
-    }
-    const plain = render(<MessageItem t={t} node={message} />)
-    expect(plain.container.querySelectorAll('[data-ref-chip]').length).toBe(0)
-    const resolved = render(<MessageItem t={t} node={message} skillNames={['demo-skill']} />)
-    const chips = [...resolved.container.querySelectorAll('[data-ref-chip="skill"]')]
-    expect(chips.map(chip => chip.textContent)).toEqual(['/demo-skill'])
-    expect(resolved.container.textContent).toContain('/123 then ')
   })
 
   it('user bubbles expose clock / copy and neither branch nor edit; copy writes the text', () => {
@@ -776,7 +733,6 @@ describe('MessageItem arms', () => {
     // reach it, and the row marker must not claim a form that did not render.
     const cases = [
       { form: 'snapshot', source: { kind: 'plugin', form: 'snapshot', sections: 'not-a-list' }, label: 'plugin' },
-      { form: 'relay', source: { kind: 'agent-message', form: 'relay' }, label: 'agent-message' },
       { form: 'recall', source: { kind: 'session-reference', form: 'recall', references: [{ label: 'x' }] }, label: 'session-reference' },
     ] as const
     for (const { form, source, label } of cases) {
@@ -887,40 +843,32 @@ describe('MessageItem arms', () => {
     [{ status: 'ended', error: 'Failure\nDetails' }, 'error', 'Failure Details'],
   ] as const)('renders automatic compaction progress %j', (progress, state, summary) => {
     const node = { data: { kind: 'compaction-progress', ...progress } }
-    const view = render(<CompactionNodeView {...{ node, t } as ChatNodeViewProps<'compaction'>}
-      useCompactionPreview={select => select(false)} openCompaction={vi.fn()} />)
+    const view = render(<CompactionNodeView {...{ node, t } as ChatNodeViewProps<'compaction'>} />)
     expect(view.container.querySelector(`[data-state="${state}"]`)).toBeTruthy()
     expect(view.getByText(summary)).toBeTruthy()
   })
 
-  it('a compaction marker opens its summary seq in the Sidebar and never shows the framed checkpoint', () => {
-    const openCompaction = vi.fn<(seq: number, signal: AbortSignal) => Promise<string | null>>(async () => null)
+  it('a compaction marker shows its counts and never shows the framed checkpoint', () => {
     const view = render(
-      <MessageItem t={t} openCompaction={openCompaction} node={{
+      <MessageItem t={t} node={{
         kind: 'compaction', seq: 5, summaryEventSeq: 4, time: 1_000,
         shadowedItemCount: 16,
         shadowedTokenCount: 11_309,
       }}
       />,
     )
-    const row = view.getByRole('button', { name: /上下文已压缩.*在侧栏查看压缩摘要/ })
-    expect(row).toHaveProperty('disabled', false)
-    expect(row.getAttribute('aria-expanded')).toBeNull()
+    expect(view.container.querySelector('[data-compaction-seq="5"]')).not.toBeNull()
     expect(view.getByText('已压缩 16 条历史记录（约 11309 tokens）')).toBeTruthy()
-    fireEvent.click(row)
-    expect(openCompaction).toHaveBeenCalledExactlyOnceWith(4, expect.any(AbortSignal))
     expect(view.container.querySelector('[class*="compactionBody"]')).toBeNull()
   })
 
-  it('a marker without a Sidebar opener is disabled and keeps neutral copy without counts', () => {
+  it('a marker without structured counts keeps neutral copy', () => {
     const view = render(<MessageItem t={t} node={{
       kind: 'compaction', seq: 6, summaryEventSeq: 5, time: 1_000, shadowedItemCount: null, shadowedTokenCount: null,
     }} />)
-    const row = view.getByRole('button', { name: /上下文已压缩/ })
-    expect(row).toHaveProperty('disabled', true)
+    expect(view.container.querySelector('[data-compaction-seq="6"]')).not.toBeNull()
     expect(view.getByText('较早的历史已压缩为摘要')).toBeTruthy()
-    expect(view.queryByText('在侧栏查看压缩摘要')).toBeNull()
-    fireEvent.click(row)
+    expect(view.getByText('上下文已压缩')).toBeTruthy()
   })
 
   it('collapses retry details behind the durable model retry status', () => {
@@ -1181,72 +1129,8 @@ describe('small branch tails', () => {
         t={t}
         blocks={[{ kind: 'reasoning', text: 'one-liner' }]}
         streaming={false}
-        loadImage={unusedImageLoader}
       />,
     )
     expect(view.getByText('one-liner')).toBeTruthy()
-  })
-
-  it('composer stats omit the cache-hit segment when no input accounting exists at all', () => {
-    // Cache hit is null only when all three prompt buckets are zero (pure
-    // output accounting) — any billed input makes it a real 0%.
-    const nodes = [{
-      kind: 'assistant', seq: 1, time: 1_000, turn: 1, step: 1, blocks: [], usage: { outputTokens: 10 },
-    }] as const
-    const snap = chatSnapshotFixture({ nodes })
-    const source = { getSnapshot: () => snap, subscribe: () => () => {} }
-    const pillProps: StatPillProps = {
-      usePerformanceUsage: selector => selector('detailed'),
-      t,
-      useChat: bindSnapshotSelector(source),
-      useProjection: (key: string) => key === 'tokenUsage'
-        ? { uncachedInputTokens: 0, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 }
-        : undefined,
-    }
-    const view = render(
-      <>
-        <ActivityPill {...pillProps} />
-        <UsagePill {...pillProps} />
-      </>,
-    )
-    // The untimed counts pill renders static, so the usage pill is the only button.
-    const [usagePill] = [...view.getAllByRole('button')] as [HTMLElement]
-    expect(view.getByText('1 轮 1 步').closest('button')).toBeNull()
-    expect(usagePill.textContent).toBe('10 tok')
-    // Pure output accounting still reaches the usage pill's click-open dialog rows.
-    fireEvent.click(usagePill)
-    const dialog = view.getByRole('dialog')
-    expect(dialog.textContent).toContain('输出10 tok')
-    expect(dialog.textContent).not.toContain('缓存命中')
-  })
-})
-
-describe('user file attachments', () => {
-  it('renders one card per durable file block with its name and compact size', () => {
-    const view = render(
-      <MessageItem
-        t={t}
-        node={{
-          kind: 'user',
-          seq: 1,
-          time: 1_000,
-          content: [
-            { type: 'file', attachment: { attachmentId: 'sha256:cd', name: 'notes.pdf', bytes: 3 * 1024 * 1024 + 200 * 1024 } },
-            { type: 'file', attachment: { attachmentId: 'sha256:ef', name: 'tiny.txt', bytes: 12 } },
-            { type: 'file', attachment: { attachmentId: 'sha256:aa', name: 'mid.csv', bytes: 500 * 1024 } },
-            { type: 'text', text: 'summarize these' },
-          ] as never,
-          source: null,
-        }}
-      />,
-    )
-    expect(view.getByTitle('notes.pdf').textContent).toContain('3.2MB')
-    expect(view.getByTitle('tiny.txt').textContent).toContain('12B')
-    expect(view.getByTitle('mid.csv').textContent).toContain('500KB')
-    const icons = ['notes.pdf', 'tiny.txt', 'mid.csv'].map(name =>
-      view.getByTitle(name).querySelector('svg')?.innerHTML,
-    )
-    expect(new Set(icons).size).toBe(icons.length)
-    expect(view.getByText('summarize these')).toBeTruthy()
   })
 })

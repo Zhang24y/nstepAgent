@@ -49,8 +49,8 @@ With a backend mounted, call `ctx.spillStore.saveText()` with the owning session
 ```text
 const ref = await ctx.spillStore.saveText({
   owner: { sessionId: 'session-1' },
-  source: { kind: 'tool', toolName: 'web_fetch', callId: 'call-1', label: 'result' },
-  suggestedName: 'web_fetch.txt',
+  source: { kind: 'tool', toolName: 'bash', callId: 'call-1', label: 'result' },
+  suggestedName: 'bash.txt',
   content: fullText,
 })
 ```
@@ -145,7 +145,7 @@ This Dev Note is working context for maintainers: undecided directions and open 
 
 #### Future: executor spill-file integration
 
-The seam has only `saveText`; a save-file or link/copy path for existing executor spill files (for example normalizing bash temp files) and tool-owned spill for subagent rollouts remain deferred, per the [tool output spill decision](../../../.agents/notes/implemented/architecture/2026-07-08-tool-output-spill-files.md).
+The seam has only `saveText`; a save-file or link/copy path for existing executor spill files (for example normalizing bash temp files) remains deferred, per the [tool output spill decision](../../../.agents/notes/implemented/architecture/2026-07-08-tool-output-spill-files.md).
 
 #### Future: non-local backends and cleanup
 

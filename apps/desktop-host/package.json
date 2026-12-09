@@ -7,10 +7,7 @@
   "type": "module",
   "main": "lib/index.js",
   "exports": {
-    ".": "./lib/index.js",
-    "./types": {
-      "types": "./lib/types/types.d.ts"
-    }
+    ".": "./lib/index.js"
   },
   "files": [
     "lib/index.js",
@@ -20,17 +17,12 @@
     "koffi": "3.1.1",
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh": "workspace:*",
-    "@deepseek-ai/dsh-agent": "workspace:*",
     "@deepseek-ai/dsh-app-boot": "workspace:*",
     "@deepseek-ai/dsh-client-connection": "workspace:*",
     "@deepseek-ai/dsh-host-webserver": "workspace:*",
     "@deepseek-ai/dsh-host-authentication-desktop": "workspace:*",
     "@deepseek-ai/dsh-jobs": "workspace:*",
-    "@deepseek-ai/dsh-schedule": "workspace:*",
-    "@deepseek-ai/dsh-deepseek-account": "workspace:*",
-    "@deepseek-ai/dsh-workspace": "workspace:*",
-    "@deepseek-ai/dsh-plugin-manager": "workspace:*",
-    "@deepseek-ai/dsh-shared-texture": "workspace:*"
+    "@deepseek-ai/dsh-agent": "workspace:*"
   },
   "devDependencies": {
     "ws": "^8.21.3",

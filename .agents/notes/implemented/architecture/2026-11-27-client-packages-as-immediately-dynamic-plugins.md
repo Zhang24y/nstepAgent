@@ -34,7 +34,7 @@ The module table resolves a `<specifier>/client` it does not hold exactly to the
 
 ### The repository names the packages through `/client`
 
-Repository code imports values and types from, and augments, `<package>/client`; [`verify-client-packages`](../../../../scripts/verify-client-packages.ts) rejects every package-root reference to a workspace package whose root `types` equal its own `./client` types, a set it reads from the manifests. In the repository the package root resolves to the Host entry: Vite and Rolldown find `src/index.js`, so a root value import reads `undefined`, and the compiler finds no declarations there. Root declarations in the repository would need a separate file, and TypeScript merges a root augmentation and a `/client` augmentation of one interface only when it processes the `/client` one first. With `/client` everywhere, every augmentation lands on the module that declares the interface. The `/client` paths resolve to `src/client/index.ts` in every tool, so the Vitest lanes need no alias, and the benchmark workers bundle the `/client` subpaths of workspace packages that declare `dsh.client` from source ([`benchmarks/tsdown.config.ts`](../../../../benchmarks/tsdown.config.ts)).
+Repository code imports values and types from, and augments, `<package>/client`; [`verify-client-packages`](../../../../scripts/verify-client-packages.ts) rejects every package-root reference to a workspace package whose root `types` equal its own `./client` types, a set it reads from the manifests. In the repository the package root resolves to the Host entry: Vite and Rolldown find `src/index.js`, so a root value import reads `undefined`, and the compiler finds no declarations there. Root declarations in the repository would need a separate file, and TypeScript merges a root augmentation and a `/client` augmentation of one interface only when it processes the `/client` one first. With `/client` everywhere, every augmentation lands on the module that declares the interface. The `/client` paths resolve to `src/client/index.ts` in every tool, so the Vitest lanes need no alias, and the benchmark workers bundle the `/client` subpaths of workspace packages that declare `dsh.client` from source.
 
 `/client` is also the recommended specifier for every consumer.
 
@@ -45,7 +45,7 @@ Published packages give the root and `./client` one declaration file, so code ou
 | Commitment | Enforced by |
 | --- | --- |
 | A TypeScript consumer may import types from the package root, augment `declare module '<package>'`, and mix both spellings in one file or across files in either order; every importer reads one merged interface, under NodeNext and Bundler resolution | [`verify-client-package-consumer-types`](../../../../scripts/verify-client-package-consumer-types.ts) in `pnpm run hygiene`, compiling the [external consumer fixtures](../../../../scripts/fixtures/client-package-consumer/) against the built `lib/types`; its negative control requires the mixed programs to fail against a forwarding package root |
-| A built plugin's `require('<package>')` returns the same exports as `require('<package>/client')` | [`loader.client.spec.ts`](../../../../packages/client/modules/tests/loader.client.spec.ts) and the browser test [`client-package-specifiers.e2e.ts`](../../../../apps/web/tests/client-package-specifiers.e2e.ts) with a hand-written prebuilt fixture plugin |
+| A built plugin's `require('<package>')` returns the same exports as `require('<package>/client')` | [`loader.client.spec.ts`](../../../../packages/client/modules/tests/loader.client.spec.ts) and the browser test `client-package-specifiers.e2e.ts` with a hand-written prebuilt fixture plugin |
 
 A dynamic bundle that imports either specifier emits a module-table `require` and inlines none of the three packages ([`client-bundle-purity.spec.ts`](../../../../scripts/client-bundle-purity.spec.ts)). Values from the package root in Node, the `__$dsh_client_module_manifest` export, and stability of the packages' exported APIs are not supported.
 
@@ -75,7 +75,7 @@ A dynamic bundle that imports either specifier emits a module-table `require` an
 
 ## Consequences
 
-- The Web shell no longer bundles the three packages, KaTeX, Shiki, or the Markdown parser, and still bundles `client-store`, Zustand, and Immer; a composition that replaces the Web client must list the three rows ([upgrade guide](../../../../docs/upgrade-guide/v0.2.3-alpha.2/client-packages-dynamic-plugins/guide.md)).
+- The Web shell no longer bundles the three packages, KaTeX, Shiki, or the Markdown parser, and still bundles `client-store`, Zustand, and Immer; a composition that replaces the Web client must list the three rows.
 - Repository code and external code share one recommended specifier, and code written against the package root keeps compiling and loading.
 - In Node the package root yields only the Host entry, so tests and tools that run these packages' browser code import `/client`.
 - Gates that resolve configured row names, such as [`verify-cordis-config`](../../../../scripts/verify-cordis-config.ts), reach the Host entry `src/index.js` under `src/`.

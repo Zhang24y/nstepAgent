@@ -49,13 +49,9 @@ const RENDER_SCALE = 4
 
 /**
  * Fraction of a maskable icon the artwork keeps: the platform may crop the
- * border outside it. `pwa-manifest.e2e.ts` checks the committed artwork against
- * that circle.
+ * border outside it, and the committed artwork stays inside that circle.
  */
 export const MASKABLE_ARTWORK_SCALE = 0.82
-
-/** Radius a platform mask is guaranteed to show, as a fraction of the icon edge. */
-export const MASKABLE_SAFE_RADIUS_RATIO = 0.4
 
 /** Root element of the source document, rewritten to crop the canvas to the tile. */
 const SOURCE_ROOT = /^<svg[^>]*>/u

@@ -1,10 +1,9 @@
 /** Stable process container; display policy changes visibility, never member parents. */
 import { memo, useCallback, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import {
-  IconAgentPresetOutlineRegular, IconApiOutlineRegular, IconBrowseOutlineRegular, IconChevronDownOutlineRegular,
-  IconChevronUpOutlineRegular, IconCodeOutlineRegular, IconContextInjectionOutlineRegular, IconEditOutlineRegular,
-  IconGlobeOutlineRegular, IconPlanOutlineRegular, IconQuestionOutlineRegular, IconSearchOutlineRegular, IconSparkleRegular,
-  IconThinkOutlineRegular, TextShimmer,
+  IconApiOutlineRegular, IconBrowseOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular,
+  IconCodeOutlineRegular, IconContextInjectionOutlineRegular, IconEditOutlineRegular, IconSearchOutlineRegular,
+  IconSparkleRegular, IconThinkOutlineRegular, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { GroupKey, NodeReference } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ProcessActivity, RunningProcessActivity } from '../contract/process-groups.ts'
@@ -46,11 +45,6 @@ const PROCESS_ICONS: Record<ProcessTitleActivity, ReactNode> = {
   write: <IconEditOutlineRegular size={14} />,
   commands: <IconApiOutlineRegular />,
   code: <IconCodeOutlineRegular size={14} />,
-  webSearch: <IconGlobeOutlineRegular />,
-  webFetch: <IconBrowseOutlineRegular size={14} />,
-  subagents: <IconAgentPresetOutlineRegular size={14} />,
-  plan: <IconPlanOutlineRegular />,
-  questions: <IconQuestionOutlineRegular />,
   tools: <IconSparkleRegular size={14} />,
   context: <IconContextInjectionOutlineRegular size={14} />,
 }

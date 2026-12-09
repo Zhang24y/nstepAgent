@@ -1,74 +1,34 @@
-# DeepSeek Harness
+# nstepAgent
 
 English | [中文](README.zh.md)
 
-DeepSeek Harness (`dsh`) is an open-source agent harness developed by [DeepSeek AI](https://deepseek.com).
+nstepAgent is a personal learning agent. The learner only says what they want to learn; the agent decides the most important next step each time and works through it with the learner.
 
-It is built on an **everything-is-a-plugin** architecture and powered by [Cordis](https://github.com/cordiverse/cordis), whose design is described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512).
+It is built on the source of DeepSeek Harness, an everything-is-a-plugin agent architecture powered by [Cordis](https://github.com/cordiverse/cordis), and ships as the harness's `nstep` profile. The same product runs as a desktop client and in the browser.
 
-Documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
-
-## Developer preview
-
-DeepSeek Harness is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
-
-Review the [safety notice](SAFETY.md) before running the project.
+<a id="run"></a>
 
 ## Run
 
-### Run from `npm`
-
-Install `Node.js`, then run:
-
-```sh
-npx @deepseek-ai/dsh web
-```
-
-The command starts the Web UI at `http://127.0.0.1:3080` by default and opens it in the default browser for a local launch. An SSH launch only prints the host URL because the SSH client or editor owns the local forwarded address. Pass `--no-open` to run the server without opening a browser. See [Web UI guide](docs/user/guide/index.md).
+<a id="run-from-source"></a>
 
 ### Run from source
 
-To run from a repository checkout:
+Install Node.js 24 and pnpm, then run from a repository checkout:
 
 ```sh
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-cd deepseek-harness
 pnpm install
 pnpm run build
-pnpm dsh web
+pnpm run nstep
 ```
 
-`pnpm run build` prepares the repository artifacts. `pnpm dsh web` uses those built artifacts without rebuilding.
+`pnpm run build` prepares the repository artifacts. `pnpm run nstep` starts the learning product at `http://127.0.0.1:3090` and keeps its data under `~/.nstep-agent`, apart from the directories of any other harness installation. The default model route is the local model gateway (Magpie): it asks for no key and has to be running for a conversation to succeed. Other models are added on the Models settings page.
 
-## Community and support
+The desktop client starts from the same checkout with `pnpm run dev:desktop`. Review the [safety notice](SAFETY.md) before running the project.
 
-- Submit feedback or bug reports through [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions).
-- Add the [`dsh-plugin`](https://github.com/topics/dsh-plugin) topic to your plugin repository for discoverability.
-- Join <a href="https://discord.gg/4MrtZUhpxg">DeepSeek Harness Discord community</a>.
+## Where things live
 
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Development
-
-Start with the [development guide](docs/development.md) and [architecture documentation](docs/architecture.md).
-
-`pnpm run dev:web` builds, serves, and rebuilds client bundles on source edits in one terminal, and `make help` lists the matching Make targets for Web and Desktop; the guide's application commands section owns the full table.
-
-For agents, follow [AGENTS.md](AGENTS.md).
-
-## Citation
-
-```bibtex
-@misc{deepseek-harness2026,
-  title={DeepSeek Harness: Everything is a Plugin},
-  author={DeepSeek-AI},
-  year={2026},
-  publisher={GitHub},
-  howpublished={\url{https://github.com/deepseek-ai/deepseek-harness}},
-}
-```
+[docs/nstep/README.md](docs/nstep/README.md) lists what the learning product owns, how to run it, and where its implementation log, design standard and walkthrough tooling are. To work on the harness itself, start with the [development guide](docs/development.md) and the [architecture documentation](docs/architecture.md); for agents, follow [AGENTS.md](AGENTS.md).
 
 ## License
 

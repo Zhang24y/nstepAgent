@@ -34,7 +34,7 @@ Status: implemented
 
 ### 仓库通过 `/client` 引用这些包
 
-仓库代码从 `<包名>/client` import 值和类型，也扩展 `<包名>/client`；[`verify-client-packages`](../../../../scripts/verify-client-packages.ts) 拒绝对这样一类工作区包的任何包根引用：包的根 `types` 等于它自己的 `./client` types，这个集合从 manifest 中读出。仓库里的包根解析到 Host 入口：Vite 和 Rolldown 会找到 `src/index.js`，所以从包根 import 值会读到 `undefined`；编译器在那里也找不到声明。要让仓库里的包根带上声明，就得另写一个文件，而 TypeScript 只有在先处理 `/client` 扩展时，才会把同一接口的包根扩展与 `/client` 扩展合并。全部改用 `/client` 后，每个扩展都直接落在声明接口的那个模块上。`/client` 路径在所有工具中都解析到 `src/client/index.ts`，所以 Vitest 各 lane 不需要别名，benchmark worker 也从源码打包声明了 `dsh.client` 的工作区包的 `/client` 子路径（[`benchmarks/tsdown.config.ts`](../../../../benchmarks/tsdown.config.ts)）。
+仓库代码从 `<包名>/client` import 值和类型，也扩展 `<包名>/client`；[`verify-client-packages`](../../../../scripts/verify-client-packages.ts) 拒绝对这样一类工作区包的任何包根引用：包的根 `types` 等于它自己的 `./client` types，这个集合从 manifest 中读出。仓库里的包根解析到 Host 入口：Vite 和 Rolldown 会找到 `src/index.js`，所以从包根 import 值会读到 `undefined`；编译器在那里也找不到声明。要让仓库里的包根带上声明，就得另写一个文件，而 TypeScript 只有在先处理 `/client` 扩展时，才会把同一接口的包根扩展与 `/client` 扩展合并。全部改用 `/client` 后，每个扩展都直接落在声明接口的那个模块上。`/client` 路径在所有工具中都解析到 `src/client/index.ts`，所以 Vitest 各 lane 不需要别名，benchmark worker 也从源码打包声明了 `dsh.client` 的工作区包的 `/client` 子路径（`benchmarks/tsdown.config.ts`）。
 
 `/client` 也是对所有使用方推荐的写法。
 
@@ -45,7 +45,7 @@ Status: implemented
 | 承诺 | 由谁保证 |
 | --- | --- |
 | TypeScript 使用方可以从包根导入类型、写 `declare module '<包名>'`，并在同一文件或不同文件中按任意顺序混用两种写法；在 NodeNext 与 Bundler 解析下，每个使用方读到的都是同一个合并后的接口 | `pnpm run hygiene` 中的 [`verify-client-package-consumer-types`](../../../../scripts/verify-client-package-consumer-types.ts)，它针对构建出的 `lib/types` 编译[外部消费者 fixture](../../../../scripts/fixtures/client-package-consumer/)；其负对照要求混用程序在转发型包根上编译失败 |
-| 已构建插件的 `require('<包名>')` 与 `require('<包名>/client')` 返回相同的导出 | [`loader.client.spec.ts`](../../../../packages/client/modules/tests/loader.client.spec.ts)，以及使用手写预构建 fixture 插件的浏览器测试 [`client-package-specifiers.e2e.ts`](../../../../apps/web/tests/client-package-specifiers.e2e.ts) |
+| 已构建插件的 `require('<包名>')` 与 `require('<包名>/client')` 返回相同的导出 | [`loader.client.spec.ts`](../../../../packages/client/modules/tests/loader.client.spec.ts)，以及使用手写预构建 fixture 插件的浏览器测试 `client-package-specifiers.e2e.ts` |
 
 无论 import 哪种写法，动态 bundle 都生成模块表 `require`，且不内联这三个包中的任何模块（[`client-bundle-purity.spec.ts`](../../../../scripts/client-bundle-purity.spec.ts)）。不支持在 Node 中从包根取得值，不支持 `__$dsh_client_module_manifest` 导出，也不保证这些包导出的 API 稳定。
 
@@ -75,7 +75,7 @@ Status: implemented
 
 ## Consequences
 
-- Web 外壳不再打包这三个包、KaTeX、Shiki 或 Markdown 解析器，仍打包 `client-store`、Zustand 和 Immer；替换 Web 客户端的组合必须列出这三个 row（[升级指南](../../../../docs/upgrade-guide/v0.2.3-alpha.2/client-packages-dynamic-plugins/guide.zh.md)）。
+- Web 外壳不再打包这三个包、KaTeX、Shiki 或 Markdown 解析器，仍打包 `client-store`、Zustand 和 Immer；替换 Web 客户端的组合必须列出这三个 row（升级指南）。
 - 仓库代码与外部代码共用一种推荐写法，按包根编写的代码仍能编译和加载。
 - 在 Node 中包根只给出 Host 入口，所以运行这些包的浏览器侧代码的测试和工具要 import `/client`。
 - 解析已配置 row 名的门禁，例如 [`verify-cordis-config`](../../../../scripts/verify-cordis-config.ts)，会落到 `src/` 下的 Host 入口 `src/index.js`。

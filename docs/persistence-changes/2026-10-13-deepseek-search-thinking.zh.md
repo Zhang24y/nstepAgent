@@ -40,7 +40,7 @@ changes:
 <a id="verification"></a>
 ## 验证
 
-pnpm exec vitest run packages/web/web-search-deepseek/tests/deepseek.spec.ts：59 个测试通过。
+pnpm exec vitest run（网页搜索提供商的那份 spec）：59 个测试通过。
 
 <a id="dev-note"></a>
 ## 开发备注

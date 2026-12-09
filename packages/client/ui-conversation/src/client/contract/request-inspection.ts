@@ -1,8 +1,6 @@
-import type { ContentBlock, ToolSchema } from '@deepseek-ai/dsh-llm/types'
+import type { ToolSchema } from '@deepseek-ai/dsh-llm/types'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
-import type {
-  AssistantProviderMetadataView, AssistantRequestConfig,
-} from './records.ts'
+import type { AssistantRequestConfig } from './records.ts'
 
 export type {
   AssistantProviderMetadataView, AssistantRequestConfig,
@@ -124,9 +122,9 @@ export interface RequestPromptInspection {
 }
 
 /**
- * The {@link inspectRequestPrompt} signature as a value seam: Chat and
- * Trajectory Definitions receive it from the uiConversation service because a
- * client bundle cannot value-import another plugin's module.
+ * The {@link inspectRequestPrompt} signature as a value seam: Conversation
+ * Definitions receive it from the uiConversation service because a client
+ * bundle cannot value-import another plugin's module.
  */
 export type RequestPromptInspector = (
   previous: ConversationPromptSnapshot | undefined,
@@ -138,7 +136,7 @@ export type RequestPromptInspector = (
  * Canonicalize one request header against the system node in force and
  * classify the model-visible prompt change.
  * @param previous - Prompt from the preceding loaded request header, when available.
- * @param event - Durable full request header to inspect.
+ * @param event - Durable full request header to read.
  * @param system - Effective nonempty system prompt after loaded surface replacements; empty when removed.
  * An in-history update already presented its text at its own position, so the header reports no system change for it.
  * @returns The canonical prompt and an initial/system/tool change when it can be established.
@@ -176,62 +174,4 @@ export function inspectRequestPrompt(
       ...(origin === system && system.rebuilt === true ? { rebuilt: true } : {}),
     },
   }
-}
-
-/** Lifecycle fields shared by ordinary generation and compaction requests. */
-interface RequestViewBase {
-  /** Sequence that opened the operation represented by this request. */
-  startSeq: number
-  startedAt: number
-  completedAt: number | null
-  status: 'running' | 'complete' | 'error'
-  /** Failure detail; with assistant retry metadata, the last failed attempt even while running or after recovery. */
-  error?: string
-  /** Stable provider code for `error`, including retained attempt failures, for localized presentation. */
-  errorCode?: string
-  providerMetadata?: AssistantProviderMetadataView
-  requestConfig?: AssistantRequestConfig
-  usage?: unknown
-  /** Assistant message or compaction summary sequence produced by this request. */
-  resultSeq?: number
-}
-
-/** One ordinary assistant generation assembled from durable request events. */
-interface AssistantRequestView extends RequestViewBase {
-  purpose: 'assistant'
-  turn: number
-  /** Agent-loop step that issued this request. */
-  step: number
-  /** Effective ordinary request input, inherited until a later header changes it. */
-  prompt?: ConversationPromptSnapshot
-  /** Prompt change logged while preparing this request. */
-  promptChange?: RequestPromptChange
-  /** Retry ordinal scheduled after a failed ordinary request. */
-  retry?: number
-  maxRetries?: number
-  retryDelayMs?: number
-}
-
-/** One compaction provider request, either turn-owned or standalone between turns. */
-interface CompactionRequestView extends RequestViewBase {
-  purpose: 'compaction'
-  /** Owning turn, or `null` when manual compaction ran between turns. */
-  turn: number | null
-  /** Direct compaction requests do not consume an agent-loop step. */
-  step: 0
-  /** Compaction replacement message sequence, when one was committed. */
-  replacementSeq?: number
-  /** Safe compaction summary projection. */
-  summary?: readonly ContentBlock[]
-  /** Complete compaction provider output before the safe projection. */
-  rawOutput?: readonly ContentBlock[]
-}
-
-/** One provider request assembled from durable request lifecycle events. */
-export type RequestView = AssistantRequestView | CompactionRequestView
-
-/** Request data consumed by the stage-oriented Trajectory layout. */
-export interface RequestInspectionSnapshot {
-  requests: readonly RequestView[]
-  callSchemas: ReadonlyMap<string, ToolSchema>
 }

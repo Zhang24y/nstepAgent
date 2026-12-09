@@ -1,15 +1,13 @@
-/** Isolated real-provider fixtures for patch reports and observation state. */
+/** Isolated real-provider fixtures for patch reports and emitted observations. */
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
-import type { FsVersion } from '@deepseek-ai/dsh-fs'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { FsObservation } from '@deepseek-ai/dsh-fs'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import { SandboxedFileSystem } from '@deepseek-ai/dsh-fs-sandbox'
-import * as FsPolicy from '@deepseek-ai/dsh-fs-observation-policy'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -32,7 +30,7 @@ export const remove = (path: string) => `*** Delete File: ${path}`
 export const move = (source: string, destination: string, before = 'old', after = 'new') =>
   `*** Update File: ${source}\n*** Move to: ${destination}\n@@\n-${before}\n+${after}`
 
-export async function setup(options: { policy?: boolean; mode?: SandboxMode; provider?: typeof LocalFileSystem; applyPatch?: boolean; toolMode?: 'native' | 'ptc' } = {}) {
+export async function setup(options: { mode?: SandboxMode; provider?: typeof LocalFileSystem; applyPatch?: boolean; toolMode?: 'native' | 'ptc' } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-patch-executor-')))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const workspace = join(root, 'workspace')
@@ -51,7 +49,6 @@ export async function setup(options: { policy?: boolean; mode?: SandboxMode; pro
     await ctx.plugin(SandboxPolicyService, { mode: options.mode })
     await ctx.plugin(SandboxedFileSystem, { cwd: providerRoot })
   } else await ctx.plugin(options.provider ?? LocalFileSystem, { cwd: providerRoot })
-  if (options.policy !== false) await ctx.plugin(FsPolicy)
   const toolFiber = await ctx.plugin(ToolFs, { applyPatch: options.applyPatch ?? true })
   const fs = ctx.fs as LocalFileSystem
   const controller = new AbortController()
@@ -66,20 +63,9 @@ export async function setup(options: { policy?: boolean; mode?: SandboxMode; pro
   const observations: { path: string; observation: FsObservation }[] = []
   ctx.on('fs/observed', (target, observation) => { observations.push({ path: target.displayPath, observation }) })
   const target = (name: string) => fs.resolve(name, { cwd: workspace })
-  const file = async (name: string, text: string, observed = true) => {
+  const file = async (name: string, text: string) => {
     await writeFile(resolve(workspace, name), text)
-    const resolved = await target(name)
-    if (observed) {
-      const info = await fs.stat(resolved)
-      if (!info) throw new Error('Fixture file missing')
-      ctx.emit('fs/observed', resolved, { kind: 'present', version: info.version }, exec)
-    }
-    observations.length = 0
-    return resolved
-  }
-  const absent = async (name: string) => {
-    ctx.emit('fs/observed', await target(name), { kind: 'absent' }, exec)
-    observations.length = 0
+    return target(name)
   }
   const record = (
     kind: PatchOperationRecord['kind'], name: string, index = 0, patchLine = 2, destination?: string,
@@ -90,7 +76,6 @@ export async function setup(options: { policy?: boolean; mode?: SandboxMode; pro
   const run = (text: string) => executePatch(ctx, sandbox, exec, { patch: text, sandboxPolicy: policy })
   const bytes = (name: string) => readFile(resolve(workspace, name), 'utf8')
   const editIntent = async (name: string) => ctx.waterfall('fs/edit-intent', await target(name), exec, () => undefined)
-  const version = async (name: string) => (await fs.stat(await target(name)))?.version ?? brandString<FsVersion>('missing-fixture')
   return { ctx, fs, toolFiber, workspace, controller, exec, sandbox, policy, observations,
-    target, file, absent, record, run, bytes, editIntent, version }
+    target, file, record, run, bytes, editIntent }
 }

@@ -54,7 +54,7 @@ export type {
 export type {
   AssistantBlock, AssistantMessageNode, AssistantProviderMetadataView, AssistantRequestConfig,
   AssistantTiming, CommandNode, CompactionSummaryNode, ContextMessageNode, ConversationNode,
-  ModelRetryNode, PartialAssistant, PreparingToolCall, RunningToolCall, StartedToolCall, SteeringMessageNode, TodoItem,
+  ModelRetryNode, PartialAssistant, PreparingToolCall, RunningToolCall, StartedToolCall, SteeringMessageNode,
   ToolCallBlock, ToolArgs, ToolResultNode, TurnErrorNode, TurnMaxTokensNode, UnknownSurfaceNode,
   UserMessageNode,
 } from './contract/records.ts'
@@ -62,13 +62,13 @@ export type {
   ContextProducerView, ContextRole, KnownContextForm,
 } from './contract/context-producer.ts'
 export type {
-  ConversationPromptSnapshot, EffectiveSystemSection, RequestInspectionSnapshot, RequestPromptChange, RequestPromptInspection,
-  RequestPromptInspector, RequestView, SystemMessageSections, SystemPromptNode, SystemSectionChange,
+  ConversationPromptSnapshot, EffectiveSystemSection, RequestPromptChange, RequestPromptInspection,
+  RequestPromptInspector, SystemMessageSections, SystemPromptNode, SystemSectionChange,
 } from './contract/request-inspection.ts'
 export { inspectRequestPrompt } from './contract/request-inspection.ts'
 export type { SystemPromptState, SystemPromptInspector } from './contract/system-prompt.ts'
 export type {
-  ConversationFocus, ConversationFocusKind, ConversationFocusMap, ConversationStoreState, ConversationViewRequest, ViewTab,
+  ConversationStoreState, ViewTab,
 } from './contract/views.ts'
 
 export { ConversationNodeAssembler } from './conversation/assembler.ts'
@@ -92,9 +92,8 @@ export type {
   ConversationSessionInjected, ConversationSessionSlotProps, ConversationSlotProps,
   ConversationViewActionEntry, ConversationViewActionsOwnerProps, ConversationViewsProps,
   ConversationWidthControlsInputProps, ConversationWidthControlsProps,
-  ConversationStore, ConvViewOwnerProps, ConvViewProps, EmptyWorkspaceOwnerProps,
-  HeroAgentPresetOwnerProps, HeroBrandMarkOwnerProps, HeroFrameOwnerProps, InputControlOwnerProps, InputPlaceholderOwnerProps, InputZone,
-  MessageImageLabels, MessageImageLoader, MessageImageSource, MessageImagesContentInput, MessageImagesOwnerProps, UseConversation,
+  ConversationStore, ConvViewProps, EmptyWorkspaceOwnerProps,
+  InputControlOwnerProps, InputPlaceholderOwnerProps, InputZone, UseConversation,
   UserTextInput, UserTextInjected, UserTextNodeOwnerProps, UserTextNodeProps,
   WorkspaceSelectedHandler, WorkspaceSessionAdopter,
   UseConversationViews,

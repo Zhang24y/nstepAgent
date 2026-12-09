@@ -12,10 +12,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { Context } from '@deepseek-ai/cordis'
 import SessionStore from '@deepseek-ai/dsh-session'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import { subagentIdentityProjectionDefinition } from '@deepseek-ai/dsh-subagent/src/projection.ts'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { createUserMessage, type MessageId } from '@deepseek-ai/dsh-llm'
-import { snapshotSubagentDescriptor } from '@deepseek-ai/dsh-subagent'
 import { createInboxStub, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent, Inbox } from '@deepseek-ai/dsh-agent'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
@@ -554,17 +552,7 @@ describe('subagent ownership fence', () => {
         data: createUserMessage({ content: [{ type: 'text', text: 'work' }], source: { kind: 'user' } }),
         surfaceOp: 'append',
       },
-      {
-        type: 'subagent/descriptor',
-        seq: SessionSeq(2),
-        time: 3,
-        data: snapshotSubagentDescriptor({
-          mode: 'continuable',
-          provider: 'spawn',
-          label: 'child',
-        }),
-      },
-      { type: 'turn/end', seq: SessionSeq(3), time: 4, data: { turn: 1, reason: { kind: 'completed' } } },
+      { type: 'turn/end', seq: SessionSeq(2), time: 4, data: { turn: 1, reason: { kind: 'completed' } } },
     ] as SessionEvent[]
     const inspect = vi.fn(() => Promise.resolve({ meta, events }))
     providePersistence(ctx, {
@@ -573,7 +561,6 @@ describe('subagent ownership fence', () => {
     })
     const resume = vi.spyOn(ctx.agents, 'resume')
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
-    await ctx.sessionProjections.register(subagentIdentityProjectionDefinition)
 
     const history = await ctx.sessionController.events({
       address: {
@@ -582,7 +569,7 @@ describe('subagent ownership fence', () => {
         childSessionId: sessionId,
         mode: 'continuable',
       },
-      throughSeq: 3,
+      throughSeq: 2,
     }, new AbortController().signal)
     expect(history.records.map(record => record.event.type))
       .toEqual(events.map(event => event.type))
@@ -611,7 +598,7 @@ describe('subagent ownership fence', () => {
     expect(inspect).toHaveBeenCalledTimes(1)
   })
 
-  it('no longer treats a descriptor-only cold child without origin as subagent-owned', async () => {
+  it('leaves a child header without origin to generic resume', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
@@ -620,21 +607,12 @@ describe('subagent ownership fence', () => {
     const meta = header('session-legacy-child', 1000, {
       parentSession: sid('session-parent'),
     })
-    const events = [
-      {
-        type: 'subagent/descriptor',
-        seq: SessionSeq(0),
-        time: 1,
-        data: { version: 2, mode: 'continuable', provider: 'spawn', label: 'child' },
-      },
-    ] as SessionEvent[]
     providePersistence(ctx, {
       list: () => Promise.resolve([meta]),
-      inspect: () => Promise.resolve({ meta, events })    })
-    // Stores whose headers predate `origin` classify a child only through the
-    // descriptor event; the pre-release decision stops recognizing them, so
-    // the ownership fence lets generic resume reach the registry instead of
-    // answering `agent-busy`.
+      inspect: () => Promise.resolve({ meta, events: [] as SessionEvent[] }),
+    })
+    // A header without `origin` names no subagent, so the ownership fence
+    // lets generic resume reach the registry instead of answering `agent-busy`.
     const resume = vi.spyOn(ctx.agents, 'resume')
       .mockRejectedValue(new Error('registry unavailable in this bench'))
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
@@ -709,20 +687,15 @@ describe('subagent ownership fence', () => {
     expect(ctx.agents.get(originChild.id)).toBe(originChild)
   })
 
-  it('does not classify an ordinary fork from an inherited ancestor descriptor', async () => {
+  it('does not classify an ordinary fork from its inherited parent', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const session = ctx.sessions.create(sid('session-ordinary-fork'), {
-      seed: [{
-        type: 'subagent/descriptor',
-        seq: SessionSeq(0),
-        time: 1,
-        data: { version: 2, mode: 'continuable', provider: 'spawn', label: 'ancestor' },
-      }],
+      seed: [],
       meta: { cwd: '/proj', parentSession: sid('session-source'), isSeeded: true },
-      inheritedEventCount: SessionLogOffset(1),
+      inheritedEventCount: SessionLogOffset(0),
     })
     const followup = vi.fn()
     const agent: Agent = {

@@ -186,12 +186,12 @@ describe('ProjectionListener', () => {
     vi.spyOn(ctx.sessionProjections, 'onEventChanged').mockImplementation((listener) => { receive = listener; return dispose })
     using listener = new ProjectionListener(ctx, session.id, abort.signal)
     const other = ctx.sessions.create(brandString<SessionId>('other'))
-    receive(other, [{ key: 'subagent', val: null }], SessionSeq(0))
-    receive(session, [{ key: 'subagent', val: null }, { key: 'title', val: 'renamed' }], SessionSeq(1))
+    receive(other, [{ key: 'workingDirectory', val: null }], SessionSeq(0))
+    receive(session, [{ key: 'workingDirectory', val: null }, { key: 'title', val: 'renamed' }], SessionSeq(1))
     const changes = listener.changes()[Symbol.asyncIterator]()
     expect(await changes.next()).toEqual({
       done: false,
-      value: { type: 'projection', seq: 1, changes: [{ key: 'subagent', val: null }, { key: 'title', val: 'renamed' }] },
+      value: { type: 'projection', seq: 1, changes: [{ key: 'workingDirectory', val: null }, { key: 'title', val: 'renamed' }] },
     })
     abort.abort()
     expect(await changes.next()).toMatchObject({ done: true })

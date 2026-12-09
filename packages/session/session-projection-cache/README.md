@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package keeps durable per-session projection checkpoints so history lists, statistics, and goal snapshots can read cached values without loading each session log. Cold projection folds can resume after the checkpointed prefix, reducing restart work. The session log remains authoritative: a crash can leave a checkpoint stale, but never ahead of committed events, and incompatible records are ignored or backed up. Choose it for restarted sessions with frequent projection reads; skip it when projections are live-only or extra storage writes and unbounded checkpoint retention outweigh the saved work.
+This package keeps durable per-session projection checkpoints so history lists, titles, and turn outlines can read cached values without loading each session log. Cold projection folds can resume after the checkpointed prefix, reducing restart work. The session log remains authoritative: a crash can leave a checkpoint stale, but never ahead of committed events, and incompatible records are ignored or backed up. Choose it for restarted sessions with frequent projection reads; skip it when projections are live-only or extra storage writes and unbounded checkpoint retention outweigh the saved work.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Mount this package beside the projection registry and the storage stack when cli
 
 ### When to choose it
 
-Choose it when a deployment restarts sessions and needs durable projection values for history lists, statistics, or goal snapshots. Skip it when projections serve only live sessions, or when the extra storage writes cost more than the saved projection work.
+Choose it when a deployment restarts sessions and needs durable projection values for history lists, titles, or turn outlines. Skip it when projections serve only live sessions, or when the extra storage writes cost more than the saved projection work.
 
 ### Minimal configuration
 
@@ -103,7 +103,7 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Session projections subsystem](../../../docs/subsystems/session-projection.md) — the projection unit contract and drive semantics this cache checkpoints.
 - [Session projection registry](../session-projection/README.md) — the `ctx.sessionProjections` service whose checkpoints this cache persists.
 - [Storage subsystem](../../../docs/subsystems/storage.md) — the domain routing and backend behavior that store cache records.
-- [Session package map](../README.md) — adjacent persistence, title, and telemetry packages.
+- [Session package map](../README.md) — adjacent persistence, format, projection, and title packages.
 - [Session-projection RFC](../../../.agents/notes/proposed/architecture/2026-07-27-session-projection-and-command-log.md) — the persisted projection cache design rationale.
 
 -----

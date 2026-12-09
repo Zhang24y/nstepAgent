@@ -13,7 +13,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
 /** Presentation for an available preset or the derived `custom` current value. */
 export interface PresetOption {
-  /** Stable option value: a configured preset key, live `auto`, or derived `custom`. */
+  /** Stable option value: a configured preset key or the derived `custom`. */
   value: string
   /** The display label. */
   name: string
@@ -22,21 +22,19 @@ export interface PresetOption {
 }
 
 /**
- * Process-level permission catalog. It changes with live contributions and is
- * deliberately separate from Session history.
+ * Process-level permission catalog: the configured presets and the default for
+ * new sessions, deliberately separate from Session history.
  */
 export interface PermissionCatalog {
-  /** Every currently selectable preset, in contribution order. */
+  /** Every selectable preset, in declaration order. */
   options: PresetOption[]
-  /** Configured presets eligible as defaults for future sessions. */
-  defaultOptions: PresetOption[]
-  /** Effective default when the Config field is omitted. */
+  /** Preset pinned into each new session: the stored setting, or the composition default when none is stored. */
   defaultPreset: string
 }
 
 /** Whole `permissions` Session projection: current durable selection only. */
 export interface PermissionSelection {
-  /** The effective current value: a configured preset key, `auto`, or `custom`. */
+  /** The effective current value: a configured preset key or `custom`. */
   currentValue: string
 }
 
@@ -50,17 +48,6 @@ export interface PermissionPresetSetRequest {
   readonly sessionId: SessionId
   /** Preset name to switch to; an unknown name refuses the call without writing. */
   readonly preset: string
-}
-
-declare module '@deepseek-ai/cordis' {
-  interface Events {
-    /**
-     * The selectable process catalog changed. Payload-free by design:
-     * consumers subscribe first, then re-read the complete catalog.
-     * @mode emit
-     */
-    'permission-presets/catalog-changed'(): void
-  }
 }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {

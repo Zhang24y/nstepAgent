@@ -15,17 +15,17 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-tools/use-this-package:
-  en: 042e90cfd6014572
+  en: 2dc43549a693a2ed
   zh: 5f430cf031629b7e
 /deepseek-ai-dsh-tools/use-this-package/register-a-tool:
-  en: f2971fdb57873793
-  zh: 051c2ee5f5d60f38
+  en: 78069321d781be58
+  zh: e73a6db6c1296d73
 /deepseek-ai-dsh-tools/use-this-package/compose-registries:
   en: c1dbe13bd196237a
   zh: 29953981f2fb80d4
 /deepseek-ai-dsh-tools/use-this-package/offer-tools-to-individual-agents:
-  en: 01c0298c034009a5
-  zh: 106c1d20d4312177
+  en: 49ab8faa0149f127
+  zh: a000487a060cf45f
 /deepseek-ai-dsh-tools/use-this-package/restrict-tools-per-agent:
   en: 90fbb9e40d131f3f
   zh: ea492758b97874b5
@@ -51,8 +51,8 @@
   en: 91db4ed08e6a08f9
   zh: dc491eb5262a4fb8
 /deepseek-ai-dsh-tools/understand-the-implementation/extension-points:
-  en: 55b9c04939a49b6c
-  zh: 10541c35cd4d7e5d
+  en: 0da00beab039711a
+  zh: 1cc8dcef52d6de4c
 /deepseek-ai-dsh-tools/further-exploration:
   en: 22bc7c9af35151ea
   zh: a14ea083ce877e87
@@ -84,8 +84,8 @@
   en: 2fbf2175168e8244
   zh: ad59a120b54a0996
 /deepseek-ai-dsh-tools/known-limitations-and-deferred-work:
-  en: 1b4f7507610e548a
-  zh: bc2589abc700fc01
+  en: 10b7b8f3011a4fab
+  zh: 651009e09e5dcfac
 /deepseek-ai-dsh-tools/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

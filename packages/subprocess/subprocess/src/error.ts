@@ -10,7 +10,6 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
  * - `SUBPROCESS_SPAWN_FAILED` — the platform refused the spawn for another reason; `cause` holds the original error.
  * - `SUBPROCESS_RUNNER_FAILED` — the provider's private runner exited or reported a result before proving the process range empty.
  * - `SUBPROCESS_RUNNER_IPC_FAILED` — the provider's private runner channel was missing or carried a malformed message.
- * - `SUBPROCESS_PTY_UNAVAILABLE` — the host cannot load its terminal implementation.
  */
 export const SUBPROCESS_ERROR_CODES = [
   'SUBPROCESS_INVALID_ARGV',
@@ -19,7 +18,6 @@ export const SUBPROCESS_ERROR_CODES = [
   'SUBPROCESS_SPAWN_FAILED',
   'SUBPROCESS_RUNNER_FAILED',
   'SUBPROCESS_RUNNER_IPC_FAILED',
-  'SUBPROCESS_PTY_UNAVAILABLE',
 ] as const
 
 /** One code from {@link SUBPROCESS_ERROR_CODES}. */

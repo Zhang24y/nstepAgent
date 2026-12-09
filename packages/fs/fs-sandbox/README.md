@@ -31,7 +31,7 @@ Mount this backend instead of `fs-local` when the model's file writes and edits 
 
 ### Minimal composition
 
-Load the shared policy service, then this backend, then the tools; the read-before-edit policy plugin stays optional.
+Load the shared policy service, then this backend, then the tools.
 
 ```yaml
 - name: '@deepseek-ai/dsh-sandbox-policy'

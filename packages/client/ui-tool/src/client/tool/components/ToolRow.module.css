@@ -15,10 +15,6 @@
   flex-shrink: 0;
 }
 
-.root[data-tool^='cordis_'] .title {
-  font-weight: 500;
-}
-
 .title {
   font-weight: 400;
 }
@@ -42,9 +38,9 @@
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
 }
 
-/* Trailing summary fragment kept out of .summary's ellipsis, for a count whose
-   whole value is that it survives a narrow row (the todo row's parallel-active
-   `+n`). Repeats .summary's type because it sits beside that text, and its
+/* Trailing summary fragment kept out of .summary's ellipsis, for a value whose
+   whole point is that it survives a narrow row (a file row's decoded size).
+   Repeats .summary's type because it sits beside that text, and its
    `nowrap` too: `flex: none` stops the box shrinking but not the text wrapping,
    which would break the one-line row in the narrow case the slot exists for. */
 .summarySuffix {
@@ -172,22 +168,10 @@
   color: var(--dsw-alias-state-warn-label);
 }
 
-/* Expanded body + Inspect pill wrapper (sibling of .row: clicks never toggle). */
+/* Expanded body wrapper (sibling of .row: clicks never toggle). */
 .bodyWrap {
   display: flex;
   flex-direction: column;
-}
-
-.detailsBodyWrap {
-  position: relative;
-}
-
-/* The details card pins its Inspect pill inside its top-right corner. */
-.detailsBodyWrap .detailsInspect {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  margin: 0;
 }
 
 /* Expanded-body scroll wrapper for the run_code CodeBlock; the IN/OUT card
@@ -274,18 +258,16 @@
 /* The block-shaped expanded bodies: the code variant's run_code program
    through CodeBlock (shiki-highlighted TypeScript), a terminal card's command
    output through TerminalBlock, a diff card through DiffBlock, a read card's
-   line-numbered window through ReadBlock, a search card's grouped matches or
-   path list through SearchBlock, and a web card's citation/source list through
-   WebBlock. All are drawn by the shared primitive, so only the row's
-   indentation is this file's concern — the margin also replaces each
+   line-numbered window through ReadBlock, and a search card's grouped matches or
+   path list through SearchBlock. All are drawn by the shared primitive, so only
+   the row's indentation is this file's concern — the margin also replaces each
    primitive's own standalone vertical spacing with the flow's row rhythm. */
 .codeBody,
 .terminalBody,
 .diffBody,
 .readBody,
 .imageBody,
-.searchBody,
-.webBody {
+.searchBody {
   margin: 4px 0 4px 4px;
 }
 
@@ -300,11 +282,10 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* The image card's full path and size lines under the gallery, in the small
-   code font of the expanded IN/OUT card. When the attachment slot renders
-   nothing, these lines are the only evidence an image was returned. pre-wrap
-   keeps repeated whitespace in a path. The enclosing .imageBody already carries
-   the row indent. */
+/* The image card's full path and size lines, in the small code font of the
+   expanded IN/OUT card; they are the record that an image was returned.
+   pre-wrap keeps repeated whitespace in a path. The enclosing .imageBody
+   already carries the row indent. */
 .imageMeta {
   margin-top: 4px;
   white-space: pre-wrap;

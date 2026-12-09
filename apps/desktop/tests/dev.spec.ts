@@ -2,16 +2,14 @@ import { spawn } from 'node:child_process'
 import { afterEach, expect, it, vi } from 'vitest'
 import { prepareDevelopmentApp } from '../scripts/development-app.ts'
 
-const state = vi.hoisted(() => ({ nativeStatus: 0 }))
-
 vi.mock('node:child_process', async (importOriginal) => {
   const { EventEmitter } = await import('node:events')
   return {
     ...await importOriginal<typeof import('node:child_process')>(),
     execFileSync: vi.fn(() => '24.17.0'),
-    spawn: vi.fn((_command: string, args: readonly string[]) => {
+    spawn: vi.fn(() => {
       const child = new EventEmitter()
-      queueMicrotask(() => child.emit('exit', args.includes('build:native') ? state.nativeStatus : 0, null))
+      queueMicrotask(() => child.emit('exit', 0, null))
       return child
     }),
   }
@@ -19,18 +17,14 @@ vi.mock('node:child_process', async (importOriginal) => {
 vi.mock('node:fs', async importOriginal => ({
   ...await importOriginal<typeof import('node:fs')>(),
   existsSync: vi.fn(() => true),
-  readdirSync: vi.fn(() => []),
   readFileSync: vi.fn(() => JSON.stringify({ version: '1.0.0' })),
 }))
 vi.mock('node:module', () => ({ createRequire: () => () => 'fixture-electron' }))
 vi.mock('../scripts/development-app.ts', () => ({ prepareDevelopmentApp: vi.fn(() => 'fixture-macos-launcher') }))
 vi.mock('../scripts/development-project.ts', () => ({ prepareDevelopmentProject: vi.fn() }))
 vi.mock('../scripts/prepare-primary-runtime.ts', () => ({ preparePrimaryRuntime: vi.fn(async () => {}) }))
-vi.mock('../scripts/native-package-builds.mjs', () => ({
-  buildNativePackage: vi.fn(), nativeBuildEnvironment: vi.fn(), nativePackageBuildAt: vi.fn(),
-}))
 
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); state.nativeStatus = 0 })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks() })
 
 async function develop(platform: 'darwin' | 'win32', skipBuild = false) {
   const host = process
@@ -49,7 +43,7 @@ async function develop(platform: 'darwin' | 'win32', skipBuild = false) {
     await import('../scripts/dev.ts')
     expect(error).not.toHaveBeenCalled()
     expect(process.exitCode).toBeUndefined()
-    return { calls: vi.mocked(spawn).mock.calls, warnings: [...warning.mock.calls] }
+    return { calls: vi.mocked(spawn).mock.calls }
   } finally {
     vi.unstubAllGlobals()
     host.argv = argv
@@ -57,27 +51,18 @@ async function develop(platform: 'darwin' | 'win32', skipBuild = false) {
   }
 }
 
-it.each(['darwin', 'win32'] as const)('builds the native addons before launching the %s development runtime', async (platform) => {
+it.each(['darwin', 'win32'] as const)('builds the workspace artifacts before launching the %s development runtime', async (platform) => {
   const { calls } = await develop(platform)
   expect(calls.slice(0, -1).map(call => call[1])).toEqual([
     ['fixture-pnpm.cjs', 'run', 'build:artifacts'],
     ['fixture-pnpm.cjs', 'run', 'build'],
-    ['fixture-pnpm.cjs', 'run', 'build:native'],
   ])
   expect(calls.at(-1)![0]).toBe(platform === 'darwin' ? 'fixture-macos-launcher' : 'fixture-electron')
   expect(prepareDevelopmentApp).toHaveBeenCalledTimes(platform === 'darwin' ? 1 : 0)
 })
 
-it.each(['darwin', 'win32'] as const)('keeps --skip-build from compiling native addons on %s', async (platform) => {
+it.each(['darwin', 'win32'] as const)('keeps --skip-build from building on %s', async (platform) => {
   const { calls } = await develop(platform, true)
   expect(calls).toHaveLength(1)
   expect(calls[0]![0]).toBe(platform === 'darwin' ? 'fixture-macos-launcher' : 'fixture-electron')
-})
-
-it.each(['darwin', 'win32'] as const)('reports a native build failure and still launches development on %s', async (platform) => {
-  state.nativeStatus = 1
-  const { calls, warnings } = await develop(platform)
-  expect(warnings).toHaveLength(1)
-  expect(warnings[0]![0]).toContain('build:native exited with 1')
-  expect(calls.at(-1)![0]).toBe(platform === 'darwin' ? 'fixture-macos-launcher' : 'fixture-electron')
 })

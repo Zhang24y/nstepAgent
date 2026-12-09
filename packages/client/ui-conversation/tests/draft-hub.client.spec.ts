@@ -34,7 +34,7 @@ async function storedSession(draft: unknown) {
     if (previous === null) localStorage.removeItem(key)
     else localStorage.setItem(key, previous)
   })
-  const raw = JSON.stringify({ draft, view: 'trajectory', viewRequest: null })
+  const raw = JSON.stringify({ draft, view: 'trajectory' })
   localStorage.setItem(key, raw)
   const ctx = new Context()
   const sessions = new TestSessions(async (operation) => { await operation() }, ctx)

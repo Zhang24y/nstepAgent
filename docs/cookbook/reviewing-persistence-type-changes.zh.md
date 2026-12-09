@@ -1,5 +1,5 @@
 ---
-description: "在创建 PR 前，本地生成、确认并验证会话持久化类型变更。"
+description: "在提交前，本地生成、确认并验证会话持久化类型变更。"
 ---
 
 # 实操手册：审阅持久化类型变更
@@ -33,7 +33,7 @@ pnpm --silent run verify-persistence-changes --json
 
 阅读报告中的根、路径、变更种类和兼容性评审要求。被引用类型可能影响多个事件摘要；检查每个受影响的根。在历史覆盖新 schema 之前，验证会失败。陈旧生成清单也会导致验证失败；记录命令会刷新它。若重排字段或联合类型分支后 `changes` 为空，运行 `pnpm run gen-persistence-catalog` 并重新检查。即使复制的声明或源码位置产生目录 diff，未变的摘要也无需新增确认记录。
 
-要独立于确认历史评审 PR，先将 base 和 head 的目录保存为本地 JSON 文件，再运行：
+要独立于确认历史评审一次变更，先将 base 和 head 的目录保存为本地 JSON 文件，再运行：
 
 ```sh
 pnpm --silent run persistence-review --before .artifacts/base.schema.json --after docs/persistence-schema.json
@@ -50,21 +50,21 @@ pnpm --silent run persistence-review --before .artifacts/base.schema.json --afte
 
 先检查[已接受基线](../session-format-status.zh.md#finalization-record)，保留其锁定记录。按[兼容性规则](../persistence-changes/README.zh.md#compatibility-rules)评估两个读取方向。若有安全解释或拒绝的证据，结构差异可以保留同一版本，不会自动要求更高的写入器版本。
 
-编写包含 `en` 和 `zh` 的本地 JSON 文件，两者分别包含 `summary`、`compatibility` 和 `verification` 字符串。以下输入描述一个经过验证的钩子审计字段从必选改为可选的变更。用你所做变更的事实替换说明和测试证据；CLI（命令行界面）不会证明这些声明。
+编写包含 `en` 和 `zh` 的本地 JSON 文件，两者分别包含 `summary`、`compatibility` 和 `verification` 字符串。以下输入描述已记录的 `nstep-learning` 消息来源新增。用你所做变更的事实替换说明和测试证据；CLI（命令行界面）不会证明这些声明。
 
 将输入保存为 `.artifacts/persistence-change.prose.json`，必要时创建该被忽略的目录：
 
 ```json
 {
   "en": {
-    "summary": "Makes the persisted hook audit decision optional.",
-    "compatibility": "Existing records remain valid. Hook execution consumes HookOutput instead of replaying this audit field. Producers still write decisions, and absence does not imply pass.",
-    "verification": "pnpm exec vitest run packages/experimental/hook-protocol/tests/events.spec.ts: 10 tests passed."
+    "summary": "Adds the `nstep-learning` message source: instructions the learning service injects into a learning conversation.",
+    "compatibility": "Existing Session records are unchanged: no stored variant moves, and a reader of an old log reads it exactly as before. The new variant is written only by a learning conversation of nstepAgent, which lives in that product's own data directory and is read only by this repository's build, where the variant is declared.",
+    "verification": "vitest run packages/learning/learning packages/client/ui-learning: 6 files, 45 tests passed."
   },
   "zh": {
-    "summary": "将持久化的钩子审计决策改为可选。",
-    "compatibility": "已有记录仍然有效。钩子执行消费 HookOutput，不回放此审计字段。写入方仍然记录决策，缺失不代表 pass。",
-    "verification": "pnpm exec vitest run packages/experimental/hook-protocol/tests/events.spec.ts：10 个测试通过。"
+    "summary": "新增 `nstep-learning` 消息来源：学习服务注入学习对话的指令。",
+    "compatibility": "已有的 Session 记录不变：没有任何已存的变体移动，旧日志的读取方式和之前完全一样。新变体只由 nstepAgent 的学习对话写入，这类对话保存在该产品自己的数据目录里，并且只被本仓库的构建读取，其中已声明该变体。",
+    "verification": "vitest run packages/learning/learning packages/client/ui-learning：6 个文件、45 个测试通过。"
   }
 }
 ```

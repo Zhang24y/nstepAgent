@@ -399,9 +399,9 @@ describe('shipped locale dictionaries', () => {
       }
     }
 
-    // The shipped dictionary count only grows; a collapse means discovery or
-    // pairing broke, which would hide real asymmetry.
-    expect(comparedPairs).toBeGreaterThan(25)
+    // The shipped dictionary count follows the surviving package set; a collapse
+    // means discovery or pairing broke, which would hide real asymmetry.
+    expect(comparedPairs).toBeGreaterThan(18)
     expect(problems).toEqual([])
   })
 })

@@ -1,5 +1,5 @@
 ---
-description: "The shared dsh core: model access, tools, durable sessions, and safety defaults for every dsh --profile surface, for users composing or customizing a profile."
+description: "The shared dsh core: model access, durable sessions and storage, the tool registry, and the workspace safety defaults that every profile built on dsh-base runs on, for users composing or customizing a profile."
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Every base-backed `dsh --profile` surface runs on `dsh-base`, so those surfaces share a model connection, the full tool set, durable session history, and workspace safety defaults. The shipped `sdk-minimal` profile deliberately uses a complete standalone tree instead. You rarely touch this bundle directly — shipped base-backed profiles already include it, and a custom base-backed profile names it first. When you need different defaults, change your profile patch or add a later bundle; this package is not a library you import.
+Every profile this repository ships runs on `dsh-base`: the `nstep` profile names it first. The bundle mounts the core services an agent conversation depends on, with workspace safety defaults: file writes stay inside the workspace and sensitive actions ask first. It mounts no application: no agent is created at startup and no tool is registered. When you need different defaults, change your profile patch or add a later bundle; this package is not a library you import.
 
 ## Table of Contents
 
@@ -25,11 +25,11 @@ Every base-backed `dsh --profile` surface runs on `dsh-base`, so those surfaces 
 <a id="use-this-package"></a>
 ## Use this package
 
-You get the dsh core automatically: the shipped `web`, `headless`, `sdk`, and `acp` profiles already include it, and a custom profile names it as its first bundle. After that, everything works with no further configuration.
+You get the core automatically: the `nstep` profile includes it. No further configuration is needed.
 
 ### A minimal custom profile
 
-To build a profile on the shared core, create a profile with a `package.json` that names `@deepseek-ai/dsh-base` first:
+A profile is a directory whose `package.json` names this bundle first in `dsh.profile.bundles`:
 
 ```json
 {
@@ -43,37 +43,27 @@ To build a profile on the shared core, create a profile with a `package.json` th
 }
 ```
 
-Run `dsh --profile my-profile "your task"` and you get a working agent with model access, tools, persistence, and the default permission policy. The shipped `web`, `headless`, `sdk`, and `acp` profiles are created for you on first use. To add more bundles, run `dsh plugin --profile <name> add <package>`; in-box bundles resolve from the dsh installation. The profile contract is documented in the [app-boot profile section](../../boot/app-boot/README.md).
+A profile that names only this bundle mounts the core services alone: nothing answers a request, no tool is registered, and no agent is created at startup. Add the layers the profile needs to its bundle list; bundles resolve from the dsh installation first, then from the profile's own `node_modules`. The `nstep` profile is created for you on first use. The profile contract is documented in the [app-boot profile section](../../boot/app-boot/README.md#profiles).
 
 ### What you get
 
-Out of the box, every profile built on this core provides: a DeepSeek model connection (the provider and model are configurable, and you can enable extra providers from your settings), the full tool set — file editing, shell commands, web search, HTTP(S) fetch, subagents, task and goal tracking — durable sessions that survive restarts, and the default permission policy that confines file writes to your workspace and asks before risky actions. Web fetch runs without per-call approval and can reach loopback and private-network hosts. Feedback stays in the Session log. [OTel session upload](../../session/session-telemetry-otel/README.md) defaults to `FEEDBACK_ONLY` for all users, including `deepseek-official`: new text feedback, message ratings, edits, and withdrawals release the complete canonical prefix through that event, including context. Later records wait for the next explicit feedback; sending an authorized batch needs no further interaction or model call. `DISABLED` prevents OTel capture. The default-on [DeepSeek session-log contributor](../../session/session-log-deepseek/README.md) remains a separate request path.
+Model access and the agent runtime. `llm` is the model adapter registry and `llm-retry` the retry policy around it. `llm-pi-ai` mounts dormant: it offers no route until a settings section supplies provider profiles, and drops the routes again when that section empties. `agent-default-model` gives a new agent its default provider and model when its session names none; a saved selection replaces the composed value. `agent` and `agent-loop` run conversations, `system-prompt` assembles the prompt from an empty persona prefix, and `agent-preset-registry` holds the presets the bundle layered over this one declares.
 
-Both `subagent` and `subagent_fork` create managed children and return the child's name immediately. Use `send_message` to steer active children or continue their conversations after completion. [Delegation-tool behavior](../../subagent/tool-subagent/README.md) describes result delivery and backend capabilities.
+Durable sessions and storage. `session-persistence-jsonl` writes each conversation's event log under `$DSH_HOME/sessions`, `attachment-local` keeps image bytes beside it, and `session-checkpoint-policy` makes work durable before each model request and before a tool can cause external effects. `storage` with `storage-json` and `storage-domain` gives plugins a validated key-value store under `$DSH_HOME/storages`. `session-projection` and `session-projection-cache` serve the read models a page lists; `session-query-sqlite` mounts with search closed, so exact reads and titles work and no SQLite file is opened.
 
-The bundle also mounts [Agent Teams](../../team/agent-team/README.md) and its task tools. Team mode defaults off per root Session; the root conversation’s **Use Agent Teams** menu switch enables collaboration for that tree without changing the profile.
+Workspace safety. `working-directory` tracks the workspace root of each conversation. `sandbox-policy` applies one file-effect policy to every confined call: the mode `DSH_PERMISSION_MODE` names, `workspace-write` by default. `permission-presets` offers the named modes a person can switch a conversation to, each setting the sandbox and the approval policy together; `user-approval` then puts each sensitive action to the person as a one-shot decision. `fs-sandbox` is the one filesystem provider, so every file effect passes the fence. `subprocess` starts local child processes, and `bash-sandbox` or `pwsh-sandbox` executes shell commands for the host's platform.
 
-The `tool-subagent-control` row sets `interrupt: false`, so ordinary subagents and Team mode omit `interrupt_agent`. Set `config.interrupt: true` on that row in a later patch to enable it. The plugin itself still defaults to `true`.
+The tool pipeline. `tools` and `tool-registry-native` are the registry and the executor every tool row registers into; no tool row lives here. Around a call mount `token-meter`, the tool-call `timeout-policy`, `spill-local` with `spill-policy` (a result above the inline token budget is written to a file and the model receives its head, tail, and path), `repeat-tool-reminder`, and `compaction-image-offload`, which replaces the oldest images with text when a route rejects a request as over its image budget.
 
-Current directory information appears in user context; Host operations such as worktree creation move the directory, and the model has no tool that does. Default file editing uses `read`, `write`, and `edit`. The `str_replace_editor` tool remains available as an explicit opt-in. To add it to a base-backed profile, put this entry in the profile, home, or invocation patch:
-
-```yaml
-- insert:
-    - id: tool-str-replace-editor
-      name: '@deepseek-ai/dsh-tool-str-replace-editor'
-      config:
-        maxOutputChars: 16000
-```
-
-The bundle mounts [MCP resources](../../mcp/mcp-resources/README.md) once. Configure only [MCP client entries](../../mcp/mcp-client/README.md) for the servers you need. Clients mounted by another provider also count as configured in their scope. Callers with no configured server in scope receive no MCP tools or prompt text.
+Remote calls and configuration. `typert`, `typert-loader`, and `typert-gateway` carry Remote calls, and `api-remote-access` decides which non-owner peers may call which method. `credentials-local` resolves credential references from the managed `$DSH_HOME/.credentials.yaml`, then the inherited environment, the project `.env`, and the user `.env`; `authorization` runs the credential flows that need a person. `config-editor`, `settings`, and `hmr` are enabled only when a profile launcher supplies the profile context: the first two persist live configuration and `hmr` reloads it.
 
 ### Shell tools per platform
 
-On macOS and Linux you get the bash shell tools; on Windows you get the PowerShell twins instead, so exactly one shell stack is available per machine. The safety behavior is identical on every platform. A Windows host that prefers the unconfined PowerShell executor can switch the shell rows in its profile patch — the switch must disable both PowerShell rows and re-enable both bash rows, otherwise the profile fails to load.
+On macOS and Linux the `bash-sandbox` executor mounts; on Windows the `pwsh-sandbox` executor mounts instead, so exactly one shell executor is available per machine. The shell tools a preset mounts carry the same two platform expressions, so one shell stack serves a host. Confinement is the same on every platform: on Windows, `dsh-sandbox-local` runs confined commands through the Windows ACL restricted-token runner of `dsh-sandbox-windows-acl`.
 
 ### Changing the defaults
 
-To change what a profile built on this core provides — a different default model, a stricter permission mode, extra or fewer tools — edit your profile's `cordis.patch.yml` or add a later bundle. Each patch entry replaces the target's whole configuration, so restate every setting you want to keep. Keep the sandboxed filesystem provider as the single file-write path: adding the plain filesystem provider on top of it makes the profile fail to load.
+To change what a profile built on this core provides — another default model, a stricter permission mode, a different spill limit — edit your profile's `cordis.patch.yml` or add a later bundle. Each patch entry replaces the target's whole configuration, so restate every setting you want to keep.
 
 -----
 
@@ -87,19 +77,19 @@ The bundle is a static patch document: one `insert` list applied over the empty 
 
 ### Composition mechanics
 
-A patch replaces the targeted row's whole `config` rather than merging into it. Later bundle layers and the user's profile `cordis.patch.yml` override rows by id, with the last write winning per row. Rows whose value differs by mode do not live here: each mode bundle restates its complete configuration, keeping any single row down to one bundle layer plus the user's. The full row set and its rationale are documented inline in [`cordis.patch.yml`](cordis.patch.yml); the [generated composition graph](../../../apps/cli/composition.md) renders it.
+A patch replaces the targeted row's whole `config` rather than merging into it. Later bundle layers and the user's profile `cordis.patch.yml` override rows by id, with the last write winning per row. Every row here is on: the rows gated at load time (`hmr`, `config-editor`, `settings`, and the two shell executors) carry a `!!js` expression that names their condition. The full row set and its rationale are documented inline in [`cordis.patch.yml`](cordis.patch.yml); the [generated composition graph](../../../apps/cli/composition.md) renders it.
 
 ### Platform gating
 
-The patch gates the two shell stacks by platform on its own rows: `bash-sandbox` and `tool-bash` carry `disabled: !!js process.platform === 'win32'`, and their twins `pwsh-sandbox` and `tool-pwsh` mount on win32 only with the inverted expression. The permission surface stays identical to POSIX: the sandbox policy executes the same file-effect policy through the Windows ACL restricted-token runner (`dsh-sandbox-local` → `@deepseek-ai/dsh-sandbox-windows-acl`), and `fs-sandbox` keeps fencing `ctx.fs` writes — mounting `dsh-fs-local` alongside it would double-register `ctx.fs` and fail the load.
+The patch gates the two shell executors on its own rows: `bash-sandbox` carries `disabled: !!js process.platform === 'win32'`, and its twin `pwsh-sandbox` mounts on win32 only with the inverted expression. `fs-sandbox` is the only filesystem provider here and fences `ctx.fs` writes; `dsh-fs-local` registers the same service, so a composition that mounts both fails the second registration.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`cordis.patch.yml`](cordis.patch.yml) | The bundle substance: the base plugin rows, with per-row rationale as inline comments |
+| [`cordis.patch.yml`](cordis.patch.yml) | The bundle substance: the core rows, with per-row rationale as inline comments |
 | [`src/index.ts`](src/index.ts) | Package entry; carries no runtime API |
-| [`tests/base.spec.ts`](tests/base.spec.ts) | Manifest declaration and platform-gating checks |
+| [`tests/base.spec.ts`](tests/base.spec.ts) | Manifest declaration, the rows a fresh installation mounts, and the platform gates |
 
 </details>
 
@@ -108,13 +98,13 @@ The patch gates the two shell stacks by platform on its own rows: `bash-sandbox`
 <a id="further-exploration"></a>
 ## Further Exploration
 
-Read these pages when you want to go deeper into profiles, the surfaces built on this core, or the exact composition.
+Read these pages when you want to go deeper into profiles or the layers built on this core.
 
-- [app-boot profile section](../../boot/app-boot/README.md) — how profiles are resolved, layered, and customized.
-- [Bundle package map](../README.md) — the surfaces built on this core.
-- [Generated composition graph](../../../apps/cli/composition.md) — the exact plugin set each shipped profile uses.
+- [app-boot profile section](../../boot/app-boot/README.md#profiles) — how profiles are resolved, layered, and customized.
+- [Bundle package map](../README.md) — the layers built on this core.
+- [Web application bundle](../web-app/README.md) — the browser application that composes over the core.
+- [Generated composition graph](../../../apps/cli/composition.md) — the graph of the bundles' patch files, generated from source.
 - [Profile plugin bundles note](../../../.agents/notes/implemented/architecture/2026-08-05-profile-plugin-bundles.md) — the profile and bundle composition design.
-- [Codex and Claude Code provider bundles](../../subagent/README.md) — optional provider bundles you can install on top.
 
 -----
 
@@ -131,13 +121,12 @@ The bundle itself adds no request prefix; each inserted row's package owns any c
 
 <a id="known-limitations-and-deferred-work"></a>
 
-
 These limits tell you when the core needs extra care or where an override must go. They are current package constraints, not a general comparison or a task backlog.
 
 - **Overrides replace whole settings blocks** — a patch entry replaces the target's entire configuration, so your override must restate every setting you want to keep; nothing merges automatically.
-- **Per-surface settings belong to the surface's bundle** — a default that differs between the web GUI and headless mode lives in that surface's bundle, not in the shared core.
+- **Per-surface settings belong to the surface's bundle** — a default that differs between application surfaces lives in that surface's bundle, not in the shared core.
 - **Windows temp grants are private per-session subdirectories** — `workspace-write` confines writes to the workspace plus the session's own temp subdirectory (`<temp>\dsh-<hash>`, TMP/TEMP rewritten for confined children); `read-only` grants nothing. See `@deepseek-ai/dsh-sandbox-windows-acl`.
-- **Adding the plain filesystem provider on top of the sandboxed one fails the profile** — the two register the same service, so the profile refuses to load; use one or the other.
+- **The sandboxed and the plain filesystem provider cannot be mounted together** — both register `ctx.fs` and Cordis rejects the second registration, so that plugin fails to activate; mount one of them.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -148,5 +137,3 @@ These limits tell you when the core needs extra care or where an override must g
 None.
 
 </details>
-
-The base composition mounts authorization and the platform account provider alongside credentials. The provider opens a callback listener only during an explicit login attempt.

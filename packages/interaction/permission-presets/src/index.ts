@@ -3,13 +3,11 @@
  * approval-policy knobs. A switch records the selected preset, then writes
  * changed knobs through their canonical setters. Execution, prompt narration,
  * and replay keep reading their knob folds. The preset event preserves user
- * intent when two presets share a bundle. The Auto review integration may
- * publish one fixed, current-session-only preset with a synchronous admission
- * check; settings defaults remain limited to the configured table. The read
- * side exposes a process catalog plus the current-value-only `permissions`
- * Session projection; the write side ships as the `/permission` command and
- * the `set` Remote, whose Session resource the session controller's resolver
- * names from `request.sessionId`.
+ * intent when two presets share a bundle. The read side exposes a process
+ * catalog plus the current-value-only `permissions` Session projection; the
+ * write side ships as the `/permission` command and the `set` Remote, whose
+ * Session resource the session controller's resolver names from
+ * `request.sessionId`.
  *
  * @module dsh-permission-presets
  */
@@ -80,19 +78,6 @@ export interface PresetSpec {
  */
 export const CUSTOM_PRESET = 'custom'
 
-/** Canonical identity of the experimental per-call review preset. */
-export const AUTO_PRESET = 'auto'
-
-/**
- * Fixed execution bundle for the live Auto integration. `ask` routes reviewer
- * denials to the user; a stored Auto identity also matches `never`, which a
- * delegated child pins so its reviewer denials stay final.
- */
-const AUTO_PRESET_SPEC: PresetSpec = {
-  sandbox: 'danger-full-access',
-  approval: 'ask',
-}
-
 /**
  * The projection unit's knob state: the last seen value of each knob event,
  * null before an override (composition defaults apply at view time).
@@ -162,8 +147,8 @@ export interface Config {
   /**
    * The preset table: name → knob bundle. Defaults to `workspace-write`
    * (workspace-write + ask) and `danger-full-access` (danger-full-access +
-   * never). The names `custom` and `auto` are reserved for derived state and
-   * the Auto review integration respectively.
+   * never). The name `custom` is reserved for the derived state that matches
+   * no table entry.
    */
   presets: Record<string, PresetSpec>
   /**
@@ -174,10 +159,9 @@ export interface Config {
 }
 
 /**
- * Owns the deployment's configured permission presets, the fixed Auto
- * integration hook, and their write path. Requires a confining `ctx.shell` executor and
- * `ctx.approval`; unmatched knob values are reported as
- * {@link CUSTOM_PRESET}, not an error.
+ * Owns the deployment's configured permission presets and their write path.
+ * Requires a confining `ctx.shell` executor and `ctx.approval`; knob values
+ * matching no preset are reported as {@link CUSTOM_PRESET}, not an error.
  */
 export class PermissionPresetService extends TypertRemoteService {
   // Inline schema call: the config catalog walks `static Config` statically.
@@ -203,7 +187,6 @@ export class PermissionPresetService extends TypertRemoteService {
   static inject = ['shell', 'approval', 'sessions', 'agents', 'sessionProjections']
 
   private readonly presets: Record<string, PresetSpec>
-  private autoAdmit: (() => void) | undefined
   private defaultSettings: () => PermissionSettings
 
   private permissionProjectionHandle: ProjectionHandle<PermissionProjectionState> | undefined
@@ -216,9 +199,6 @@ export class PermissionPresetService extends TypertRemoteService {
     this.presets = config.presets
     if (CUSTOM_PRESET in this.presets) {
       throw new Error(`permission: "${CUSTOM_PRESET}" is reserved for the derived not-a-preset state and cannot name a table entry`)
-    }
-    if (AUTO_PRESET in this.presets) {
-      throw new Error(`permission: "${AUTO_PRESET}" is reserved and cannot name a configured preset`)
     }
     if (ctx.shell.sandboxMode === undefined) {
       throw new Error('permission: the mounted bash executor does not confine (no sandboxMode) — presets bundle a sandbox mode, so composing this plugin over an unconfined executor is a misconfiguration')
@@ -284,23 +264,21 @@ export class PermissionPresetService extends TypertRemoteService {
   }
 
   /**
-   * The advertised preset names: configured entries in declaration order,
-   * followed by Auto while its integration is live.
+   * The advertised preset names: the configured entries in declaration order.
    * @returns every switchable preset name.
    */
   get names(): readonly string[] {
-    return [...Object.keys(this.presets), ...(this.autoAdmit === undefined ? [] : [AUTO_PRESET])]
+    return Object.keys(this.presets)
   }
 
   /**
    * Read the complete process-level catalog exposed to current-session UI.
-   * @returns every currently selectable preset in contribution order.
+   * @returns every selectable preset in declaration order, and the default for new sessions.
    */
   @Remote('catalog')
   catalog(): PermissionCatalog {
     return {
       options: this.names.map(name => this.optionOf(name)),
-      defaultOptions: Object.keys(this.presets).map(name => this.optionOf(name)),
       defaultPreset: this.defaultSettings().defaultPreset,
     }
   }
@@ -370,24 +348,6 @@ export class PermissionPresetService extends TypertRemoteService {
   }
 
   /**
-   * Publish the fixed current-session Auto preset for the calling
-   * integration's effect lifetime.
-   * @param admit - synchronous gate run before live Auto selection or restore.
-   * @returns the async effect disposer that removes Auto.
-   */
-  registerAuto(admit: () => void): () => Promise<void> {
-    return this.ctx.effect(() => {
-      if (this.autoAdmit !== undefined) throw new Error('permission: preset "auto" is already registered')
-      this.autoAdmit = admit
-      this.emitCatalogChanged()
-      return () => {
-        this.autoAdmit = undefined
-        this.emitCatalogChanged()
-      }
-    }, 'permissionPresets.registerAuto()')
-  }
-
-  /**
    * The preset currently selected as the default for future sessions.
    * @returns the resolved settings value, or the composition default without
    * a mounted settings provider.
@@ -405,10 +365,10 @@ export class PermissionPresetService extends TypertRemoteService {
 
   /**
    * Resolve the preset matching the effective knob values. A still-matching
-   * last selection wins shared-bundle ties, and a still-selected Auto also
-   * matches the `never` approval policy; otherwise the first configured
-   * match wins. Returns
-   * {@link CUSTOM_PRESET} when no available preset matches.
+   * last selection wins shared-bundle ties; otherwise the first configured
+   * match wins. A recorded selection naming no table entry (a preset an
+   * earlier deployment wrote) resolves through its knob values. Returns
+   * {@link CUSTOM_PRESET} when no configured preset matches.
    * @param session - the session whose knob state is read.
    * @returns the effective preset name, or `custom` when nothing matches.
    */
@@ -422,9 +382,8 @@ export class PermissionPresetService extends TypertRemoteService {
     const approval = state.approval ?? this.ctx.approval.config.policy ?? 'ask'
     const matches = (spec: PresetSpec): boolean => spec.sandbox === sandbox && spec.approval === approval
     if (state.preset !== null) {
-      const spec = this.specOf(state.preset)
+      const spec = this.presets[state.preset]
       if (spec !== undefined && matches(spec)) return state.preset
-      if (state.preset === AUTO_PRESET && spec?.sandbox === sandbox && approval === 'never') return AUTO_PRESET
     }
     for (const [name, spec] of Object.entries(this.presets)) {
       if (matches(spec)) return name
@@ -436,10 +395,10 @@ export class PermissionPresetService extends TypertRemoteService {
    * Resolve an available preset's knob bundle.
    * @param name - the preset name to resolve.
    * @returns the configured bundle.
-   * @throws when `name` is neither configured nor the currently live Auto preset.
+   * @throws when `name` is not a configured preset.
    */
   resolve(name: string): PresetSpec {
-    const spec = this.specOf(name)
+    const spec = this.presets[name]
     if (spec === undefined) {
       throw new Error(`permission: unknown preset "${name}" (known: ${this.names.join(', ')})`)
     }
@@ -449,9 +408,9 @@ export class PermissionPresetService extends TypertRemoteService {
   /**
    * Build the client option for an available preset or {@link CUSTOM_PRESET}.
    * A missing label falls back to the preset key.
-   * @param name - a configured preset key, live `auto`, or `custom`.
+   * @param name - a configured preset key or `custom`.
    * @returns the option a client renders.
-   * @throws when `name` is neither a configured preset, live `auto`, nor `custom`.
+   * @throws when `name` is neither a configured preset nor `custom`.
    */
   optionOf(name: string): PresetOption {
     if (name === CUSTOM_PRESET) {
@@ -474,7 +433,6 @@ export class PermissionPresetService extends TypertRemoteService {
   /** Apply one preset through its durable identity and canonical knob setters. */
   private apply(session: Session, name: string, setApproval: (policy: ApprovalPolicy) => void): void {
     const spec = this.resolve(name)
-    if (name === AUTO_PRESET) this.autoAdmit?.()
     const current = this.current(session)
     const knobs = this.permissionState(session)
     const updateKnobs = (): void => {
@@ -493,20 +451,12 @@ export class PermissionPresetService extends TypertRemoteService {
    * Fill every missing permission fact during Agent creation. A
    * genuinely fresh session uses the current user default; seeded or partially
    * initialized sessions preserve their effective knob values and only gain
-   * the missing durable facts. A stored Auto identity requires its live
-   * integration and passes its admission check before
-   * creation completes. Creation while the permission reader is still registering
-   * fails so the publishing caller can roll back.
+   * the missing durable facts. Creation while the permission reader is still
+   * registering fails so the publishing caller can roll back.
    */
   private pinInitialPermission(session: Session): void {
     const state = this.permissionState(session)
     const { preset, sandbox, approval, seeded } = state
-    if (preset === AUTO_PRESET) {
-      if (this.autoAdmit === undefined) {
-        throw new Error('permission: cannot restore preset "auto" without its active integration')
-      }
-      this.autoAdmit()
-    }
     if (preset === null && sandbox === null && approval === null && !seeded) {
       const name = this.defaultPreset
       const spec = this.resolve(name)
@@ -526,28 +476,6 @@ export class PermissionPresetService extends TypertRemoteService {
     if (approval === null) {
       setApprovalPolicy(session, this.ctx.approval.config.policy ?? 'ask')
     }
-  }
-
-  /** Publish a non-vetoing payload-free catalog invalidation. */
-  private emitCatalogChanged(): void {
-    for (const listener of this.ctx.events.dispatch('emit', ['permission-presets/catalog-changed']) as Array<() => unknown>) {
-      try {
-        const returned = listener()
-        if (returned != null && typeof (returned as PromiseLike<unknown>).then === 'function') {
-          void Promise.resolve(returned as PromiseLike<unknown>).catch((error: unknown) => {
-            this.ctx.logger.warn(`permission: catalog-changed listener failed: ${error instanceof Error ? error.message : String(error)}`)
-          })
-        }
-      } catch (error: unknown) {
-        this.ctx.logger.warn(`permission: catalog-changed listener failed: ${error instanceof Error ? error.message : String(error)}`)
-      }
-    }
-  }
-
-  /** Resolve one configured or currently live fixed preset without throwing. */
-  private specOf(name: string): PresetSpec | undefined {
-    return this.presets[name]
-      ?? (name === AUTO_PRESET && this.autoAdmit !== undefined ? AUTO_PRESET_SPEC : undefined)
   }
 }
 

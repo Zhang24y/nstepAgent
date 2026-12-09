@@ -172,7 +172,7 @@ export function apply(ctx: Context): void {
 ```
 
 ```ts ignore-check
-if (pluginName === 'ui-attachment') { /* business branch inside the manager */ }
+if (pluginName === 'ui-learning') { /* business branch inside the manager */ }
 ```
 
 The wrong form makes every new capability edit the center layer, which becomes the change bottleneck and the conflict hotspot.
@@ -185,14 +185,14 @@ The judged condition: under one environment and one input, any of the three metr
 
 The baseline is the same path without the change under measurement — normally the native implementation that carries no measurement hook, not the previous implementation. Comparing old against new with the same hook attached on both sides dilutes the difference until it disappears: both sides pay the same overhead, so the measurement reports "no change" while both are slow.
 
-Measurement is owned by [benchmarks/](../../benchmarks/AGENTS.md), one directory per measured user path, and its scenarios are the entry point:
+A measurement stays beside its owner as a `.perf.ts` script under the package's `tests/` directory and runs against the built packages:
 
 ```sh
-# Run the owning scenario before and after the change; the numbers go into the PR.
-pnpm run test:bench
+# Run the owning scenario before and after the change; the numbers go into the report.
+node --import tsx <owner>/tests/<scenario>.perf.ts
 ```
 
-Package-local diagnostics stay beside their owner with the `.perf.ts` suffix and do not join `test:bench`. The CI gates are the two phase jobs `node 24 / benchmarks 1/2` and `2/2` (`pnpm run check:ci:bench-prebuilt`), and `node 24 / benchmark report` publishes a scaled report from both — that gate is an alert, not a pass: a regression there is located by re-running the owning scenario and profiling segments locally to find which part slowed and which change introduced it. Retained-memory claims use `pnpm run test:bench:memory 4g|8g`, which reruns its listed files under an unchanged budget in a swapless cgroup.
+A regression is located by re-running the owning scenario and profiling segments locally to find which part slowed and which change introduced it. Retained-memory claims rerun their scenario under an unchanged budget in a swapless cgroup.
 
 Boundaries: edits that touch no runtime path — comments, documentation, test-only code — need no measurement, and production performance code is not benchmark instrumentation to be deleted opportunistically (`performance.now()` and `scheduler.yield()` are part of production decode and encode chunk scheduling). An architectural change that genuinely costs performance states the measured cost and the reason, and the domain owner approves it; "the layering needed it" is not a self-service reason. Record the command, the numbers, the environment, and the input size so the baseline can be rebuilt.
 

@@ -36,7 +36,7 @@ V4 has an accepted compatibility baseline in the [checkpoint](persistence-change
 
 Finalization does not freeze every future V4 addition and does not assert publication. The release record below retains the independently verified published version. Ordinary comments, aliases, source locations, and implementation fixes preserving the accepted meaning do not change this baseline.
 
-The [final V3 vocabulary](cookbook/adding-a-session-format-version.md#final-v3-vocabulary) remains historical and independent of current V4 additions.
+The [V3 format reference](persistence-changes/historical-formats/v3.md) remains historical and independent of current V4 additions.
 
 <a id="release-record"></a>
 ## Release record

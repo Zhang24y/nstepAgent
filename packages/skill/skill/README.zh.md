@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用本包可让 agent（智能体）和用户通过一个目录访问从本地目录、嵌入式插件数据或远程服务收集的可复用任务专项指令。它会以可预测的方式裁决重名项、验证条目、在来源不可用时保留可用结果，并按需加载所选 skill 的完整指令。当组合需要多个来源或非文件系统来源的 skill 时，请挂载本包；本包自身不含 skill 内容，因此本地发现需搭配 `dsh-skill-filesystem`，模型访问需搭配 `dsh-tool-skill`。
+使用本包可让 agent（智能体）和用户通过一个目录访问从本地目录、嵌入式插件数据或远程服务收集的可复用任务专项指令。它会以可预测的方式裁决重名项、验证条目、在来源不可用时保留可用结果，并按需加载所选 skill 的完整指令。当组合需要多个来源或非文件系统来源的 skill 时，请挂载本包；本包自身不含 skill 内容，也不带面向模型的工具，提供方与消费方是各自通过 `ctx.skills` 交互的独立插件。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 何时选择
 
-当 agent 需要通过同一个接口从多个来源加载 skill，或 skill 来源并非本地文件系统时，选择 `dsh-skill`。当组合完全不需要加载 skill 时，请避免使用——插件会增加一个服务以及每次查找的发现成本。随附的本地提供方（`dsh-skill-filesystem`）和面向模型的消费方（`dsh-tool-skill`）是独立包；部署需要本地 skill 和模型访问时，请一并挂载。
+当 agent 需要通过同一个接口从多个来源加载 skill，或 skill 来源并非本地文件系统时，选择 `dsh-skill`。当组合完全不需要加载 skill 时，请避免使用——插件会增加一个服务以及每次查找的发现成本。决定 skill 从何而来的提供方，以及让模型或用户访问 skill 的消费方，都是独立的插件；请一并挂载，它们各自通过 `ctx.skills` 交互。
 
 ### 挂载与配置
 
@@ -63,9 +63,9 @@ kind: "package-reference"
 
 ### 可观察的成功与失败
 
-任意提供方报告的 skill 都会出现在合并目录中，按其精确 kebab-case 名称加载即可返回正文；无效名称返回无结果而非抛错。发现失败的提供方会被记录并跳过，观测被标记为不完整，因此消费方可区分发现失败与已确认的缺失；显式的不完整观测仍会贡献其候选项。格式错误的候选项、目录观测或已加载定义会以带 `SKILL_INVALID_DEFINITION` 的 `SkillError` 快速失败——注册表在缓存或返回任何内容之前，会先验证名称、描述、调用布尔值与提供方归属。`SkillError` 也承载 `skill` 工具的 `SKILL_NOT_FOUND`、`SKILL_NOT_MODEL_INVOCABLE` 失败与提供方的 `SKILL_READ_FAILED`。
+任意提供方报告的 skill 都会出现在合并目录中，按其精确 kebab-case 名称加载即可返回正文；无效名称返回无结果而非抛错。发现失败的提供方会被记录并跳过，观测被标记为不完整，因此消费方可区分发现失败与已确认的缺失；显式的不完整观测仍会贡献其候选项。格式错误的候选项、目录观测或已加载定义会以带 `SKILL_INVALID_DEFINITION` 的 `SkillError` 快速失败——注册表在缓存或返回任何内容之前，会先验证名称、描述、调用布尔值与提供方归属。`SkillError` 也承载 `SKILL_NOT_FOUND`、`SKILL_NOT_MODEL_INVOCABLE`（供消费方回应面向模型的查找）与提供方的 `SKILL_READ_FAILED`。
 
-Skill 摘要保留胜出提供方可选的指令文件 `path`，供提供文件预览的发现消费者使用。列举仍不读取 skill 正文；面向模型的目录继续仅选择其负责的路由字段。
+Skill 摘要保留胜出提供方可选的指令文件 `path`，供提供文件预览的发现消费者使用。列举仍不读取 skill 正文；`renderSkillContent` 是已加载正文唯一的面向模型渲染。
 
 -----
 
@@ -108,11 +108,9 @@ Skill 摘要保留胜出提供方可选的指令文件 `path`，供提供文件�
 <a id="further-exploration"></a>
 ## 进一步探索
 
-当包级约定不够用时阅读以下页面。它们从共享的 skill 词汇逐步进入随附提供方、面向模型的消费方与设计依据。
+当包级约定不够用时阅读以下页面。它们从共享的 skill 词汇逐步进入设计依据。
 
-- [skill 子系统参考](../../../docs/subsystems/skills.zh.md)——注册表、提供方约定与本地发现优先级。
-- [skill-filesystem 包](../skill-filesystem/README.zh.md)——从磁盘发现 skill 的随附本地提供方。
-- [tool-skill 包](../tool-skill/README.zh.md)——渲染会话目录与 `skill` 工具的消费方。
+- [skill 子系统参考](../../../docs/subsystems/skills.zh.md)——提供方约定、skill 标识，以及 `ctx.skills` 的查询 API。
 - [生成配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-skill)——每个配置字段及其源声明。
 - [历史skill 调用策略 Agent Note](../../../.agents/notes/archived/feature/2026-07-28-skill-invocation-policy.md)——模型与用户调用控制的依据。
 
@@ -121,11 +119,11 @@ Skill 摘要保留胜出提供方可选的指令文件 `path`，供提供文件�
 <a id="model-experience"></a>
 ## 模型体验
 
-通过 `dsh-tool-skill` 间接影响模型；该包将提供方摘要渲染到持久的初始目录或替换目录消息中，并将加载的指令正文渲染到已保留的工具结果中。
+通过决定哪些内容到达模型的消费方间接影响模型：将提供方摘要渲染到持久的初始目录或替换目录消息中，并将加载的指令正文渲染到已保留的工具结果中；`renderSkillContent` 是已加载正文的共享渲染。
 
 #### KV Cache 影响
 
-不直接影响提示词。指定的消费方负责持久初始目录，以及失效后的仅追加式目录替换。
+不直接影响提示词。发布目录的消费方负责持久初始目录，以及失效后的仅追加式目录替换。
 
 ## 已知限制与延期工作
 

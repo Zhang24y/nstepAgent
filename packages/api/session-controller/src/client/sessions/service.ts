@@ -1,6 +1,5 @@
 /** Client catalog and source-labelled ownership of exact Session generations. */
 import type { Context, Fiber } from '@deepseek-ai/cordis'
-import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import { SessionSeq, type SessionId, type SessionOrigin } from '@deepseek-ai/dsh-session/types'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
@@ -13,7 +12,7 @@ import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protoc
 import type { SessionEventSource } from '../contract/events.ts'
 import type { SessionFace } from '../contract/session.ts'
 import type {
-  AgentContext, ISessions, SessionReference, SessionRetainInfo, SessionRetainOptions, SessionTarget,
+  AgentContext, ISessions, SessionChildAddress, SessionReference, SessionRetainInfo, SessionRetainOptions, SessionTarget,
 } from '../contract/sessions.ts'
 import type { SessionReferenceSource, SessionRetainFacet } from '../index.ts'
 import { createScope, scopeIdentityOf, scopeOf as scopeTagOf } from '../scope.ts'
@@ -359,7 +358,7 @@ export class ClientSessions implements ISessions {
    * @param id - possible addressed child id.
    * @returns A retained, catalog-derived, or unknown-mode listed address, without retaining a new selection or scope.
    */
-  subagentAddress(id: SessionId): SubagentAddress | undefined {
+  subagentAddress(id: SessionId): SessionChildAddress | undefined {
     return this.manager.subagentAddress(id)
   }
 
@@ -677,32 +676,6 @@ export class ClientSessions implements ISessions {
         ...(entry.cwd !== undefined ? { cwd: entry.cwd } : {}),
         ...(entry.parentSessionId !== undefined ? { parentId: entry.parentSessionId } : {}),
         ...(entry.origin !== undefined ? { origin: entry.origin } : {}),
-      }
-    }
-    for (const [parentId, projection] of Object.entries(projectionsBySession)) {
-      for (const child of projection.values.subagentCatalog ?? []) {
-        if (child.mode === 'external') continue
-        const childId = child.id
-        const summary = byId[childId]
-        const projectionValues = summary?.projectionValues ?? this.manager.projectionValues(childId)
-        const projectedTitle = projectionValues?.title
-        const title = typeof projectedTitle === 'string' && projectedTitle !== '' ? projectedTitle : undefined
-        const displayTitle = title ?? child.label ?? childId
-        if (summary === undefined) {
-          byId[childId] = {
-            id: childId, displayTitle, parentId: parentId as SessionId,
-            origin: 'subagent', running: this.scopes.get(childId)?.session.getSnapshot().running ?? false, blank: false, updatedAt: 0,
-            retainedBy: this.retentionSnapshot(childId).retainedBy,
-            ...(projectionValues === undefined ? {} : { projectionValues }),
-            ...(title === undefined ? {} : { title }),
-          }
-        } else if (summary.displayTitle !== displayTitle || summary.projectionValues !== projectionValues) {
-          byId[childId] = {
-            ...summary,
-            displayTitle,
-            ...(projectionValues === undefined ? {} : { projectionValues }),
-          }
-        }
       }
     }
     for (const [id, record] of this.scopes) {

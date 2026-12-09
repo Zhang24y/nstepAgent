@@ -9,8 +9,7 @@ import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/clien
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { allowAllAccess, bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { TranscriptViewRow, type TranscriptViewRowProps } from '../src/client/settings/TranscriptViewRow.tsx'
-import { PerformanceUsageRow } from '../src/client/settings/PerformanceUsageRow.tsx'
-import type { PerformanceUsageMode, TranscriptViewMode } from '../src/chat-settings.ts'
+import type { TranscriptViewMode } from '../src/chat-settings.ts'
 import { en, zh } from '../src/client/locale.ts'
 import type { CollapseTiming, FoldedReplies } from '../src/client/presentation-policy.ts'
 
@@ -218,24 +217,5 @@ describe('TranscriptViewRow', () => {
     } finally {
       focus.mockRestore()
     }
-  })
-})
-
-describe('PerformanceUsageRow', () => {
-  it('selects compact statistics independently of conversation display', () => {
-    const b = mount()
-    const source = createSnapshotStore<PerformanceUsageMode>('detailed')
-    const setPerformanceUsage = vi.fn((mode: PerformanceUsageMode) => { source.set(mode) })
-    render(<PerformanceUsageRow
-      {...b.props}
-      usePerformanceUsage={bindSnapshotSelector(source)}
-      setPerformanceUsage={setPerformanceUsage}
-    />)
-    expect(screen.getByText('Performance & usage')).toBeDefined()
-    fireEvent.click(screen.getByRole('button', { name: 'Detailed' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Compact' }))
-    expect(setPerformanceUsage).toHaveBeenCalledWith('compact')
-    expect(screen.getAllByRole('button', { name: 'Compact' })).toHaveLength(1)
-    expect(b.setTranscriptView).not.toHaveBeenCalled()
   })
 })

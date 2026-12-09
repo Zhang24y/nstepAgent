@@ -471,17 +471,10 @@ describe('client bundle purity gate', () => {
     expect(resolveId('@deepseek-ai/dsh-token-meter/client')).toBeNull()
     expect(() => resolveId('@deepseek-ai/dsh-token-meter')).toThrow(/purity/)
     expect(() => resolveId('@deepseek-ai/dsh-token-meter/client/internal')).toThrow(/purity/)
-    expect(resolveId('@deepseek-ai/dsh-host-open-in-app/shared')).toBeNull()
     expect(resolveId('@deepseek-ai/dsh-native-command/types')).toBeNull()
     expect(() => resolveId('@deepseek-ai/dsh-native-command')).toThrow('client bundle purity')
-    expect(() => resolveId('@deepseek-ai/dsh-host-open-in-app')).toThrow(/purity/)
-    expect(resolveId('@deepseek-ai/dsh-plugin-manager/registry')).toBeNull()
-    expect(resolveId('@deepseek-ai/dsh-plugin-manager/grammar')).toBeNull()
-    expect(() => resolveId('@deepseek-ai/dsh-plugin-manager/grammar/internal')).toThrow(/purity/)
     expect(resolveId('@deepseek-ai/dsh-api-session-controller/client/directories')).toBeNull()
     expect(() => resolveId('@deepseek-ai/dsh-api-session-controller/client')).toThrow(/purity/)
-    expect(() => resolveId('@deepseek-ai/dsh-plugin-manager')).toThrow(/purity/)
-    expect(() => resolveId('@deepseek-ai/dsh-plugin-manager/registry/internal')).toThrow(/purity/)
   })
 
   it('omits unused RRULE code from a Cron-only browser import', async () => {
@@ -512,12 +505,6 @@ describe('client bundle purity gate', () => {
     expect(() => resolveId('@deepseek-ai/dsh-spill-policy/notice/internal')).toThrow(/purity/)
   })
 
-  it('inlines only the plugin market index source address entry', () => {
-    expect(resolveId('@deepseek-ai/dsh-plugin-market-index/source')).toBeNull()
-    expect(() => resolveId('@deepseek-ai/dsh-plugin-market-index')).toThrow(/purity/)
-    expect(() => resolveId('@deepseek-ai/dsh-plugin-market-index/source/internal')).toThrow(/purity/)
-  })
-
   it.each(['file-drag'])('inlines the stateless %s entry without admitting its subpaths or UI plugin', (name) => {
     expect(resolveId(`@deepseek-ai/dsh-util-${name}`)).toBeNull()
     expect(() => resolveId(`@deepseek-ai/dsh-util-${name}/internal`)).toThrow(/purity/)
@@ -531,17 +518,17 @@ describe('client bundle purity gate', () => {
     expect(resolveId(timer)).toBeNull()
     expect(() => resolveId(`${timer}/src/index.ts`)).toThrow(/purity/)
     expect(() => resolveId('@deepseek-ai/cordis-plugin-hmr')).toThrow(/purity/)
-    const config = clientConfigs(packageDir('extensions/cordis-client-runner'))[0]
+    const config = clientConfigs()[0]
     const deps = config?.deps as { neverBundle: (specifier: string) => boolean }
     expect(deps.neverBundle(timer)).toBe(false)
     expect(deps.neverBundle('@deepseek-ai/cordis')).toBe(true)
   })
 
   it('lets exact generated Remote contributions inline without admitting their package implementation', () => {
-    expect(resolveId('@deepseek-ai/dsh-goal/remote')).toBeNull()
-    expect(() => resolveId('@deepseek-ai/dsh-goal')).toThrow(/purity/)
-    expect(() => resolveId('@deepseek-ai/dsh-goal/client')).toThrow(/purity/)
-    expect(() => resolveId('@deepseek-ai/dsh-goal/remote/nested')).toThrow(/purity/)
+    expect(resolveId('@deepseek-ai/dsh-learning/remote')).toBeNull()
+    expect(() => resolveId('@deepseek-ai/dsh-learning')).toThrow(/purity/)
+    expect(() => resolveId('@deepseek-ai/dsh-learning/client')).toThrow(/purity/)
+    expect(() => resolveId('@deepseek-ai/dsh-learning/remote/nested')).toThrow(/purity/)
   })
 
   it('throws on any other @deepseek-ai leak', () => {
@@ -637,7 +624,6 @@ describe('client bundle purity gate', () => {
 
 describe('client bundle experimental input isolation', () => {
   const experimental = '@deepseek-ai/dsh-experimental-client-ui-voice-input'
-  const experimentalDir = packageDir('experimental/client-ui-voice-input')
 
   function fixture() {
     const root = mkdtempSync(join(tmpdir(), 'dsh-client-inputs-'))
@@ -645,11 +631,15 @@ describe('client bundle experimental input isolation', () => {
     const owner = join(root, 'client')
     const entry = join(owner, 'lib/types/client/index.js')
     const prototype = join(root, 'prototype/src/index.js')
+    // An artifact-owning package directory: the bundler reads only its manifest name.
+    const experimentalOwner = join(root, 'experimental-owner')
     for (const file of [entry, prototype]) mkdirSync(dirname(file), { recursive: true })
+    mkdirSync(experimentalOwner)
     writeFileSync(join(owner, 'package.json'), JSON.stringify({ name: REQUESTING_PACKAGE, type: 'module' }))
+    writeFileSync(join(experimentalOwner, 'package.json'), JSON.stringify({ name: experimental, type: 'module' }))
     writeFileSync(join(root, 'prototype/package.json'), JSON.stringify({ name: experimental, type: 'module' }))
     writeFileSync(prototype, 'export const marker = "experimental sentinel"\n')
-    return { root, owner, entry, prototype }
+    return { root, owner, entry, prototype, experimentalOwner }
   }
 
   function config(kind: 'static' | 'dynamic', dir = REQUESTING_PACKAGE_DIR): UserConfig {
@@ -714,15 +704,6 @@ describe('client bundle experimental input isolation', () => {
     expect(existsSync(join(owner, 'lib/index.js'))).toBe(false)
   })
 
-  it.each(['static', 'dynamic'] as const)('keeps retained-name experimental %s inputs outside ordinary artifacts', async (kind) => {
-    const { root, owner, entry, prototype } = fixture()
-    const name = '@deepseek-ai/dsh-tool-terminal'
-    writeFileSync(join(root, 'prototype/package.json'), JSON.stringify({ name, type: 'module' }))
-    writeFileSync(entry, `export { marker } from ${JSON.stringify(importPath(entry, prototype))}\n`)
-    await expect(bundle(owner, config(kind))).rejects.toThrow(/client bundle isolation.*experimental/)
-    await expect(bundle(owner, config(kind, packageDir('experimental/tool-terminal')))).resolves.toContain('experimental sentinel')
-  })
-
   it('proves the static library otherwise hides the experimental input in its emitted JavaScript', async () => {
     const { owner, entry, prototype } = fixture()
     writeFileSync(entry, `export { marker } from ${JSON.stringify(importPath(entry, prototype))}\n`)
@@ -742,10 +723,10 @@ describe('client bundle experimental input isolation', () => {
   })
 
   it.each(['static', 'dynamic'] as const)('allows an experimental %s artifact to keep its own inputs', async (kind) => {
-    const { owner, entry, prototype } = fixture()
+    const { owner, entry, prototype, experimentalOwner } = fixture()
     writeFileSync(entry, `export { marker } from ${JSON.stringify(importPath(entry, prototype))}\n`)
 
-    await expect(bundle(owner, config(kind, experimentalDir))).resolves.toContain('experimental sentinel')
+    await expect(bundle(owner, config(kind, experimentalOwner))).resolves.toContain('experimental sentinel')
   })
 
   it('rejects experimental ownership preserved only by an emitted compiler source map', async () => {
@@ -867,16 +848,16 @@ describe('client bundle debug artifacts', () => {
   })
 
   it('maps first-party sources to their repository package paths', () => {
-    const configs = clientConfigs(packageDir('client/ui-goal'))
+    const configs = clientConfigs(packageDir('client/ui-conversation'))
     const outputOptions = configs[0]?.outputOptions
     if (typeof outputOptions !== 'object' || outputOptions === null) throw new Error('client output options missing')
     const transform = outputOptions.sourcemapPathTransform
     if (transform === undefined) throw new Error('client sourcemap path transform missing')
 
-    const source = transform('../src/client/GoalBar.tsx', clientSourceMapPath('client/ui-goal'))
-    expect(source).toBe('../../../packages/client/ui-goal/src/client/GoalBar.tsx')
-    const resolved = new URL(source, 'https://dsh.test/plugins/@deepseek-ai/dsh-client-ui-goal/client.js.map')
-    expect(resolved.pathname).toBe('/packages/client/ui-goal/src/client/GoalBar.tsx')
+    const source = transform('../src/client/QueueDock.tsx', clientSourceMapPath('client/ui-conversation'))
+    expect(source).toBe('../../../packages/client/ui-conversation/src/client/QueueDock.tsx')
+    const resolved = new URL(source, 'https://dsh.test/plugins/@deepseek-ai/dsh-client-ui-conversation/client.js.map')
+    expect(resolved.pathname).toBe('/packages/client/ui-conversation/src/client/QueueDock.tsx')
   })
 
   it('maps dual-face host sources to the host package group', () => {

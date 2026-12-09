@@ -32,4 +32,4 @@ Session persistence 只有一种 first-party 物理格式和一条 first-party d
 
 ## 相关记录
 
-- [SQLite 事件行与派生表](../architecture/2026-11-25-sqlite-event-rows-and-derived-tables.zh.md) 记录了再次与 JSONL 并存、需手动启用的 SQLite 提供方。JSONL 仍是内置 profile 选用的格式，本记录为第二个提供方设定的条件同样适用于它。
+- SQLite 事件行与派生表 记录了再次与 JSONL 并存、需手动启用的 SQLite 提供方。JSONL 仍是内置 profile 选用的格式，本记录为第二个提供方设定的条件同样适用于它。

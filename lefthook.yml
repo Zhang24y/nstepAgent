@@ -1,5 +1,5 @@
-# Git hooks (lefthook). Keep these local checkpoints fast; CI owns the full
-# repository-wide gate matrix.
+# Git hooks (lefthook). Keep these local checkpoints fast; the full gate matrix runs locally
+# (`pnpm run build`, `pnpm run test`, `pnpm run doc-sync`).
 # Install: `node scripts/install-lefthook.mjs` (runs automatically via postinstall).
 
 pre-commit:
@@ -18,7 +18,6 @@ pre-commit:
       glob: '*.{ts,tsx,mts,cts,mjs}'
       exclude:
         - 'vendor/*/src/**'
-        - 'vendor/im/*/src/**'
       run: node_modules/.bin/tsx scripts/run-oxlint.ts --config .oxlintrc.staged.json --fix --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
 

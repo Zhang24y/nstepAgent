@@ -165,7 +165,7 @@ export class StateController {
     const kinds = new Set<SessionPendingInput>()
     for (const { event, agentId } of this.ctx.typertGateway.getPendingRemoteEvents()) {
       if (String(agentId) !== sessionId) continue
-      kinds.add(event === 'approval/request' ? 'approval' : event === 'user-questions/request' ? 'question' : 'other')
+      kinds.add(event === 'approval/request' ? 'approval' : 'other')
     }
     return [...kinds]
   }

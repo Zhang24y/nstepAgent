@@ -1,6 +1,5 @@
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /** Registers the target-neutral Conversation assembly, shell, input, and docks. */
-import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import type { ConversationConfig } from '../types.ts'
@@ -20,7 +19,7 @@ import { UiConversation } from './conversation/assembly.ts'
 import { UserText, PlainUserText, SessionReference } from './user-text/UserText.tsx'
 import { sessionReferenceRule } from './user-text/session-reference-rule.ts'
 import { collapseWhitespaceRule, trimWhitespaceRule } from './user-text/whitespace-rules.ts'
-import type { ConversationFocus, ConversationFocusKind, ViewTab } from './contract/views.ts'
+import type { ViewTab } from './contract/views.ts'
 import { inputBarChildren } from './contract/slots.ts'
 import type {
   ComposerBarInjected, ConversationInjected, ConversationSessionHeaderInjected, ConversationShellInjected,
@@ -47,9 +46,8 @@ import { ConversationPanel } from './skeleton/ConversationPanel.tsx'
 import { ConversationHeader } from './skeleton/ConversationHeader.tsx'
 import { ConversationSession, ConversationSessionHeader } from './skeleton/ConversationSession.tsx'
 import { InputBar } from './skeleton/InputBar.tsx'
-import { todoDockEntry } from './skeleton/TodoPanel.tsx'
 import { installStopShortcut } from './stop-shortcut.ts'
-import { TRAJECTORY_VIEW_ID, resolveActiveView } from './view-selection.ts'
+import { resolveActiveView } from './view-selection.ts'
 import { createViewPins } from './view-pins.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type ConversationKey } from './locales.ts'
 import { CONVERSATION_SETTINGS_NAMESPACE, type ConversationSettings } from '../submission-settings.ts'
@@ -211,7 +209,6 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     for (const entry of slots.entries('conversation.view')) {
       /* v8 ignore next -- list registration validates id at load. */
       if (entry.options.id === undefined) continue
-      if (!ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue
       tabs.push({
         id: entry.options.id,
         label: resolveSlotLabel(entry.options.label) ?? entry.options.id,
@@ -254,9 +251,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   ctx.effect(() => {
     const disposeViews = slots.subscribe('conversation.view', refreshViews)
     const disposeLocale = ctx.locale.subscribe(refreshViews)
-    const disposeDeveloperTools = ctx.configForms.developerTools.enabled.subscribe(refreshViews)
     return () => {
-      disposeDeveloperTools()
       disposeLocale()
       disposeViews()
     }
@@ -353,11 +348,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
       'conversation.composer': { kind: 'chain', scope: 'session' },
       'conversation.composer.bar': { kind: 'single', scope: 'session-maybe' },
       'conversation.input.dock': { kind: 'list', scope: 'session' },
-      'conversation.hero.frame': { kind: 'hoc', scope: 'root' },
-      'conversation.hero.brand.mark': { kind: 'single', scope: 'root' },
       'conversation.hero.workspace': { kind: 'single', scope: 'root' },
-      'conversation.hero.agentPreset': { kind: 'single', scope: 'session-maybe' },
-      'conversation.hero.options': { kind: 'list', scope: 'session' },
     },
     slots: {
       views: { scope: 'session' },
@@ -402,45 +393,10 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
       'conversation.view': { kind: 'list', scope: 'session' },
     },
     store: conversationStore,
-    inject: (sessionId: SessionId, actions: BoundActions<typeof conversationStore>): ConversationSessionInjected => {
-      const openView = (view: string, focus: ConversationFocus): void => {
-        if (!viewTabs().some(tab => tab.id === view)) return
-        const definition = uiConversation.views.entries().find(entry => entry.target === view)
-        if (definition?.accepts?.includes(focus.kind) !== true) return
-        activateView(sessionId, view)
-        actions.openView(view, focus)
-      }
-      const inspectionTarget = (kind: ConversationFocusKind) => uiConversation.views.entries().find(definition =>
-        definition.accepts?.includes(kind) === true
-        && conversationViews.getSnapshot().some(view => view.id === definition.target),
-      )
-      const inspect = (focus: ConversationFocus): void => {
-        const target = inspectionTarget(focus.kind)
-        if (target !== undefined) openView(target.target, focus)
-      }
-      const inspectCall = (callId: string): void => { inspect({ kind: 'tool-call', callId }) }
-      const inspectRequest = (turn: number, step: number): void => { inspect({ kind: 'request', turn, step }) }
-      const subscribeInspection = (listener: () => void): () => void => {
-        const disposeViews = conversationViews.subscribe(listener)
-        const disposeDefinitions = uiConversation.views.subscribe(listener)
-        return () => { disposeViews(); disposeDefinitions() }
-      }
-      return {
-        hooks: {
-          conversationViews,
-          inspectCall: {
-            getSnapshot: () => inspectionTarget('tool-call') === undefined ? undefined : inspectCall,
-            subscribe: subscribeInspection,
-          },
-          inspectRequest: {
-            getSnapshot: () => inspectionTarget('request') === undefined ? undefined : inspectRequest,
-            subscribe: subscribeInspection,
-          },
-        },
-        bindDraftPersistence: write => inputHub.shell(sessionId).bindDraftPersistence(write),
-        openView,
-      }
-    },
+    inject: (sessionId: SessionId): ConversationSessionInjected => ({
+      hooks: { conversationViews },
+      bindDraftPersistence: write => inputHub.shell(sessionId).bindDraftPersistence(write),
+    }),
   }, ConversationSession)
 
   const registerHeader = () => slots.register({
@@ -605,6 +561,5 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     blocks: composerBlocks,
     maxConcurrentFileUploads: fileUploadLimit,
   })
-  ctx.plugin(todoDockEntry)
   ctx.plugin(queueDockEntry)
 }

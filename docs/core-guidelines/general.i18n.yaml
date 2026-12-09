@@ -27,8 +27,8 @@
   en: b13d4402873fda38
   zh: a3fb45bd1563258f
 /g-general/g-2-avoid-callbacks-in-public-interface-parameters/reason:
-  en: e8a0c671e66da673
-  zh: 86352f61cfd97ac8
+  en: 523269b443f37751
+  zh: e770db11e027e51c
 /g-general/g-2-avoid-callbacks-in-public-interface-parameters/example-bad:
   en: 6591f36eead7f5e1
   zh: e79e6a3200e5e889
@@ -42,8 +42,8 @@
   en: 8533ab3ff7b2c4b6
   zh: a05d8df7545508c8
 /g-general/g-2-avoid-callbacks-in-public-interface-parameters/note:
-  en: 7b73640586b3aeba
-  zh: 577477b5215ee03a
+  en: a65d978f945b5716
+  zh: 10b3617a3428bb8a
 /g-general/g-2-avoid-callbacks-in-public-interface-parameters/enforcement:
   en: 2f96e1777ab0123f
   zh: 0a447bf7dbb67be8

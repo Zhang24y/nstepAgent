@@ -5,6 +5,7 @@ import type { AccessEffect, RemoteEndpoint } from '@deepseek-ai/dsh-api-remote-a
 import type { ClientRemote, DirectoryListing, RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
 import type {
   ISessions,
+  SessionChildAddress,
   SessionCreateError,
   SessionBinding,
   SessionReference,
@@ -15,7 +16,6 @@ import type {
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
-import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type {
   IWorkspaces, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -29,14 +29,11 @@ import type { WorkspaceViewStoreActions } from './stores.ts'
 
 interface MainSelection {
   readonly sessionId?: SessionId
-  readonly subagentAddress?: SubagentAddress
+  readonly subagentAddress?: SessionChildAddress
 }
 
-/** Content preparation and Agent preset for the Session a Workspace flow opens. */
-export interface StartSessionOptions extends DraftInitializationOptions {
-  /** Agent preset the Session runs; the Host default when omitted. */
-  readonly agentPreset?: string
-}
+/** Content preparation for the Session a Workspace flow opens. */
+export type StartSessionOptions = DraftInitializationOptions
 
 /** Workspace archive and directory operations consumed by Client UI domains. */
 export interface UiWorkspace {
@@ -50,45 +47,37 @@ export interface UiWorkspace {
    * @param workspaceId - target Workspace.
    * @param beforeOpen - optional synchronous preparation for the selected Session,
    * skipped after supersession; a throw aborts the open and releases the retained reference.
-   * @param options - choices for the Session the connection creates or reuses.
    * @returns completion; a superseded request may create a Session but does not open it.
    * @throws on failure; a refused creation is also shown through the Workspace
    * notice unless a later navigation or disposal superseded the request.
    */
-  openWorkspace(
-    workspaceId: WorkspaceId,
-    beforeOpen?: (sessionId: SessionId) => void,
-    options?: Pick<StartSessionOptions, 'agentPreset'>,
-  ): Promise<void>
+  openWorkspace(workspaceId: WorkspaceId, beforeOpen?: (sessionId: SessionId) => void): Promise<void>
   /**
    * Fork a Session without changing the current selection.
    * @param sessionId - source Session.
-   * @param onCreated - observer before the optional child-title update.
    * @param options - optional migration permission (omission keeps the Host default) and inclusive event cut.
    * @returns the child SessionId after creation and inherited-title increment.
    */
   forkSession(
     sessionId: SessionId,
-    onCreated?: (childId: SessionId) => void,
     options?: Pick<Parameters<ISessions['fork']>[0], 'allowMigration' | 'atSeq'>,
   ): Promise<SessionId>
   /**
    * Resolve the Session for a new conversation in a Workspace: navigation names the first reusable
-   * blank member — listed in the Workspace, not archived, and listing no preset or the requested one —
-   * and the Host reuses it under the requested preset or its default, creating another Session when it
-   * reuses none. Concurrent calls for the same Workspace and preset share one attempt.
+   * blank member — listed in the Workspace and not archived — and the Host reuses it under the default
+   * preset, creating another Session when it reuses none. Concurrent calls for the same Workspace share
+   * one attempt.
    * @param workspaceId - target Workspace.
-   * @param options - choices for the created or reused Session.
    * @returns a Session already addressable through the Session Controller.
    */
-  connectWorkspace(workspaceId: WorkspaceId, options?: Pick<StartSessionOptions, 'agentPreset'>): Promise<SessionId>
+  connectWorkspace(workspaceId: WorkspaceId): Promise<SessionId>
   /**
    * Open the Workspace blank `connectWorkspace` resolves, so New Session returns to that blank's
    * unsent draft. A creation the Host refuses is shown through the Workspace notice and leaves the
    * selection as it was.
    * @param workspaceId - explicit target; absent inherits the current or most recent Workspace.
-   * @param options - initial content, the blank's preset, and `whenDraftExists`, which decides
-   * whether existing text or attachments are kept, replaced, or followed by the prompt.
+   * @param options - initial content and `whenDraftExists`, which decides whether existing text or
+   * attachments are kept, replaced, or followed by the prompt.
    */
   startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void
   /**
@@ -172,11 +161,8 @@ const RESTORE_UNSPECIFIED: ObservableSnapshot<boolean | undefined> = {
 
 /** Implements Workspace archive and directory UI operations. */
 class UiWorkspaceService extends Service implements UiWorkspace {
-  /** The latest in-flight connection per Workspace; a request joins it only when both name the same preset. */
-  private readonly connecting = new Map<WorkspaceId, {
-    readonly agentPreset: string | undefined
-    readonly attempt: Promise<SessionId>
-  }>()
+  /** The latest in-flight connection per Workspace; a concurrent request joins it. */
+  private readonly connecting = new Map<WorkspaceId, Promise<SessionId>>()
   private readonly lifetime = new AbortController()
   private readonly selection = createSnapshotStore<MainSelection>(
     {}, { persist: { name: 'dsh.sessions.current' } },
@@ -223,47 +209,38 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     }, 'ui-workspace: Workspace navigation policy')
   }
 
-  connectWorkspace(workspaceId: WorkspaceId, options: Pick<StartSessionOptions, 'agentPreset'> = {}): Promise<SessionId> {
-    return this.connectBlank(workspaceId, options)
+  connectWorkspace(workspaceId: WorkspaceId): Promise<SessionId> {
+    return this.connectBlank(workspaceId)
   }
 
-  /**
-   * @param reuse - preset for the reused or created blank.
-   */
-  private async connectBlank(
-    workspaceId: WorkspaceId,
-    reuse: Pick<StartSessionOptions, 'agentPreset'>,
-  ): Promise<SessionId> {
+  private async connectBlank(workspaceId: WorkspaceId): Promise<SessionId> {
     const workspace = this.workspaces.list.getSnapshot().items
       .find(item => item.workspaceId === workspaceId)
     if (workspace === undefined) {
       throw new Error(`uiWorkspace.connectWorkspace: unknown workspace ${workspaceId}`)
     }
     const inflight = this.connecting.get(workspaceId)
-    if (inflight !== undefined && inflight.agentPreset === reuse.agentPreset) return inflight.attempt
+    if (inflight !== undefined) return inflight
 
-    const attempt = this.createInWorkspace(workspace, reuse).finally(() => {
-      if (this.connecting.get(workspaceId)?.attempt === attempt) this.connecting.delete(workspaceId)
+    const attempt = this.createInWorkspace(workspace).finally(() => {
+      if (this.connecting.get(workspaceId) === attempt) this.connecting.delete(workspaceId)
     })
-    this.connecting.set(workspaceId, { agentPreset: reuse.agentPreset, attempt })
+    this.connecting.set(workspaceId, attempt)
     return attempt
   }
 
-  /** Name the first reusable member blank; a requested preset also skips blanks listing another preset. */
-  private createInWorkspace(workspace: WorkspaceView, options: Pick<StartSessionOptions, 'agentPreset'>): Promise<SessionId> {
+  /** Name the first reusable member blank. */
+  private createInWorkspace(workspace: WorkspaceView): Promise<SessionId> {
     const archived = this.workspaces.list.getSnapshot().archivedSessionIds
     const sessions = this.sessions.list.getSnapshot()
     const blank = sessions.ids.find((id) => {
       const summary = sessions.byId[id]
-      const listed = summary?.projectionValues?.agentPreset
       return summary !== undefined && summary.blank && summary.cwd === workspace.path
         && workspace.sessionIds.includes(id) && !archived.includes(id)
-        && (options.agentPreset === undefined || typeof listed !== 'string' || listed === options.agentPreset)
     })
     return this.createNamed({
       workspaceId: workspace.workspaceId,
       ...(blank === undefined ? {} : { sessionId: blank }),
-      ...(options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset }),
     })
   }
 
@@ -312,23 +289,18 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     this.replaceMain(target, this.lifetime.signal, 'reveal')
   }
 
-  openWorkspace(
-    workspaceId: WorkspaceId,
-    beforeOpen?: (sessionId: SessionId) => void,
-    options: Pick<StartSessionOptions, 'agentPreset'> = {},
-  ): Promise<void> {
-    return this.openWorkspaceSession(workspaceId, beforeOpen, options)
+  openWorkspace(workspaceId: WorkspaceId, beforeOpen?: (sessionId: SessionId) => void): Promise<void> {
+    return this.openWorkspaceSession(workspaceId, beforeOpen)
   }
 
   private async openWorkspaceSession(
     workspaceId: WorkspaceId,
     beforeOpen: ((sessionId: SessionId) => void) | undefined,
-    reuse: Pick<StartSessionOptions, 'agentPreset'>,
   ): Promise<void> {
     const navigation = AbortSignal.any([this.ctx.layout.beginNavigation(), this.lifetime.signal])
     let sessionId: SessionId
     try {
-      sessionId = await this.connectBlank(workspaceId, reuse)
+      sessionId = await this.connectBlank(workspaceId)
     } catch (error: unknown) {
       // Reported here, not in connectWorkspace: startup restoration calls that
       // directly and stays console-only.
@@ -341,16 +313,12 @@ class UiWorkspaceService extends Service implements UiWorkspace {
 
   async forkSession(
     sessionId: SessionId,
-    onCreated?: (childId: SessionId) => void,
     options?: Pick<Parameters<ISessions['fork']>[0], 'allowMigration' | 'atSeq'>,
   ): Promise<SessionId> {
     return this.sessions.fork({
       sessionId,
       increaseTitle: true,
-      onCreated: (childId) => {
-        onCreated?.(childId)
-        this.placeFork(childId, sessionId)
-      },
+      onCreated: (childId) => { this.placeFork(childId, sessionId) },
       ...options?.allowMigration === undefined ? {} : { allowMigration: options.allowMigration },
       ...options?.atSeq === undefined ? {} : { atSeq: options.atSeq },
     })
@@ -373,8 +341,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   }
 
   startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void {
-    const { agentPreset, ...draft } = options ?? {}
-    const draftOptions = options === undefined ? undefined : draft
+    // Copied: the caller may change its options object while the Session is being created.
+    const draftOptions = options === undefined ? undefined : { ...options }
     const initializeDraft = draftOptions !== undefined && (draftOptions.prompt !== undefined
       || (draftOptions.whenDraftExists ?? (draftOptions.clearPreviousDraft === true ? 'replace' : 'keep')) === 'replace')
     const workspace = this.workspaces.list.getSnapshot()
@@ -399,7 +367,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       const binding = this.sessions.binding(id)
       if (binding === undefined) this.draftPreparationFailed()
       this.prepareDraft(binding, draftOptions)
-    } : undefined, agentPreset === undefined ? {} : { agentPreset })
+    } : undefined)
     void opening.catch(
       (reason: unknown) => { console.warn('new session failed:', reason) },
     )

@@ -81,7 +81,6 @@ async function renderChat(events: readonly SessionEventLikeEntry[]) {
   runtime.ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined })
   const chatSettings = stubConfigForm<ChatSettings>()
   runtime.ctx.provide('configForms', {
-    developerTools: { enabled: createSnapshotStore(true) },
     get: (namespace: string) => namespace === CHAT_SETTINGS_NAMESPACE ? chatSettings.scope : stubConfigForm().scope,
   } as never)
   runtime.ctx.provide('connection', { state: createSnapshotStore('connected') } as never)

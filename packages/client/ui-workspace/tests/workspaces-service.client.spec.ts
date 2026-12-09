@@ -3,14 +3,15 @@ import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import type {
-  ISessions, SessionListState, SessionReference, SessionSummary,
+  ISessions, SessionChildAddress, SessionListState, SessionReference, SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import { SessionCreateError } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type {
   IWorkspaces, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { ClientRemote, DirectoryListing } from '@deepseek-ai/dsh-api-remotes/client'
+// Type-only: declares the `agentPreset` Session projection value and the `agent-preset/*` refusal codes.
+import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { RemoteError, SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -39,7 +40,7 @@ afterEach(async () => {
 
 function persistSelection(selection: {
   readonly sessionId?: SessionId
-  readonly subagentAddress?: SubagentAddress
+  readonly subagentAddress?: SessionChildAddress
 }): Map<string, string> {
   const backing = new Map([['dsh.sessions.current', JSON.stringify(selection)]])
   vi.stubGlobal('localStorage', {
@@ -652,20 +653,18 @@ describe('UiWorkspaceService', () => {
 
   it.each([undefined, false, true])('forwards migration permission %s without retaining or selecting a Session', async (allowMigration) => {
     const b = bench()
-    const onCreated = vi.fn<(childId: SessionId) => void>()
     b.sessions.fork.mockImplementationOnce(async (options) => {
       options.onCreated?.(sid('forked'))
       return sid('forked')
     })
     const options = allowMigration === undefined ? undefined : { allowMigration }
 
-    await expect(b.uiWorkspace.forkSession(sid('source'), onCreated, options)).resolves.toBe(sid('forked'))
+    await expect(b.uiWorkspace.forkSession(sid('source'), options)).resolves.toBe(sid('forked'))
 
     expect(b.sessions.fork).toHaveBeenCalledExactlyOnceWith({
       sessionId: sid('source'), increaseTitle: true, onCreated: expect.any(Function) as (childId: SessionId) => void,
       ...allowMigration === undefined ? {} : { allowMigration },
     })
-    expect(onCreated).toHaveBeenCalledExactlyOnceWith(sid('forked'))
     expect(b.sessions.retain).not.toHaveBeenCalled()
     expect(b.selectPanel).not.toHaveBeenCalled()
   })
@@ -714,12 +713,10 @@ describe('UiWorkspaceService', () => {
 
   it('forwards an event cut and places the child above its source', async () => {
     const b = manualForkBench()
-    const onCreated = vi.fn<(childId: SessionId) => void>()
 
-    await b.uiWorkspace.forkSession(sid('source'), onCreated, { atSeq: 7 })
+    await b.uiWorkspace.forkSession(sid('source'), { atSeq: 7 })
 
     expect(b.sessions.fork).toHaveBeenCalledWith(expect.objectContaining({ sessionId: sid('source'), atSeq: 7 }))
-    expect(onCreated).toHaveBeenCalledExactlyOnceWith(sid('forked'))
     expect(b.view.getSnapshot().sessionOrderByAccount.a).toEqual(['one', 'forked', 'source', 'three'])
   })
 
@@ -889,7 +886,8 @@ describe('UiWorkspaceService', () => {
     const b = bench({
       sessions: sessionState([
         summary('stray', { blank: true, cwd: '/w/a' }),
-        summary('blank', { blank: true, cwd: '/w/a' }),
+        // A blank is reused whatever preset it lists: the request names none.
+        summary('blank', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'nstep-full' } }),
         summary('archived', { blank: true, cwd: '/w/b' }),
       ], 'pending'),
       workspaces: workspaceState([workspace('a', [sid('blank')]), workspace('b', [sid('archived')])], [sid('archived')]),
@@ -921,24 +919,6 @@ describe('UiWorkspaceService', () => {
     await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledWith(sid('blank'), expect.anything()) })
   })
 
-  it('reuses any blank without a requested preset and only a matching blank with one', async () => {
-    const b = bench({
-      sessions: sessionState([
-        summary('creator', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'cordis' } }),
-        summary('plain', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'standard' } }),
-      ], 'pending'),
-      workspaces: workspaceState([workspace('a', [sid('creator'), sid('plain')])]),
-    })
-    await expect(b.uiWorkspace.connectWorkspace(wid('a'))).resolves.toBe(sid('creator'))
-    await expect(b.uiWorkspace.connectWorkspace(wid('a'), { agentPreset: 'standard' })).resolves.toBe(sid('plain'))
-    await expect(b.uiWorkspace.connectWorkspace(wid('a'), { agentPreset: 'ptc' })).resolves.toBe(sid('created-a'))
-    expect(b.sessions.create.mock.calls).toEqual([
-      [{ workspaceId: wid('a'), sessionId: sid('creator') }],
-      [{ workspaceId: wid('a'), sessionId: sid('plain'), agentPreset: 'standard' }],
-      [{ workspaceId: wid('a'), agentPreset: 'ptc' }],
-    ])
-  })
-
   it('reports a refused explicit Session creation through the Workspace notice', async () => {
     const b = bench({ workspaces: workspaceState([workspace('a')]), sessions: sessionState() })
     // Startup restoration creates its own Session first and stays quiet on failure (pinned above).
@@ -946,17 +926,13 @@ describe('UiWorkspaceService', () => {
     b.sessions.retain.mockClear()
     expect(b.notify).not.toHaveBeenCalled()
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const refused = new SessionCreateError(new RemoteError(
-      'agent-preset/invalid',
-      'agent-presets: preset "broken" failed to mount: row "workflow-ptc" names a plugin that cannot be resolved',
-      { agentPreset: 'broken', reason: 'row "workflow-ptc" names a plugin that cannot be resolved' },
-    ), undefined)
+    const refused = new SessionCreateError(new RemoteError('gateway/internal', 'session create refused', {}), undefined)
     b.sessions.create.mockRejectedValueOnce(refused)
     b.uiWorkspace.startSession(wid('a'))
     await vi.waitFor(() => {
       expect(b.notify).toHaveBeenCalledExactlyOnceWith({
         kind: 'createFailed',
-        message: 'agent-preset/invalid: agent-presets: preset "broken" failed to mount: row "workflow-ptc" names a plugin that cannot be resolved',
+        message: 'gateway/internal: session create refused',
       })
     })
     expect(warning).toHaveBeenCalledExactlyOnceWith('new session failed:', refused)
@@ -1378,28 +1354,40 @@ describe('UiWorkspaceService', () => {
     })
   })
 
-  it('restores a saved blank under the preset it recorded', async () => {
+  it('restores a saved blank', async () => {
     persistSelection({ sessionId: sid('saved') })
     const b = bench({
-      sessions: sessionState([summary('saved', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'ptc' } })]),
+      sessions: sessionState([summary('saved', { blank: true, cwd: '/w/a' })]),
       workspaces: workspaceState([workspace('a', [sid('saved')])]),
     })
     await vi.waitFor(() => {
       expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('saved'), { source: 'mainView', facets: { conversation: true } })
     })
-    expect(b.sessions.create.mock.calls).toEqual([[{ workspaceId: wid('a'), sessionId: sid('saved'), agentPreset: 'ptc' }]])
+    expect(b.sessions.create.mock.calls).toEqual([[{ workspaceId: wid('a'), sessionId: sid('saved') }]])
+  })
+
+  it('restores a saved blank under the preset it recorded', async () => {
+    persistSelection({ sessionId: sid('saved') })
+    const b = bench({
+      sessions: sessionState([summary('saved', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'nstep-full' } })]),
+      workspaces: workspaceState([workspace('a', [sid('saved')])]),
+    })
+    await vi.waitFor(() => {
+      expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('saved'), { source: 'mainView', facets: { conversation: true } })
+    })
+    expect(b.sessions.create.mock.calls).toEqual([[{ workspaceId: wid('a'), sessionId: sid('saved'), agentPreset: 'nstep-full' }]])
   })
 
   it('restores a saved blank under the preset its log recorded when the listed value lags', async () => {
     persistSelection({ sessionId: sid('saved') })
     const b = bench({
-      sessions: sessionState([summary('saved', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'standard' } })]),
+      sessions: sessionState([summary('saved', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'nstep-plain' } })]),
       workspaces: workspaceState([workspace('a', [sid('saved')])]),
       configureSessions: (sessions) => {
         sessions.refreshProjections.mockImplementation(async (id) => {
           sessions.list.update(state => ({
             ...state,
-            byId: { ...state.byId, [id]: { ...state.byId[id]!, projectionValues: { agentPreset: 'ptc' } } },
+            byId: { ...state.byId, [id]: { ...state.byId[id]!, projectionValues: { agentPreset: 'nstep-full' } } },
           }))
         })
       },
@@ -1408,7 +1396,7 @@ describe('UiWorkspaceService', () => {
       expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('saved'), { source: 'mainView', facets: { conversation: true } })
     })
     expect(b.sessions.refreshProjections).toHaveBeenCalledExactlyOnceWith(sid('saved'))
-    expect(b.sessions.create.mock.calls).toEqual([[{ workspaceId: wid('a'), sessionId: sid('saved'), agentPreset: 'ptc' }]])
+    expect(b.sessions.create.mock.calls).toEqual([[{ workspaceId: wid('a'), sessionId: sid('saved'), agentPreset: 'nstep-full' }]])
   })
 
   it.each(['agent-preset/not-found', 'agent-preset/invalid'] as const)(
@@ -1416,12 +1404,12 @@ describe('UiWorkspaceService', () => {
     async (code) => {
       persistSelection({ sessionId: sid('saved') })
       const b = bench({
-        sessions: sessionState([summary('saved', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'liangshen' } })]),
+        sessions: sessionState([summary('saved', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'nstep-learn' } })]),
         workspaces: workspaceState([workspace('a', [sid('saved')])]),
         configureSessions: (sessions) => {
           const refusal = code === 'agent-preset/not-found'
-            ? new RemoteError(code, 'unknown preset', { agentPreset: 'liangshen', available: ['standard'] })
-            : new RemoteError(code, 'activation failed', { agentPreset: 'liangshen', reason: 'activation failed' })
+            ? new RemoteError(code, 'unknown preset', { agentPreset: 'nstep-learn', available: ['nstep-plain'] })
+            : new RemoteError(code, 'activation failed', { agentPreset: 'nstep-learn', reason: 'activation failed' })
           sessions.create.mockRejectedValueOnce(new SessionCreateError(refusal, sid('saved')))
         },
       })
@@ -1429,7 +1417,7 @@ describe('UiWorkspaceService', () => {
         expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('saved'), { source: 'mainView', facets: { conversation: true } })
       })
       expect(b.sessions.create.mock.calls).toEqual([
-        [{ workspaceId: wid('a'), sessionId: sid('saved'), agentPreset: 'liangshen' }],
+        [{ workspaceId: wid('a'), sessionId: sid('saved'), agentPreset: 'nstep-learn' }],
         [{ workspaceId: wid('a'), sessionId: sid('saved') }],
       ])
       expect(b.notify).not.toHaveBeenCalled()
@@ -1441,62 +1429,13 @@ describe('UiWorkspaceService', () => {
     const refused = new SessionCreateError(new RemoteError('gateway/internal', 'read failed', {}), sid('saved'))
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const b = bench({
-      sessions: sessionState([summary('saved', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'ptc' } })]),
+      sessions: sessionState([summary('saved', { blank: true, cwd: '/w/a' })]),
       workspaces: workspaceState([workspace('a', [sid('saved')])]),
       configureSessions: (sessions) => { sessions.create.mockRejectedValueOnce(refused) },
     })
     await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith('initial Session restoration failed:', refused) })
     expect(b.sessions.create).toHaveBeenCalledOnce()
     expect(b.sessions.retain).not.toHaveBeenCalled()
-  })
-
-  it('requests the New Session preset from the Host with the reusable blank', async () => {
-    const b = bench({
-      sessions: sessionState([summary('blank', { blank: true, cwd: '/w/a' })], 'pending'),
-      workspaces: workspaceState([workspace('a', [sid('blank')])]),
-    })
-    b.uiWorkspace.startSession(wid('a'), { agentPreset: 'ptc' })
-    await vi.waitFor(() => {
-      expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('blank'), { source: 'mainView', facets: { conversation: true } })
-    })
-    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({ workspaceId: wid('a'), sessionId: sid('blank'), agentPreset: 'ptc' })
-  })
-
-  it('coalesces only Workspace connections that request the same preset', async () => {
-    const acquired = Promise.withResolvers<SessionId>()
-    const b = bench({
-      sessions: sessionState([summary('blank', { blank: true, cwd: '/w/a' })], 'pending'),
-      workspaces: workspaceState([workspace('a', [sid('blank')])]),
-      configureSessions: (sessions) => { sessions.create.mockReturnValue(acquired.promise) },
-    })
-    const plain = b.uiWorkspace.connectWorkspace(wid('a'))
-    const creator = b.uiWorkspace.connectWorkspace(wid('a'), { agentPreset: 'ptc' })
-    const again = b.uiWorkspace.connectWorkspace(wid('a'), { agentPreset: 'ptc' })
-    expect(b.sessions.create.mock.calls).toEqual([
-      [{ workspaceId: wid('a'), sessionId: sid('blank') }],
-      [{ workspaceId: wid('a'), sessionId: sid('blank'), agentPreset: 'ptc' }],
-    ])
-    acquired.resolve(sid('blank'))
-    await expect(Promise.all([plain, creator, again])).resolves.toEqual([sid('blank'), sid('blank'), sid('blank')])
-  })
-
-  it('does not join an earlier Workspace connection that a different preset request superseded', async () => {
-    const earliest = Promise.withResolvers<SessionId>()
-    const b = bench({
-      sessions: sessionState([summary('blank', { blank: true, cwd: '/w/a' })], 'pending'),
-      workspaces: workspaceState([workspace('a', [sid('blank')])]),
-      configureSessions: (sessions) => { sessions.create.mockReturnValueOnce(earliest.promise) },
-    })
-    const plain = b.uiWorkspace.connectWorkspace(wid('a'))
-    const creator = b.uiWorkspace.connectWorkspace(wid('a'), { agentPreset: 'ptc' })
-    const latest = b.uiWorkspace.connectWorkspace(wid('a'))
-    expect(b.sessions.create.mock.calls).toEqual([
-      [{ workspaceId: wid('a'), sessionId: sid('blank') }],
-      [{ workspaceId: wid('a'), sessionId: sid('blank'), agentPreset: 'ptc' }],
-      [{ workspaceId: wid('a'), sessionId: sid('blank') }],
-    ])
-    earliest.resolve(sid('blank'))
-    await expect(Promise.all([plain, creator, latest])).resolves.toEqual([sid('blank'), sid('blank'), sid('blank')])
   })
 
   it.each(['workspace', 'panel'])('does not let saved blank restoration replace a later %s navigation', async (target) => {
@@ -1663,7 +1602,7 @@ describe('UiWorkspaceService', () => {
   })
 
   it('restores a persisted subagent address without a parent catalog', () => {
-    const address: SubagentAddress = {
+    const address: SessionChildAddress = {
       parentSessionId: sid('parent'),
       childSessionId: sid('child'),
       mode: 'continuable',
@@ -1680,7 +1619,7 @@ describe('UiWorkspaceService', () => {
   })
 
   it('persists a catalog-resolved address after string subagent navigation', () => {
-    const address: SubagentAddress = {
+    const address: SessionChildAddress = {
       parentSessionId: sid('parent'),
       childSessionId: sid('child'),
       mode: 'continuable',

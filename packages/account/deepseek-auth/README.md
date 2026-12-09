@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-deepseek-auth` authenticates requests to DeepSeek APIs through `ctx.deepseekAuth`. A consumer names the credential kinds its API accepts, the API key, the account sign-in, or both, and the billing its settings choose. The service orders the kinds, binds each to the deployment its credential belongs to, and releases the headers of the first kind that has a credential. The DeepSeek model routes, the Search and Fetch APIs, Messages search, and the experimental speech recognition provider use it. It stores nothing: keys come from the credential store or the launch environment, and the sign-in from the account service.
+`dsh-deepseek-auth` authenticates requests to DeepSeek APIs through `ctx.deepseekAuth`. A consumer names the credential kinds its API accepts, the API key, the account sign-in, or both, and the billing its settings choose. The service orders the kinds, binds each to the deployment its credential belongs to, and releases the headers of the first kind that has a credential. It stores nothing: keys come from the credential store or the launch environment, and the sign-in from an account service, which no package in this repository provides. The `llm-deepseek-api-key` model route is its consumer.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ A plugin that calls a DeepSeek API asks this service for the credential of one r
 
 ### When to use it
 
-Use it for every request a Host plugin sends to a DeepSeek deployment. Mount it in every composition that mounts a DeepSeek model route or a DeepSeek web provider; those plugins require it. It needs no configuration. It reads the credentials service and the account service when they are mounted and works without either.
+Use it for every request a Host plugin sends to a DeepSeek deployment. Mount it in every composition that mounts a DeepSeek model route; `llm-deepseek-api-key` requires it. It needs no configuration. It reads the credentials service and the account service when they are mounted and works without either.
 
 ### Authorizing a request
 
@@ -58,11 +58,11 @@ await fetch(authorization.endpoint, { method: 'POST', headers: authorization.hea
 |---|---|---|
 | `api-key` | any | API key |
 | `account` | any | account sign-in |
-| `auto` | the route connected for the account sign-in, `deepseek-account` | account sign-in, then API key |
+| `auto` | a route a plugin connected for the account sign-in | account sign-in, then API key |
 | `auto` | the route connected for the API key, `deepseek-official` | API key |
 | `auto` | any other route, or no conversation | API key, then account sign-in |
 
-A route belongs to the first two `auto` rows only while the plugin that registers it is mounted and has connected it. A conversation recorded on `deepseek-account` or `deepseek-official` whose plugin is not mounted follows the last row.
+A route belongs to the first two `auto` rows only while the plugin that connected it is mounted. A conversation recorded on a route whose plugin is not mounted follows the last row.
 
 `destination` is a path appended to the origin of the chosen kind's deployment, or one absolute `url`. A kind serves an absolute URL only when the URL is under the origin of that kind's deployment and embeds no credentials, so a key is never sent to another origin.
 
@@ -75,7 +75,7 @@ An authorization carries the `kind`, the `endpoint`, and the request `headers`. 
 | Kind | With its model route mounted | Without it |
 |---|---|---|
 | API key | The key reference and base URL of the `deepseek-official` route's settings, which the Models page edits | `DEEPSEEK_API_KEY`, sent to `https://api.deepseek.com` |
-| Account sign-in | The account service's credential, sent to the origin of the `deepseek-account` route's base URL | The account service's credential, sent to the origin `DEEPSEEK_BASE_URL` names, the official API by default |
+| Account sign-in | The account service's credential, sent to the origin of the base URL the account plugin connected | The account service's credential, sent to the origin `DEEPSEEK_BASE_URL` names, the official API by default |
 
 A model route plugin connects the provider route it registers and its settings from within `ctx.effect()`:
 
@@ -140,8 +140,8 @@ The service holds only the connections model route plugins registered; each disp
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Account package map](../README.md) — the account service and this service.
-- [DeepSeek account subsystem](../../../docs/subsystems/account.md) — the account sign-in and the request credentials this service releases.
+- [Account package map](../README.md) — the group this package is the one package of.
+- [DeepSeek request authentication subsystem](../../../docs/subsystems/account.md) — the two credential kinds and the request headers this service releases.
 - [Credential-reference seam](../../credentials/credentials/README.md) — how a key reference is read and checked.
 - [DeepSeek request authentication](../../../.agents/notes/implemented/architecture/2026-11-10-deepseek-request-authentication.md) — the decision and its rejected alternatives.
 
@@ -163,7 +163,7 @@ No invalidation; no credential enters a request prefix.
 These limits define when this package is a poor fit or needs special care. They are current package constraints, not a task backlog.
 
 - **One deployment per kind** — a second `deepseek-official` style route with its own key and endpoint cannot connect; a consumer that needs another key passes its own connection in the request.
-- **A route counts as a DeepSeek route only while its plugin is connected** — a conversation recorded on `deepseek-account` or `deepseek-official` follows the order of other routes, API key and then account sign-in, while that plugin is not mounted, and so does a DeepSeek model reached through another provider plugin.
+- **A route counts as a DeepSeek route only while its plugin is connected** — a conversation recorded on `deepseek-official` follows the order of other routes, API key and then account sign-in, while that plugin is not mounted, and so does a DeepSeek model reached through another provider plugin.
 - **No credential validation** — `configured()` reports presence only, so a wrong key counts as configured until the destination rejects it.
 
 <a id="dev-note"></a>
@@ -173,7 +173,5 @@ These limits define when this package is a poor fit or needs special care. They 
 <summary>Working context for maintainers — click to expand</summary>
 
 This Dev Note is working context for maintainers: open questions and undecided directions. It is explicitly non-authoritative — shipped behavior, limits, and accepted rationale live in the sections above, the package code, and the linked Agent Note.
-
-The speech and document APIs under `/v1/tools/` accept only the API key today. Their consumers declare `accepts: ['api-key']` and add `account` when the server accepts the account sign-in.
 
 </details>

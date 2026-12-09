@@ -362,7 +362,6 @@ search 的 answer、来源顺序、label fallback 与截断提示不变；fetch 
 
 ### 已直接使用 raw block 的 renderer
 
-- Todo row 继续从 args 计算 completed/active 摘要。
 - Question row 继续从 result content 与 error 计算等待、回答、取消和中止状态。
 - Skill row 继续从 args/result 计算名称与状态。
 - Cordis define/run/action rows 继续从 args/result 与各自 Client service 计算。
@@ -420,7 +419,7 @@ Deliverables Definition 按 callId 观察 root `tool/call` 与成功 `tool/resul
 | read | 当前 running 摘要、settled ReadBlock 与 error fallback |
 | grep/glob | 当前 grouped/path card、截断与 recovery |
 | web_search/web_fetch | 当前来源/摘要 card 与原始正文 |
-| Todo/Question/Skill/Cordis | 当前专用行 |
+| Skill/Cordis | 当前专用行 |
 | PTC dispatch subcall | 满足条件时显示 terminal 卡片；diff/read/search/web 保持 Generic/flattened |
 | Chat 与 Details | 同一调用使用相同 card fields |
 | Trajectory | 当前 identity、树、选择和 details |
@@ -586,7 +585,7 @@ Host registry 允许不同 scope 为同一 tool name 提供不同定义；Sessio
 - Conversation 只从 raw event 组装 ToolCallBlock。
 - ToolCallBlock 不含 Host render-intent 字段。
 - 五类结构化 card model 只读 raw block 与 Session path facts；只有 diff、read、search 和 web 使用 `parentCallId` 拒绝子调用。
-- Generic、Todo、Question、Skill 与 Cordis 行行为不变。
+- Generic、Skill 与 Cordis 行行为不变。
 - Deliverables 不依赖 render intent 且保持当前 paths。
 - 所有第一方顶层工具的文本、组件、展开内容、状态、链接与排序不变。
 - malformed、missing-meta、error、orphan 与 unknown-tool 继续安全 fallback。

@@ -3,32 +3,29 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-chat/README.md
 /:
-  en: d88f75fc0178ba53
-  zh: 52bc7ae9551ab1cf
+  en: cc64a04bf49571a8
+  zh: 715febcb2bfded7f
 /deepseek-ai-dsh-client-ui-chat:
-  en: 02bd72c12ada3218
-  zh: 331b3a38b3ddfc6e
+  en: a0be18d7053df6b0
+  zh: 28c76e2cc32b7494
 /deepseek-ai-dsh-client-ui-chat/summary:
-  en: 4f2d50107db6c4f8
-  zh: ea7ccfcce8f1849e
+  en: b3b2949ef933ec74
+  zh: 37a0457bba31a9b0
 /deepseek-ai-dsh-client-ui-chat/table-of-contents:
-  en: 5ee429751fcbeb4f
-  zh: 981a37018b6cae3a
+  en: 86cde1fe18f92843
+  zh: 5c93e16339ed0a9f
 /deepseek-ai-dsh-client-ui-chat/reference-previews:
-  en: b7032c28372f9b58
-  zh: a7f8aa6f660477b9
+  en: bed30c76e2da58d7
+  zh: b2412fff9d1baa9d
 /deepseek-ai-dsh-client-ui-chat/hidden-chat-rows:
-  en: 9f31cb0c3cf9ab1e
-  zh: d2379babf8db788e
+  en: d4f51c10385b35e5
+  zh: de168408ecbbd26c
 /deepseek-ai-dsh-client-ui-chat/command-and-failure-rows:
-  en: 46d7500962a8bb8b
-  zh: 709f29cae742d604
+  en: 9c999aed10bc9c7d
+  zh: 331de14ccb68fbc2
 /deepseek-ai-dsh-client-ui-chat/inherited-history-divider:
-  en: a191f90e9a64f6fe
-  zh: 8e91b8660f9baa18
-/deepseek-ai-dsh-client-ui-chat/turn-token-usage:
-  en: b36906686f3aefa7
-  zh: 087741aa57c8988a
+  en: e6be71eeea6a1600
+  zh: 959d639db7a9de9c
 /deepseek-ai-dsh-client-ui-chat/completed-turn-footer:
   en: 382821ca3ffa60dd
   zh: 9840ffa07c13082a
@@ -39,8 +36,8 @@
   en: c6440b72dbb04664
   zh: 628f7bd1d4c4a763
 /deepseek-ai-dsh-client-ui-chat/scroll-ownership:
-  en: a78f34f9d3ec7c07
-  zh: 093a0d8ea50f1322
+  en: 26d48a3c1c63bf8b
+  zh: 2b8cc309a113e494
 /deepseek-ai-dsh-client-ui-chat/model-experience:
   en: c17b4dd43a61c569
   zh: f7414309810c3a08

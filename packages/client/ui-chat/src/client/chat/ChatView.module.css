@@ -465,11 +465,6 @@
   }
 }
 
-/* Host open-path refusal: same dialog family as the workspace folder error. */
-.modalAction {
-  min-width: 72px;
-}
-
 /* Local surfaces do not contribute flex spacing or selected message text. */
 .column > .textInteraction {
   position: absolute;

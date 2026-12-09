@@ -1,6 +1,6 @@
 /**
  * The Remote side of one Session under test: default answers for every
- * `session/*` and `subagents/*` endpoint a `Session` or its manager calls, builders for
+ * `session/*` endpoint a `Session` or its manager calls, builders for
  * the two history-shaped answers, the `session/follow` opening snapshot and
  * the `session/page` page, both derived from event lists the way the Host
  * derives them from its log, and builders for the attachment references
@@ -134,7 +134,7 @@ export function fileRef(id: string, name = 'notes.txt'): FileAttachmentRef {
   return { attachmentId: brandString<AttachmentId>(id), name, bytes: 3 }
 }
 
-/** Default answers: every command accepted, empty history and subagent catalog, one attachment of one zero byte. */
+/** Default answers: every command accepted, empty history, one attachment of one zero byte. */
 export const sessionWorld: RemoteTable = {
   unary: {
     'session/prompt': ok({ accepted: true }),
@@ -146,9 +146,7 @@ export const sessionWorld: RemoteTable = {
       data: 'AA==',
     }),
     'session/page': pageRule(ok({ cursor: -1, records: [], hasMore: false })),
-    'session/projections': ok({ kind: 'sequenced', asOfSeq: -1, values: { subagentCatalog: [] } }),
-    'subagents/prompt': ok({ messageId: 'fake-message' }),
-    'subagents/interruptByUser': ok({ accepted: true }),
+    'session/projections': ok({ kind: 'sequenced', asOfSeq: -1, values: {} }),
   },
   stream: {
     'session/follow': followScript(ok({ cursor: -1, records: [], hasMore: false })),

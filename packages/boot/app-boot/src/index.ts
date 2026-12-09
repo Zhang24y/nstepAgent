@@ -1,7 +1,7 @@
 /**
- * Shared boot glue for `dsh` profiles, including the CLI packaged by the Python runtime wheel: load the gitignored
- * `.env`, install the fail-loud Loader guards, resolve the config path (snapshot-aware), load the
- * optional user patch layers from the Harness home (`~/.dsh`), expose its path resolver to
+ * Shared boot glue for `dsh` profiles: load the gitignored `.env`, install the fail-loud Loader
+ * guards, resolve the config path (snapshot-aware), load the optional user patch layers from the
+ * Harness home (`~/.dsh`), expose its path resolver to
  * config expressions, and drive the Cordis Loader against a leaf `cordis.yml` until the tree settles.
  * @module @deepseek-ai/dsh-app-boot
  */
@@ -20,13 +20,9 @@ import Include, { applyEntryPatches, parseEntryYaml, stringifyEntryYaml, type Pa
 import Group from '@deepseek-ai/cordis-plugin-group'
 import { dshHomePath, dshPath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { createLaunchEnvironmentSnapshot, type LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
-export { readBundlePatches, readProfilePatches, resolveTelemetryPatch, type ProfileContext, type ProfilePnpmInvocation } from './profile-context.ts'
+export { readBundlePatches, readProfilePatches, type ProfileContext } from './profile-context.ts'
 export { sanitizeProfile } from './profile-sanitize.ts'
 export { getDshRuntimeVersion, evaluatePluginCompatibility, pluginCompatibilityWarning, type PluginCompatibility } from './plugin-compatibility.ts'
-export {
-  PROFILE_COMPATIBILITY_FILENAME, readProfileCompatibility, readProfileVersionExemptions,
-  setProfileVersionExemption, validatePluginVersionExemption, type ProfileCompatibility,
-} from './profile-compatibility.ts'
 import { prepareProfilePatches } from './compatibility-preflight.ts'
 import { ProfileRuntimeResolution, type RuntimeResolution } from './profile.ts'
 import { ResolutionRestartRequired } from './profile-resolution/resolver.ts'
@@ -37,8 +33,8 @@ export { createConfigProjector, LOADER_EXPRESSION_SCHEMA, type ConfigProjection 
 export { isNativeConfigSchema } from './config-schema/native.ts'
 
 export {
-  readProfilePlugins, reconcileProfilePlugins, writeProfileBundles,
-  type ProfilePluginLocation, type ProfilePluginDependency, type ProfilePluginInventory, type ProfilePluginReconciliation,
+  readProfilePlugins, writeProfileBundles,
+  type ProfilePluginLocation, type ProfilePluginDependency, type ProfilePluginInventory,
 } from './profile-plugins.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -970,14 +966,10 @@ const FIBER_DISPOSED = 4 as FiberState.DISPOSED
 const requiredStartupEntryIds = new Set<string>([
   'agent-loop',
   'tool-registry-native',
-  'tool-registry-ptc',
   'webserver',
   'web-runtime',
   'modules',
   'connection',
-  'headless-runner',
-  'acp',
-  'sdk-jsonrpc-server',
 ])
 
 /** Render plugin stacks, nested causes, and aggregate member failures once per error. */

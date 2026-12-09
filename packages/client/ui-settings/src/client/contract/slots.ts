@@ -15,8 +15,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotFactoryMap {
     /**
      * One `settings.section` entry, rendered wherever a surface shows that
-     * page: the Settings panel and the Plugins page. Props: `id` (the entry's
-     * id) and `close` (the surface's leave action, passed to the entry).
+     * page: the Settings panel. Props: `id` (the entry's id) and `close` (the
+     * surface's leave action, passed to the entry).
      * Registered by the settings shell, which therefore declares
      * `settings.section`.
      */
@@ -67,12 +67,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     /**
      * One settings page per list entry, rendered through the
      * `settings.section.view` Factory. Settings lists every entry in its
-     * navigation; the Plugins page also shows an entry on the listed bundle row
-     * (or bundle) whose module is the registering package, when that row (or
-     * bundle) registers no configuration of its own. Registrant options carry the nav
-     * identity: `id` (section key, drives `only` filtering), `order` (nav
-     * position), `label` (registrant-localized display text, usually a thunk
-     * that each projection re-reads on locale change). An entry renders
+     * navigation. Registrant options carry the nav identity: `id` (section
+     * key, drives `only` filtering), `order` (nav position), `label`
+     * (registrant-localized display text, usually a thunk that each
+     * projection re-reads on locale change). An entry renders
      * wherever a caller renders `settings.section.view` with its id.
      * General Settings hosts the `settings.general.group` list; each group
      * owns its content and any child preference slots.
@@ -111,8 +109,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'settings.general.group.notifications.item': { kind: 'list'; scope: 'root'; owner: SettingsGeneralItemOwnerProps }
     /** Data and Session-log preferences. */
     'settings.general.group.data.item': { kind: 'list'; scope: 'root'; owner: SettingsGeneralItemOwnerProps }
-    /** Release and update information. */
-    'settings.general.group.updates.item': { kind: 'list'; scope: 'root'; owner: SettingsGeneralItemOwnerProps }
     /**
      * Legacy additive preferences in the default Preferences group. Options carry
      * the unique row id and order; registrants own copy, state, and mutations.
@@ -128,7 +124,6 @@ export type SettingsGeneralGroupItemSlot =
   | 'settings.general.group.interaction.item'
   | 'settings.general.group.notifications.item'
   | 'settings.general.group.data.item'
-  | 'settings.general.group.updates.item'
 
 /** A group receives no owner data; labels and ordering live on its registration. */
 export interface SettingsGeneralGroupOwnerProps {
@@ -170,7 +165,7 @@ export interface SettingsHeaderOwnerProps {
  * onboarding coordinator's `openSection`/`complete` precedent, inverted.
  */
 export interface SettingsSectionOwnerProps {
-  /** Leave the page: close the settings panel, or on the Plugins page return to the view the page was opened from. */
+  /** Leave the page: close the settings panel. */
   close: () => void
 }
 

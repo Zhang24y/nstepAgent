@@ -1,5 +1,5 @@
 ---
-description: "Generate, acknowledge, and verify Session persistence-type changes locally before opening a pull request."
+description: "Generate, acknowledge, and verify Session persistence-type changes locally before committing them."
 ---
 
 # Cookbook: reviewing persistence-type changes
@@ -33,7 +33,7 @@ Use `--silent` when consuming JSON: pnpm otherwise appends lifecycle failure tex
 
 Read the reported root, path, change kind, and compatibility-review requirement. A referenced type can affect several event digests; inspect every affected root. Until the history covers the new schemas, verification fails. A stale generated inventory also fails verification; the recording command refreshes it. If `changes` is empty after reordering fields or union alternatives, run `pnpm run gen-persistence-catalog` and repeat the check. An unchanged digest needs no new acknowledgement even when copied declarations or source locations produce a catalog diff.
 
-To review a PR independently of its acknowledgement history, save the base and head inventories as local JSON files and run:
+To review a change independently of its acknowledgement history, save the base and head inventories as local JSON files and run:
 
 ```sh
 pnpm --silent run persistence-review --before .artifacts/base.schema.json --after docs/persistence-schema.json
@@ -50,21 +50,21 @@ Every inventory uses the [node-table layout](../persistence-changes/README.md#fi
 
 Check the [accepted baseline](../session-format-status.md#finalization-record) first and preserve its locked records. Assess both reader directions under the [compatibility rules](../persistence-changes/README.md#compatibility-rules). A structural difference can remain same-version with evidence of safe interpretation or refusal; it does not automatically require a higher writer version.
 
-Write a local JSON file containing `en` and `zh`, each with `summary`, `compatibility`, and `verification` strings. The following input describes an exercised required-to-optional hook audit field change. Replace the explanation and test evidence with facts about your change; the CLI does not establish these claims.
+Write a local JSON file containing `en` and `zh`, each with `summary`, `compatibility`, and `verification` strings. The following input describes the recorded `nstep-learning` message-source addition. Replace the explanation and test evidence with facts about your change; the CLI does not establish these claims.
 
 Save the input as `.artifacts/persistence-change.prose.json`, creating the ignored directory if needed:
 
 ```json
 {
   "en": {
-    "summary": "Makes the persisted hook audit decision optional.",
-    "compatibility": "Existing records remain valid. Hook execution consumes HookOutput instead of replaying this audit field. Producers still write decisions, and absence does not imply pass.",
-    "verification": "pnpm exec vitest run packages/experimental/hook-protocol/tests/events.spec.ts: 10 tests passed."
+    "summary": "Adds the `nstep-learning` message source: instructions the learning service injects into a learning conversation.",
+    "compatibility": "Existing Session records are unchanged: no stored variant moves, and a reader of an old log reads it exactly as before. The new variant is written only by a learning conversation of nstepAgent, which lives in that product's own data directory and is read only by this repository's build, where the variant is declared.",
+    "verification": "vitest run packages/learning/learning packages/client/ui-learning: 6 files, 45 tests passed."
   },
   "zh": {
-    "summary": "将持久化的钩子审计决策改为可选。",
-    "compatibility": "已有记录仍然有效。钩子执行消费 HookOutput，不回放此审计字段。写入方仍然记录决策，缺失不代表 pass。",
-    "verification": "pnpm exec vitest run packages/experimental/hook-protocol/tests/events.spec.ts：10 个测试通过。"
+    "summary": "新增 `nstep-learning` 消息来源：学习服务注入学习对话的指令。",
+    "compatibility": "已有的 Session 记录不变：没有任何已存的变体移动，旧日志的读取方式和之前完全一样。新变体只由 nstepAgent 的学习对话写入，这类对话保存在该产品自己的数据目录里，并且只被本仓库的构建读取，其中已声明该变体。",
+    "verification": "vitest run packages/learning/learning packages/client/ui-learning：6 个文件、45 个测试通过。"
   }
 }
 ```

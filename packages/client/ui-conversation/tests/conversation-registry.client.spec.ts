@@ -23,6 +23,8 @@ declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
   interface ConversationViewSnapshotMap {
     /** Node ids published by the incremental-failure recovery test view. */
     'recovery-probe': readonly string[]
+    /** Value of the activation-lifecycle test view. */
+    'fixture-history': null
   }
 }
 
@@ -65,7 +67,6 @@ function fakeSession(): SessionFace {
     loadOlder: () => Promise.reject(new Error('unused fake Session operation')),
     consumeOlder: () => { throw new Error('unused fake Session operation') },
     loadThrough: () => Promise.reject(new Error('unused fake Session operation')),
-    command: () => Promise.reject(new Error('unused fake Session operation')),
   }
 }
 
@@ -903,7 +904,7 @@ describe('Conversation registries', () => {
     await Promise.resolve()
     expect(rebuild).toHaveBeenCalledOnce()
 
-    views.register(viewDefinition('trajectory'))
+    views.register(viewDefinition('fixture-history'))
     await Promise.resolve()
     expect(rebuild).toHaveBeenCalledTimes(2)
     rebuild.mockRestore()
@@ -912,36 +913,36 @@ describe('Conversation registries', () => {
   it('activates each target on explicit selection or first use and never deactivates it', async () => {
     const { uiConversation, binding, views } = await bootRegistries()
     const chat = viewDefinition('chat')
-    const trajectory = viewDefinition('trajectory')
+    const fixtureHistory = viewDefinition('fixture-history')
     const createChat = vi.spyOn(chat, 'create')
-    const createTrajectory = vi.spyOn(trajectory, 'create')
+    const createTodoHistory = vi.spyOn(fixtureHistory, 'create')
     views.register(chat)
-    const disposeTrajectory = views.register(trajectory)
+    const disposeTodoHistory = views.register(fixtureHistory)
     await Promise.resolve()
 
     const conversation = uiConversation.binding(binding)
     const chatSource = conversation.target('chat')
-    const trajectorySource = conversation.target('trajectory')
+    const fixtureHistorySource = conversation.target('fixture-history')
     expect(createChat).not.toHaveBeenCalled()
-    expect(createTrajectory).not.toHaveBeenCalled()
+    expect(createTodoHistory).not.toHaveBeenCalled()
 
     conversation.activate('chat')
     expect(createChat).toHaveBeenCalledOnce()
 
     const unsubscribeChat = chatSource.subscribe(vi.fn())
-    const trajectoryListener = vi.fn()
-    const unsubscribeTrajectory = trajectorySource.subscribe(trajectoryListener)
+    const fixtureHistoryListener = vi.fn()
+    const unsubscribeTodoHistory = fixtureHistorySource.subscribe(fixtureHistoryListener)
     unsubscribeChat()
-    const unsubscribeTrajectoryAgain = trajectorySource.subscribe(vi.fn())
-    unsubscribeTrajectoryAgain()
+    const unsubscribeTodoHistoryAgain = fixtureHistorySource.subscribe(vi.fn())
+    unsubscribeTodoHistoryAgain()
     expect(createChat).toHaveBeenCalledOnce()
-    expect(createTrajectory).toHaveBeenCalledOnce()
-    expect(trajectoryListener).toHaveBeenCalledOnce()
+    expect(createTodoHistory).toHaveBeenCalledOnce()
+    expect(fixtureHistoryListener).toHaveBeenCalledOnce()
 
-    disposeTrajectory()
+    disposeTodoHistory()
     await Promise.resolve()
-    expect(trajectorySource.getSnapshot()).toBeUndefined()
-    expect(trajectoryListener).toHaveBeenCalledTimes(2)
-    unsubscribeTrajectory()
+    expect(fixtureHistorySource.getSnapshot()).toBeUndefined()
+    expect(fixtureHistoryListener).toHaveBeenCalledTimes(2)
+    unsubscribeTodoHistory()
   })
 })

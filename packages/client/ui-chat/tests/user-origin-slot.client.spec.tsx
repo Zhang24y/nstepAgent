@@ -17,7 +17,6 @@ import type { ChatNodeViewProps, UserContentInput } from '../src/client/contract
 import { UserMessageNodeView } from '../src/client/chat/MessageItem.tsx'
 import { zh } from '../src/client/locale.ts'
 import { createUserContentFixture } from './user-content-component-fixture.tsx'
-import { unusedImageLoader } from './reasoning-component-fixture.tsx'
 
 afterEach(cleanup)
 
@@ -37,7 +36,7 @@ beforeEach(() => { renderUserContent = createUserContentFixture() })
 
 const renderUserFactory: ChatNodeViewProps['renderFactorySlot'] = (name, input) => {
   if (name !== 'conversation.chat.user.content') throw new Error(`Unexpected Chat Factory: ${name}`)
-  return renderUserContent(input as UserContentInput, () => null, t)
+  return renderUserContent(input as UserContentInput, t)
 }
 
 function viewProps(data: UserMessageNode): ChatNodeViewProps<'user'>
@@ -54,7 +53,7 @@ function viewProps(data: UserMessageNode | SteeringMessageNode): ChatNodeViewPro
     data,
   } as ChatConversationViewNode
   const props: Partial<Omit<ChatNodeViewProps, 'node'>> & { node: ChatConversationViewNode } = {
-    node, t, loadImage: unusedImageLoader, renderFactorySlot: renderUserFactory, openFile: vi.fn(),
+    node, t, renderFactorySlot: renderUserFactory, openFile: vi.fn(),
   }
   return props as ChatNodeViewProps<'user' | 'steering'>
 }

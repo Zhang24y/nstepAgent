@@ -192,16 +192,6 @@ export interface WorkspaceModel {
   readonly crossFaceLinks: readonly CrossFaceLink[]
 }
 
-/** One top-level authored type declaration indexed without making it a graph root. */
-export interface SourceDeclarationModel {
-  readonly face: TypertFace
-  readonly package: string
-  readonly name: string
-  readonly kind: 'interface' | 'class' | 'alias' | 'enum'
-  readonly location: SourceLocation
-  readonly text: string
-}
-
 /** Visibility recorded on class members. */
 export type MemberVisibility = 'public' | 'protected' | 'private'
 

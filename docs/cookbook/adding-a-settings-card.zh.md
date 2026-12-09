@@ -37,23 +37,9 @@ export function apply(ctx: Context, config: Config): void {
 
 ## 3. 验证编辑
 
-在插件页面修改字段并保存。验证 profile patch、消费者下一次操作、插件实例标识不变，以及重启后的恢复。提交无效值，并确认文件和即时值均未改变。
+在 profile 的 `cordis.patch.yml` 中修改字段并保存；HMR 的配置监听会把变更以 volatile 更新送达运行中的插件。验证消费者下一次操作、插件实例标识不变，以及重启后的取值。
 
-自定义插件页面从 Plugins 页面所有者接收 `form.state` 和 `form.mutate(operations, expectedRevision)`。Host 校验完整 Config，并通过 ConfigEditor 和 volatile HMR 应用修改。[插件页面 README](../../packages/client/ui-plugin-manager/README.zh.md#configuration-pages) 列出此类页面可注册的 slot，以及 `settings.section` 条目如何同时出现在那里；[ui-settings-shell](../../packages/client/ui-settings-shell/README.zh.md) 是一个现有页面。
-
-## 4. 向其他插件的页面贡献内容
-
-对某个不属于自己的组合包、行或官方插件有话要说的插件，注册进 `plugins.detail.actions`（页头的控件）、`plugins.detail.badge`（标题旁的标签）或 `plugins.detail.section`（页面自身内容之下的区块）。每个条目都以页面的 `subject` 渲染——`{ kind: 'bundle', pkg }`、`{ kind: 'row', pkg, row }` 或 `{ kind: 'item', id }`——对无话可说的 subject 返回 null：
-
-```tsx ignore-check
-ctx.slots.inject('plugins.detail.badge', () => ctx.slots.register({
-  name: 'plugins.detail.badge',
-  id: 'acme-update',
-  locale: 'acmeUpdate',
-}, ({ t, subject }) => subject.kind === 'bundle' && hasUpdate(subject.pkg) ? <Tag tone="info">{t('update')}</Tag> : null))
-```
-
-## 5. 浏览器半侧挂在哪里
+## 4. 浏览器半侧挂在哪里
 
 浏览器半侧由[客户端模块系统](../../packages/client/modules)送到页面：它扫描已启用的 Loader 条目，找出声明了 `dsh.client` 的包，送出每个包构建好的 `./client` 导出——但它只把一个包的半侧挂在说明符恰为裸包名的那一行上。从子路径导出挂载的行永远不带半侧，因此把一个包拆成多行的组合包，其半侧留在根行上，它注册的每个页面都随根行关闭而消失。需要在其他行关闭时仍保留页面的子插件，应作为独立的包发布。
 

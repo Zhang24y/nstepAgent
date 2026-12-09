@@ -7,9 +7,7 @@ import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/client'
 import { hasAssistantReplyContent } from '../contract/assistant-content.ts'
 import type { AssistantChatData, ChatNode, FinalAssistantChatData } from '../contract/chat-nodes.ts'
-import {
-  isSubagentDelegationTool, sameTurnProcessSpec, type TurnProcessSpec,
-} from '../contract/turn-process.ts'
+import { sameTurnProcessSpec, type TurnProcessSpec } from '../contract/turn-process.ts'
 import { CHAT_SYNTHETIC_SEQ_OFFSETS, chatNode } from './common.ts'
 import { toAssistantBlocks } from './event-projection.ts'
 
@@ -35,7 +33,6 @@ interface TurnProcessState {
   readonly controlAnchorSeq?: number
   readonly messageCount: number
   readonly toolCallCount: number
-  readonly subagentCount: number
 }
 
 type ConversationEvent = Parameters<ConversationNodeDefinition['match']>[0]
@@ -142,7 +139,6 @@ function fallbackState(context: ConversationNodeContext<TurnProcessState>): Turn
     messageCountByStep: new Map(),
     messageCount: 0,
     toolCallCount: 0,
-    subagentCount: 0,
   }
   for (const match of context.matches) state = updateProcessState(state, match.event)
   return state
@@ -172,7 +168,6 @@ function processSpec(state: TurnProcessState, turn: TurnLocation): TurnProcessSp
         .filter(([step]) => step < answer.step)
         .reduce((total, [, count]) => total + count, 0),
     toolCallCount: state.toolCallCount,
-    subagentCount: state.subagentCount,
   }
   if (answer === null) {
     return {
@@ -216,14 +211,7 @@ function updateProcessState(state: TurnProcessState, event: ConversationEvent): 
     messageCountByStep.set(event.data.step, (messageCountByStep.get(event.data.step) ?? 0) + 1)
     current = { ...current, messageCountByStep, messageCount: current.messageCount + 1 }
   }
-  if (event.type === 'tool/call') {
-    const subagent = isSubagentDelegationTool(event.data.name)
-    current = {
-      ...current,
-      toolCallCount: current.toolCallCount + (subagent ? 0 : 1),
-      subagentCount: current.subagentCount + (subagent ? 1 : 0),
-    }
-  }
+  if (event.type === 'tool/call') current = { ...current, toolCallCount: current.toolCallCount + 1 }
   const evidence = processEvidence(event)
   if (evidence === undefined) return current
   if (evidence.kind === 'other') {
@@ -273,7 +261,6 @@ export const turnProcessDefinition: ConversationNodeDefinition<TurnProcessState>
       messageCountByStep: new Map(),
       messageCount: 0,
       toolCallCount: 0,
-      subagentCount: 0,
     }
   },
   update: (context, match) => updateProcessState(context.state, match.event),
@@ -299,7 +286,6 @@ export const turnProcessDefinition: ConversationNodeDefinition<TurnProcessState>
       && current.data.controlAnchorSeq === state.controlAnchorSeq
       && current.data.messageCount === state.messageCount
       && current.data.toolCallCount === state.toolCallCount
-      && current.data.subagentCount === state.subagentCount
       && turn.status !== 'closed'
       && latestStep?.status !== 'closed') return previous
     const spec = processSpec(state, turn)
@@ -327,7 +313,6 @@ export const turnProcessDefinition: ConversationNodeDefinition<TurnProcessState>
       && current.data.controlAnchorSeq === state.controlAnchorSeq
       && current.data.messageCount === state.messageCount
       && current.data.toolCallCount === state.toolCallCount
-      && current.data.subagentCount === state.subagentCount
       && turn.status !== 'closed'
       && turn.steps.at(-1)?.status !== 'closed'
       && current.location === (context.start?.location ?? context.matches[0]?.location)) return current

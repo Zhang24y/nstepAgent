@@ -25,9 +25,8 @@ const TEXT_REF_RE = /(^|\s)([/@])([\w-]+)/g
 /** One `@` path token: a quoted path through its closing quote or line end, or an unquoted run. */
 const PATH_TOKEN_RE = /(^|\s)(@(?:"[^"\n]*"?|[^\s"]\S*))/g
 /**
- * Punctuation that ends prose rather than a path: the characters the
- * sent-message file and folder rules in ui-reference strip from the end of an
- * unquoted token.
+ * Punctuation that ends prose rather than a path: the characters stripped
+ * from the end of an unquoted path token.
  */
 const TRAILING_PUNCTUATION = new Set('.,;:!?，。；：！？')
 /** An unquoted token names a path only with a separator or an extension; a bare `@name` stays plain until a lexicon claims it. */

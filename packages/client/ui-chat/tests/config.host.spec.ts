@@ -15,11 +15,11 @@ describe('ui-chat Host settings', () => {
     const { fiber } = configuration
 
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
-      performanceUsage: 'detailed', collapseTiming: 'completion', foldedReplies: 'all',
+      collapseTiming: 'completion', foldedReplies: 'all',
     })
     await configuration.update({ transcriptView: 'normal' })
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
-      transcriptView: 'normal', performanceUsage: 'detailed', collapseTiming: 'completion', foldedReplies: 'all',
+      transcriptView: 'normal', collapseTiming: 'completion', foldedReplies: 'all',
     })
     for (const mode of ['expanded', 'compact', 'standard', 'detailed', 'verbose']) {
       await configuration.update({ transcriptView: mode })
@@ -29,10 +29,6 @@ describe('ui-chat Host settings', () => {
       await configuration.update({ transcriptView: mode })
       expect(plainConfig(configuration.fiber.effectiveConfig)).toMatchObject({ transcriptView: mode === null ? null : undefined })
     }
-    await configuration.update({ performanceUsage: 'compact' })
-    expect(plainConfig(configuration.fiber.effectiveConfig)).toMatchObject({ performanceUsage: 'compact' })
-    await expect(configuration.update({ performanceUsage: 'hidden' })).rejects.toThrow()
-
     await fiber.dispose()
   })
 

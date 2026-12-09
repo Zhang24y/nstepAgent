@@ -23,12 +23,12 @@
  * do nothing for a session whose store was never minted.
  *
  * `openResource` and `openTab` are the navigation controller, and every way
- * into the column is a call to one of them: the conversation's file links, a
- * tool row's line reference, the strip's add control, a guide entry box, a file
- * tree's rows. A resource is claimed through the registry by address; a page is
- * named by kind and recorded at the address this package composes for it. Both
- * hand the store one settled intent and record the navigation in the Tab
- * domain. Placement is the caller's option, never a type's property.
+ * into the column is a call to one of them: the conversation's file links, the
+ * strip's add control, a guide entry box. A resource is claimed through the
+ * registry by address; a page is named by kind and recorded at the address this
+ * package composes for it. Both hand the store one settled intent and record the
+ * navigation in the Tab domain. Placement is the caller's option, never a type's
+ * property.
  *
  * The registration adopts Session stores, names the on-screen Session, and
  * forwards the seats' reports; callers use the service's navigation methods.

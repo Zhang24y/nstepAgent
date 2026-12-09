@@ -362,7 +362,6 @@ Search answer text, source ordering, label fallback, and truncation notice remai
 
 ### Renderers already using raw blocks
 
-- Todo rows continue deriving completed/active summaries from arguments.
 - Question rows continue deriving waiting, answered, cancelled, and interrupted states from result content and errors.
 - Skill rows continue deriving names and states from calls and results.
 - Cordis define/run/action rows continue deriving from calls, results, and their own Client services.
@@ -420,7 +419,7 @@ The scenario does not import Host tool packages to compute page presentation and
 | read | current running summary, settled ReadBlock, and error fallback |
 | grep/glob | current grouped/path card, truncation, and recovery |
 | web_search/web_fetch | current source/summary card and raw body |
-| Todo/Question/Skill/Cordis | current specialized rows |
+| Skill/Cordis | current specialized rows |
 | PTC dispatch subcall | terminal cards when eligible; diff/read/search/web remain Generic/flattened |
 | Chat and Details | identical card fields for the same call |
 | Trajectory | current identity, tree, selection, and details |
@@ -586,7 +585,7 @@ Changes to this decision use `dsh-pre-push-checks` to select commands for the fi
 - Conversation assembles `ToolCallBlock` only from raw events.
 - `ToolCallBlock` contains no Host render-intent fields.
 - The five structured card models read only raw blocks and Session path facts; only diff, read, search, and web use `parentCallId` to reject children.
-- Generic, Todo, Question, Skill, and Cordis rows remain unchanged.
+- Generic, Skill, and Cordis rows remain unchanged.
 - Deliverables does not depend on render intent and preserves current paths.
 - Text, components, expanded content, states, links, and ordering for all first-party top-level tools remain unchanged.
 - Malformed, missing-metadata, error, orphan, and unknown-tool cases continue to fall back safely.

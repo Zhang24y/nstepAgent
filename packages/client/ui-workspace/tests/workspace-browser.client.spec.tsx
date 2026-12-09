@@ -884,7 +884,7 @@ describe('WorkspaceBrowser', () => {
     fireEvent.click(screen.getByText('alpha'))
     expectVisible(5)
     rerender(b, { useSessionStatus: status('session-7', {
-      pendingInteraction: { key: 'question:1', kind: 'plan-review', sessionId: sid('session-7') } as SessionPendingInteraction,
+      pendingInteraction: { key: 'approval:1', kind: 'approval', sessionId: sid('session-7') } as SessionPendingInteraction,
     }) })
     expectVisible(7)
     rerender(b, { useSessionStatus: status('session-8', { completionUnread: true, completionFailed: false }) })
@@ -935,7 +935,7 @@ describe('WorkspaceBrowser', () => {
         [sid('session-56'), { running: false, pendingInteraction: undefined, completionUnread: true, completionFailed: false }],
         [sid('session-57'), {
           running: false, completionUnread: false, completionFailed: false,
-          pendingInteraction: { key: 'question:1', kind: 'question', sessionId: sid('session-57') } as SessionPendingInteraction,
+          pendingInteraction: { key: 'approval:1', kind: 'approval', sessionId: sid('session-57') } as SessionPendingInteraction,
         }],
       ])),
     })
@@ -963,24 +963,15 @@ describe('WorkspaceBrowser', () => {
     expect(screen.queryByText('child')).toBeNull()
   })
 
-  it('covers the current session and a parent with a running child', () => {
+  it('covers the current session', () => {
     const items = Array.from({ length: 9 }, (_, index) => summary(`session-${index + 1}`, 9 - index))
-    const child = summary('child', 0, { origin: 'subagent', running: true })
     const b = mount({
-      useSessions: hook(sessionState([...items, child], {
-        projectionsBySession: {
-          [sid('session-7')]: {
-            state: 'ready', error: null,
-            values: { subagentCatalog: [{ id: child.id, mode: 'continuable', label: 'child', createdAt: 1 }] },
-          },
-        },
-      })),
+      useSessions: hook(sessionState(items, {})),
       useWorkspaces: hook(workspaceState([workspace('alpha', items.map(item => item.id))])),
     })
     fireEvent.click(screen.getByText('alpha'))
-    expect(screen.getByText('session-7')).toBeTruthy()
-    expect(screen.queryByText('session-8')).toBeNull()
-    expect(screen.queryByText('child')).toBeNull()
+    expect(screen.getByText('session-5')).toBeTruthy()
+    expect(screen.queryByText('session-6')).toBeNull()
     rerender(b, { useSessions: hook(sessionState(items, { main: sid('session-8') })) })
     expect(screen.getByText('session-8')).toBeTruthy()
     expect(screen.queryByText('session-9')).toBeNull()

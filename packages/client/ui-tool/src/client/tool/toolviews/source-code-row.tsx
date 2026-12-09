@@ -9,7 +9,7 @@ import { CONVERSATION_NS as NS } from '../../locale.ts'
 type SourceCodeRowProps = ToolCallViewProps & PropsLocale<'conversation'>
 
 /** Shows a program call's source code and output; the program call's header row shows its description. */
-export function SourceCodeRow({ toolName, block, inspect, useDisclosure, t }: SourceCodeRowProps) {
+export function SourceCodeRow({ toolName, block, useDisclosure, t }: SourceCodeRowProps) {
   const model = toolRowModel(toolName, block, undefined, undefined, image => formatResultImage(image, t))
   return (
     <ToolRow
@@ -24,19 +24,16 @@ export function SourceCodeRow({ toolName, block, inspect, useDisclosure, t }: So
       output={model.output}
       errorSummary={model.errorSummary}
       state={model.state}
-      inspect={inspect}
     />
   )
 }
 
-/** Registers the source rows of the program tools. */
+/** Registers the source row of the program tool. */
 export const sourceCodeToolview = {
   name: 'source-code-toolview',
   inject: ['slots'],
   apply(ctx: Context): void {
-    ctx.slots.inject('tool.call.toolview', function* () {
-      yield ctx.slots.register({ name: 'tool.call.toolview', key: 'run_code', locale: NS }, SourceCodeRow)
-      yield ctx.slots.register({ name: 'tool.call.toolview', key: 'cua_run_code', locale: NS }, SourceCodeRow)
-    })
+    ctx.slots.inject('tool.call.toolview', () =>
+      ctx.slots.register({ name: 'tool.call.toolview', key: 'run_code', locale: NS }, SourceCodeRow))
   },
 }

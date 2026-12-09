@@ -123,17 +123,17 @@ describe('list store projection', () => {
     expect(state.byId[sid('s2')]?.title).toBeUndefined()
   }, COLD_BOOT_TIMEOUT_MS)
 
-  it('reprojects a blank session from the generic agent-preset projection', async ({ bench }) => {
+  it('reprojects a blank session from a listed projection and its later change', async ({ bench }) => {
     const b = bench()
-    await feedList(b, [{ id: 's1', blank: true, projections: { agentPreset: 'standard' } }])
-    expect(b.svc.list.getSnapshot().byId[sid('s1')]?.projectionValues?.agentPreset).toBe('standard')
+    await feedList(b, [{ id: 's1', blank: true, projections: { title: 'Listed title' } }])
+    expect(b.svc.list.getSnapshot().byId[sid('s1')]?.projectionValues?.title).toBe('Listed title')
 
     b.svc.handleControlFrame({
-      type: 'projection', sessionId: sid('s1'), changes: [{ key: 'agentPreset', val: 'minimal' }], seq: 1,
+      type: 'projection', sessionId: sid('s1'), changes: [{ key: 'title', val: 'Changed title' }], seq: 1,
     })
     await Promise.resolve()
 
-    expect(b.svc.list.getSnapshot().byId[sid('s1')]?.projectionValues?.agentPreset).toBe('minimal')
+    expect(b.svc.list.getSnapshot().byId[sid('s1')]?.projectionValues?.title).toBe('Changed title')
   })
 
   it('reflects live increments (host stream via manager) into the store', async ({ bench }) => {
@@ -176,16 +176,14 @@ describe('scope tree', () => {
     const b = bench()
     b.mock.stream(FOLLOW, followScript(ok({
       cursor: 0, records: [], hasMore: false,
-      projections: { asOfSeq: 0, values: { subagentCatalog: [{
-        id: sid('child'), createdAt: 1, mode: 'one-shot',
-      }] } },
+      projections: { asOfSeq: 0, values: { title: 'followed title' } },
     })))
     await feedList(b, [{ id: 's1' }])
     using reference = b.svc.retain(sid('s1'), { source: 'controllerOperation' })
     await reference.ready
     await vi.waitFor(() => {
-      expect(b.svc.list.getSnapshot().projectionsBySession[sid('s1')]?.values.subagentCatalog)
-        .toEqual([{ id: sid('child'), createdAt: 1, mode: 'one-shot' }])
+      expect(b.svc.list.getSnapshot().projectionsBySession[sid('s1')]?.values.title)
+        .toBe('followed title')
     })
     expect(b.mock.remote.session.projections).not.toHaveBeenCalled()
   })
@@ -749,136 +747,6 @@ describe('borrow-only bindings', () => {
     await second.ready
     expect(second.binding).toBe(reference.binding)
     expect(b.mock.log.requests(FOLLOW)).toHaveLength(1)
-  })
-})
-
-describe('catalog-addressed navigation', () => {
-  it('retains a projected child independently of its parent and shares its history generation', async ({ bench }) => {
-    const b = bench()
-    await feedList(b, [{ id: 'root' }])
-    b.mock.remote.session.projections.mockResolvedValue(ok({
-      kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [{ id: sid('child'), createdAt: 1, mode: 'continuable', label: 'Child' }] },
-    }))
-    await b.svc.refreshProjections(sid('root'))
-    const address = b.svc.subagentAddress(sid('child'))!
-    using first = b.svc.retain(sid('child'), { source: 'controllerOperation' })
-    using second = b.svc.retain(address, { source: 'gateway' })
-    await Promise.all([first.ready, second.ready])
-    expect(first.binding).toBe(second.binding)
-    expect(b.svc.scope(sid('root'))).toBeUndefined()
-    expect(b.svc.list.getSnapshot().ids).toEqual([sid('root')])
-    expect(b.svc.list.getSnapshot().byId[sid('child')]?.retainedBy)
-      .toEqual({ controllerOperation: 1, gateway: 1 })
-    const binding = first.binding
-    first.release()
-    expect(b.svc.binding(sid('child'))).toBe(binding)
-    expect(b.svc.list.getSnapshot().byId[sid('child')]?.retainedBy).toEqual({ gateway: 1 })
-    second.release()
-    expect(b.svc.binding(sid('child'))).toBeUndefined()
-    expect(b.svc.list.getSnapshot().byId[sid('child')]?.retainedBy).toEqual({})
-    expect(b.svc.subagentAddress(sid('child'))).toEqual(address)
-    expect(b.mock.log.requests(FOLLOW)).toHaveLength(1)
-    expect(b.mock.remote.session.projections).toHaveBeenCalledOnce()
-  })
-
-  for (const title of [undefined, 'Investigate startup']) {
-    it(`loads an unretained one-shot child with projected title ${String(title)}`, async ({ bench }) => {
-      const b = bench()
-      if (title !== undefined) b.svc.handleControlFrame({
-        type: 'projection', sessionId: sid('one-shot'), changes: [{ key: 'title', val: title }], seq: 2,
-      })
-      b.mock.remote.session.projections.mockResolvedValue(ok({
-        kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [{ id: sid('one-shot'), createdAt: 1, mode: 'one-shot' }] },
-      }))
-      await b.svc.refreshProjections(sid('root'))
-      expect(b.svc.list.getSnapshot().byId[sid('one-shot')]?.displayTitle).toBe(title ?? 'one-shot')
-      if (title !== undefined) expect(b.svc.list.getSnapshot().byId[sid('one-shot')]).toMatchObject({
-        title, projectionValues: { title },
-      })
-      expect(b.svc.binding(sid('one-shot'))).toBeUndefined()
-      expect(b.svc.retainInfo(sid('one-shot')).getSnapshot().referenceCount).toBe(0)
-      expect(b.mock.remote.session.projections).toHaveBeenCalledOnce()
-      expect(b.mock.log.requests(FOLLOW)).toHaveLength(0)
-    })
-  }
-
-  it('keeps projected titles in standard list rows for an addressed route', async ({ bench }) => {
-    const b = bench()
-    b.mock.remote.session.projections.mockImplementation((payload) => {
-      const { sessionId } = payload as { sessionId: SessionId }
-      if (sessionId === sid('root')) {
-        return Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [{ createdAt: 1,
-          id: sid('child'), mode: 'continuable', label: 'Child',
-        }] } }))
-      }
-      if (sessionId === sid('child')) {
-        return Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { title: 'Child session title', subagentCatalog: [{ createdAt: 1,
-          id: sid('grandchild'), mode: 'continuable', label: 'Grandchild',
-        }] } }))
-      }
-      return Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [] } }))
-    })
-    await feedList(b, [
-      { id: 'root' },
-      {
-        id: 'child', cwd: '/summary-child', parentId: 'root', origin: 'subagent',
-        projections: { title: 'Child session title' },
-      },
-      { id: 'grandchild', cwd: '/summary-grandchild', parentId: 'child', origin: 'subagent' },
-    ])
-    await b.svc.refreshProjections(sid('root'))
-    await b.svc.refreshProjections(sid('child'))
-    using _reference = b.svc.retain({
-      parentSessionId: sid('child'), childSessionId: sid('grandchild'), mode: 'continuable',
-    }, { source: 'controllerOperation' })
-    await _reference.ready
-
-    expect(b.svc.list.getSnapshot().byId[sid('child')]).toMatchObject({
-      title: 'Child session title',
-      displayTitle: 'Child session title',
-      projectionValues: { title: 'Child session title' },
-    })
-    expect(b.svc.list.getSnapshot().byId[sid('grandchild')]?.displayTitle).toBe('Grandchild')
-  })
-
-  it('projects a retained descendant and discovers ancestor addresses without retaining ancestor scopes', async ({ bench }) => {
-    const b = bench()
-    b.mock.remote.session.projections.mockImplementation((payload) => {
-      const { sessionId } = payload as { sessionId: SessionId }
-      if (sessionId === sid('root')) {
-        return Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [{ createdAt: 1,
-          id: sid('child'), mode: 'continuable', label: 'Child',
-        }] } }))
-      }
-      if (sessionId === sid('child')) {
-        return Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [{ createdAt: 1,
-          id: sid('grandchild'), mode: 'continuable', label: 'Grandchild',
-        }] } }))
-      }
-      return Promise.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [] } }))
-    })
-    await feedList(b, [{ id: 'root' }])
-    await b.svc.refreshProjections(sid('root'))
-    await b.svc.refreshProjections(sid('child'))
-    using reference = b.svc.retain({
-      parentSessionId: sid('child'), childSessionId: sid('grandchild'), mode: 'continuable',
-    }, { source: 'controllerOperation' })
-    await reference.ready
-
-    const list = b.svc.list.getSnapshot()
-    expect(list.ids).toEqual([sid('root')])
-    expect(list.byId[sid('child')]).toMatchObject({ parentId: sid('root'), origin: 'subagent' })
-    expect(list.byId[sid('grandchild')]).toMatchObject({ parentId: sid('child'), origin: 'subagent' })
-    expect(b.svc.binding(sid('child'))).toBeUndefined()
-    expect(b.svc.subagentAddress(sid('child'))).toEqual({
-      parentSessionId: sid('root'),
-      childSessionId: sid('child'),
-      mode: 'continuable',
-    })
-    using child = b.svc.retain(sid('child'), { source: 'controllerOperation' })
-    await child.ready
-    expect(b.svc.binding(sid('child'))).toBe(child.binding)
-    expect(b.svc.binding(sid('grandchild'))).toBe(reference.binding)
   })
 })
 

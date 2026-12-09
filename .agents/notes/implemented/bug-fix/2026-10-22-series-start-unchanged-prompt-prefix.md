@@ -18,7 +18,7 @@ Request-series and tool-declaration handling remain independent. A surface repla
 
 - [`admission.spec.ts`](../../../../packages/core/system-prompt/tests/admission.spec.ts) verifies unchanged text produces no delta and compaction alone marks a full rebuild pending.
 - [`system-prompt-admission.spec.ts`](../../../../packages/core/agent-loop/tests/system-prompt-admission.spec.ts) verifies unchanged prefixes through explicit series starts, unrelated replacements, tool changes, and resume, plus retry recovery when compaction removes a system node.
-- The [`in-history-series-start`](../../../../snapshots/session/in-history-series-start/) recorded session verifies two retained system messages and no redundant system event after replacement of unrelated history.
+- The `in-history-series-start` recorded session verifies two retained system messages and no redundant system event after replacement of unrelated history.
 
 ## Alternatives considered
 

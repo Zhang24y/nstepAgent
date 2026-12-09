@@ -5,8 +5,6 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import type { TodoItem } from '@deepseek-ai/dsh-tool-todo/types'
-import type {} from '@deepseek-ai/dsh-session-stats/types'
 import type {} from '@deepseek-ai/dsh-session-turn-outline/types'
 import type { SessionSummary } from '../src/client/sessions/service.ts'
 import type { SessionProjectionSnapshot } from '../src/client/sessions/manager.ts'
@@ -20,20 +18,14 @@ import type { SessionProjectionSnapshot } from '../src/client/sessions/manager.t
 function contract(summary: SessionSummary, full: SessionProjectionSnapshot): void {
   // @ts-expect-error turnOutline is excluded from Session summary values
   void summary.projectionValues?.turnOutline
-  // @ts-expect-error sessionStats is excluded from Session summary values
-  void summary.projectionValues?.sessionStats
-  // @ts-expect-error todos is excluded from Session summary values
-  void summary.projectionValues?.todos
   // @ts-expect-error imageLimits is excluded from Session summary values
   void summary.projectionValues?.imageLimits
 
-  // Included keys stay readable, and the full snapshot keeps the excluded ones
-  // (with `todos` still nullable).
+  // Included keys stay readable, and the full snapshot keeps the excluded ones.
   const title: string | null | undefined = summary.projectionValues?.title
   const outline: readonly unknown[] | undefined = full.values.turnOutline
-  const todos: readonly TodoItem[] | null | undefined = full.values.todos
   const limits = full.values.imageLimits
-  void [title, outline, todos, limits]
+  void [title, outline, limits]
 }
 
 describe('session summary projection types', () => {

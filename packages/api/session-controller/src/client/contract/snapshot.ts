@@ -1,7 +1,7 @@
 /** Session-owned observable state excluding Conversation target data. */
 import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
+import type { SessionChildAddress } from './sessions.ts'
 import type { RemoteFailure } from '@deepseek-ai/dsh-typert-protocol'
 import type { SessionRequestId } from '../../types.ts'
 
@@ -71,8 +71,9 @@ export interface SessionSnapshot {
   /** Local prompt-submission echoes the Host accepted and that are not yet observed as durable events or queue occurrences. */
   readonly pendingSubmissions: readonly PendingSubmission[]
   readonly running: boolean
+  /** Durable direct-parent child address when this Session is a listed subagent child; null otherwise. */
   readonly subagent: {
-    readonly address: SubagentAddress
+    readonly address: SessionChildAddress
   } | null
   readonly removed: boolean
   readonly openState: OpenState

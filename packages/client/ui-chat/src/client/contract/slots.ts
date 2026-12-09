@@ -9,7 +9,7 @@ import type {
   CommandNode, CompactionSummaryNode, ConversationLocationDataStore, ConversationTurnDataMap,
   TextInteractionGesture, TextInteractionSurface,
   ConversationGroupData, GroupSnapshot,
-  MessageImageLoader, MessageImageSource, MessageImagesOwnerProps, RenderEntry, TurnLocation, UserTextFacts, UserTextInput,
+  RenderEntry, TurnLocation, UserTextFacts, UserTextInput,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {
   HostObservable, InjectFace, KeyedSnapshotSelectorHook, PropsLocale, PropsRenderSlots, PropsRuntime,
@@ -26,13 +26,11 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { createChatStore } from '../stores.ts'
 import type { ChatPresentationPolicy } from '../presentation-policy.ts'
 import type { FlowMotionRows } from '../chat/flow-motion.ts'
-import type { ToolCallId } from './store.ts'
 import type { ChatConversationViewNode, ChatNode, ChatNodeKind } from './chat-nodes.ts'
 import type {
   ChatNodeProcessSource, ChatNodeSource, ChatSnapshot, ChatTurnProcessPresentation,
 } from './snapshot.ts'
 import type { TurnProcessSpec } from './turn-process.ts'
-import type { PerformanceUsageMode } from '../../chat-settings.ts'
 
 /** Selector hook over the current Conversation binding's Chat target. */
 export type UseChat = SnapshotSelectorHook<ChatSnapshot>
@@ -246,12 +244,7 @@ export interface ChatNodeOwnerProps {
   groupPart?: string
   cwd?: string | undefined
   openFile: (path: string, options?: OpenFileOptions) => void
-  inspectCall: ((callId: ToolCallId) => void) | undefined
-  /** Open one model request's inspector record; absent without an inspection target. */
-  inspectRequest: ((turn: number, step: number) => void) | undefined
   forkAt: (seq: number) => void
-  /** Session-authorized image loader supplied by the Chat view. */
-  loadImage: MessageImageLoader
   /** Turn-process state when this Node belongs to a projected Turn. */
   turnProcess?: TurnProcessOwnerProps | undefined
   /**
@@ -262,10 +255,8 @@ export interface ChatNodeOwnerProps {
   stepRunsGrouped?: boolean | undefined
 }
 
-/** One attachment in the original user-message display order. */
-export type UserContentAttachment =
-  | { readonly type: 'image'; readonly image: MessageImageSource }
-  | { readonly type: 'file'; readonly file: FileAttachmentRef }
+/** One file attachment in the original user-message display order. */
+export type UserContentAttachment = { readonly type: 'file'; readonly file: FileAttachmentRef }
 
 /** Prepared user contents without row identity, admission state, time, or actions. */
 export interface UserContentData {
@@ -278,8 +269,7 @@ export interface UserContentData {
 }
 
 /** Public content rendering input; reference renderers own their injected actions. */
-export interface UserContentInput extends Pick<ChatNodeOwnerProps, 'loadImage'>,
-  Pick<UserTextInput, 'interactive' | 'ellipsis'> {
+export interface UserContentInput extends Pick<UserTextInput, 'interactive' | 'ellipsis'> {
   readonly content: UserContentData
   /** Transform inputs passed unchanged to UserText, separate from summary and rendering props. */
   readonly facts: Readonly<Partial<UserTextFacts>>
@@ -326,14 +316,6 @@ export interface ChatScrollPosition {
   readonly scrollTop: number
 }
 
-/** Shared settings source for the performance row, composer, and turn tail. */
-export interface PerformanceUsageInjected {
-  hooks: {
-    /** Accepted performance and usage detail preference. */
-    performanceUsage: ObservableSnapshot<PerformanceUsageMode>
-  }
-}
-
 /** Business callbacks injected into the Chat view. */
 export interface ChatViewInjected {
   /** File preparation and failure callbacks owned by the file-drag plugin. */
@@ -367,7 +349,6 @@ export interface ChatViewInjected {
   consumeOlder: () => boolean
   /** Jump loader: page history back through seq; resolves when the window covers it. */
   loadThrough: (seq: SessionSeq) => Promise<void>
-  loadImage: MessageImageLoader
   chatScroll: {
     save: (position: ChatScrollPosition | null) => void
     read: () => ChatScrollPosition | null
@@ -384,8 +365,7 @@ export type ChatFlowDataInjected = Pick<ChatViewInjected, 'keyedHooks'> & {
 }
 
 /** Ordered rows and reconciled local echoes rendered inside one Chat viewport. */
-export interface ChatFlowOwnerProps extends Pick<ChatNodeOwnerProps,
-  'cwd' | 'openFile' | 'inspectCall' | 'inspectRequest' | 'forkAt' | 'loadImage'> {
+export interface ChatFlowOwnerProps extends Pick<ChatNodeOwnerProps, 'cwd' | 'openFile' | 'forkAt'> {
   readonly entries: readonly RenderEntry[]
   readonly pendingInputs: readonly (PendingSubmission | InboxState['next-step'][number])[]
   readonly lastInputTurn: number | undefined
@@ -409,10 +389,6 @@ export type ChatViewSlotProps =
   & InjectFace<ChatViewInjected>
   & PropsLocale<'chat'>
 
-/** Full props shared by the user and output image entries. */
-export type MessageImagesProps =
-  PropsRuntime<'conversation.chat.user.images' | 'conversation.chat.message.images'> & PropsRenderFactories
-
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SessionStandardProps {
     /** Selector hook over the current Conversation binding's Chat target. */
@@ -430,7 +406,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       scope: 'session'
       props: UserContentInput
       locale: 'chat'
-      children: { 'conversation.chat.user.images': { kind: 'single'; scope: 'session' } }
     }
     /** Session-independent reasoning Markdown with Chat labels and compact typography. */
     'conversation.chat.reasoning.content': {
@@ -492,14 +467,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       scope: 'session'
       owner: UserBeforeOwnerProps
     }
-    /**
-     * Renderer for one consecutive group of durable message images. The owner
-     * supplies image references, an authorized loader, and alignment. A
-     * registration replaces the shipped gallery; without one, images are omitted.
-     */
-    'conversation.chat.message.images': { kind: 'single'; scope: 'session'; owner: MessageImagesOwnerProps }
-    /** User-message images, including pending and local-echo previews, independently replaceable from output images. */
-    'conversation.chat.user.images': { kind: 'single'; scope: 'session'; owner: MessageImagesOwnerProps }
     /**
      * Command row keyed by the command name. The component receives the folded
      * command lifecycle and linked compaction when present. Reusing a key

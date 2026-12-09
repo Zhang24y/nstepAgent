@@ -67,14 +67,7 @@ async function harness(config: Config = {}): Promise<Context> {
  */
 function withProjectionCache(
   ctx: Context,
-  rows: Record<string, string | null | {
-    title?: string | null
-    subagent?: {
-      readonly mode: 'one-shot' | 'continuable'
-      readonly label?: string
-      readonly seq: SessionSeq
-    } | null
-  }>,
+  rows: Record<string, string | null | { title?: string | null }>,
 ): void {
   ctx.provide('sessionProjectionCache', {
     cachedSnapshot: (meta: { id: SessionId }) => {
@@ -732,58 +725,29 @@ describe('session reference discovery and preparation', () => {
     vi.restoreAllMocks()
   })
 
-  it('keeps the projected title as the mention label and prefers the subagent label for display', async () => {
+  it('uses the projected title as both the mention label and the display title', async () => {
     const ctx = await harness()
     const target = ctx.sessions.create(brandString<SessionId>('target'), { meta: { cwd: '/same' } })
     const child = { id: brandString<SessionId>('child'), createdAt: 10, cwd: '/same' }
-    withProjectionCache(ctx, {
-      child: {
-        title: 'Investigate startup',
-        subagent: { mode: 'continuable', label: 'researcher', seq: SessionSeq(2) },
-      },
-    })
+    withProjectionCache(ctx, { child: { title: 'Investigate startup' } })
     vi.spyOn(ctx.sessionQuery, 'listSessions').mockResolvedValue([
       { header: child, live: false, persisted: true },
     ] as never)
 
-    await expect(ctx.sessionReferenceResolver.listCandidates(fakeAgent(target), 'researcher'))
+    await expect(ctx.sessionReferenceResolver.listCandidates(fakeAgent(target), 'investigate'))
       .resolves.toEqual([{
         sessionId: child.id,
         label: 'Investigate startup',
-        displayTitle: 'researcher',
+        displayTitle: 'Investigate startup',
         cwd: '/same',
         sameWorkspace: true,
         createdAt: 10,
       }])
-    await expect(ctx.sessionReferenceResolver.listCandidates(fakeAgent(target), 'investigate'))
-      .resolves.toHaveLength(1)
     await expect(ctx.sessionReferenceResolver.remoteExportCandidates(
-      fakeAgent(target), 'researcher', new AbortController().signal,
+      fakeAgent(target), 'investigate', new AbortController().signal,
     )).resolves.toEqual([expect.objectContaining({
-      mention: formatSessionReferenceMention({ sessionId: child.id, label: 'researcher' }),
+      mention: formatSessionReferenceMention({ sessionId: child.id, label: 'Investigate startup' }),
     })])
-  })
-
-  it('falls back to the projected title when a subagent projection has no label', async () => {
-    const ctx = await harness()
-    const target = ctx.sessions.create(brandString<SessionId>('target'), { meta: { cwd: '/same' } })
-    const child = { id: brandString<SessionId>('child'), createdAt: 10, cwd: '/same' }
-    withProjectionCache(ctx, {
-      child: {
-        title: 'Projected title',
-        subagent: { mode: 'continuable', seq: SessionSeq(2) },
-      },
-    })
-    vi.spyOn(ctx.sessionQuery, 'listSessions').mockResolvedValue([
-      { header: child, live: false, persisted: true },
-    ] as never)
-
-    await expect(ctx.sessionReferenceResolver.listCandidates(fakeAgent(target), 'child'))
-      .resolves.toEqual([expect.objectContaining({
-        sessionId: child.id,
-        label: 'Projected title',
-        displayTitle: 'Projected title',
-      })])
   })
 
   it('labels a cold seeded session from its cached title and an uncached one by id, without a log read', async () => {

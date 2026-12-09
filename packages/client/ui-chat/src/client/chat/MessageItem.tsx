@@ -1,18 +1,18 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { InjectFace, PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UserTextFacts } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
   DisclosureRow, IconBranchOutlineRegular, IconWarningOutlineRegular, IconWifiOffOutlineRegular, IconWifiOutlineRegular,
-  InspectButton, JsonBlock, StateDot,
+  JsonBlock, StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  ChatNodeOwnerProps, ChatNodeViewProps, ChatViewSlotProps, UserContentAttachment, UserContentData, UserContentInput,
+  ChatNodeViewProps, ChatViewSlotProps, UserContentAttachment, UserContentData, UserContentInput,
 } from '../contract/slots.ts'
 import type { ModelRetryNode, TurnErrorNode, UserMessageNode } from '../contract/snapshot.ts'
 import { CommandStatusRow } from './CommandStatusRow.tsx'
-import { CompactionItem, type CompactionRowInjected } from './CompactionItem.tsx'
+import { CompactionItem } from './CompactionItem.tsx'
 import { ContextInjectionRow } from './ContextInjectionRow.tsx'
 import { MessageIconActions } from './MessageIconActions.tsx'
 import a11yCss from './accessibility.module.css'
@@ -20,7 +20,6 @@ import css from './MessageItem.module.css'
 
 const EMPTY_TEXT_FACTS: Readonly<Partial<UserTextFacts>> = {}
 
-type UserImage = Extract<UserMessageNode['content'][number], { type: 'image' }>
 type UserFile = Extract<UserMessageNode['content'][number], { type: 'file' }>
 function contentParts(content: readonly unknown[]): {
   text: string
@@ -33,9 +32,8 @@ function contentParts(content: readonly unknown[]): {
   for (const block of content) {
     const b = block as { type?: string; text?: string; attachment?: unknown }
     if (b.type === 'text' && typeof b.text === 'string') texts.push(b.text)
-    else if (b.type === 'image' && b.attachment !== undefined) {
-      attachments.push({ type: 'image', image: { attachment: (b as UserImage).attachment } })
-    }
+    // An image attachment has no presentation in this product and adds nothing to the row.
+    else if (b.type === 'image' && b.attachment !== undefined) continue
     else if (b.type === 'file' && b.attachment !== undefined) {
       attachments.push({ type: 'file', file: (b as UserFile).attachment })
     }
@@ -58,9 +56,7 @@ function failureMessage(
   code: unknown,
   t: ChatViewSlotProps['t'],
 ): string {
-  if (code === 'ACCOUNT_SIGNED_OUT') return t('message.failure.accountSignedOut')
   if (code === 'INTERRUPTED') return t('message.failure.interrupted')
-  if (code === 'ACCOUNT_SIGN_IN_REQUIRED') return t('message.failure.accountSignInRequired')
   if (code === 'QUOTA' || code === 'ACCOUNT_QUOTA') return t('message.failure.quota')
   return code === 'AUTH' ? t('message.failure.auth') : message
 }
@@ -71,7 +67,7 @@ function retryIcon(node: ModelRetryNode, failed: boolean): ReactNode {
   return failed ? <IconWifiOffOutlineRegular /> : <IconWifiOutlineRegular />
 }
 
-function ModelRetryItem({ node, active, inFlight, failed, grouped, inspect, t }: {
+function ModelRetryItem({ node, active, inFlight, failed, grouped, t }: {
   node: ModelRetryNode
   /** The retry is waiting out its delay; the countdown runs. */
   active: boolean
@@ -80,7 +76,6 @@ function ModelRetryItem({ node, active, inFlight, failed, grouped, inspect, t }:
   failed: boolean
   /** Whether the row sits beside step-group headers and uses their type size. */
   grouped: boolean
-  inspect: (() => void) | undefined
   t: ChatViewSlotProps['t']
 }) {
   const [open, setOpen] = useState(false)
@@ -132,7 +127,7 @@ function ModelRetryItem({ node, active, inFlight, failed, grouped, inspect, t }:
   const title = t('message.retry.title', { label, retry: node.retry, maximum })
   const remaining = t('message.retry.countdown', { seconds })
   return (
-    <div className={grouped ? css.retryBesideGroups : undefined} data-retry-row data-inspect-scope
+    <div className={grouped ? css.retryBesideGroups : undefined} data-retry-row
       data-active={retrying || undefined} data-failed={failed || undefined}>
       <span className={a11yCss.visuallyHidden} role="status" aria-atomic="true">{status}</span>
       <DisclosureRow icon={retryIcon(node, failed)} title={title}
@@ -152,7 +147,6 @@ function ModelRetryItem({ node, active, inFlight, failed, grouped, inspect, t }:
             {failureMessage(node.failure.message, node.failure.code, t)}
           </div>
         </div>
-        {inspect !== undefined && <InspectButton label={t('message.retry.inspect')} onClick={inspect} />}
       </DisclosureRow>
     </div>
   )
@@ -167,7 +161,7 @@ function TurnErrorItem({ node, t }: {
     <div className={css.turnErrorRow} role="status">
       <StateDot state="error" className={css.turnErrorDot} />
       <div className={css.turnErrorCopy}>
-        <span className={css.turnErrorTitle}>{node.code === 'ACCOUNT_SIGNED_OUT' || node.code === 'INTERRUPTED' ? t('message.taskStopped') : t('message.turnError')}</span>
+        <span className={css.turnErrorTitle}>{node.code === 'INTERRUPTED' ? t('message.taskStopped') : t('message.turnError')}</span>
         <span className={css.turnErrorMessage}>{failureMessage(node.message, node.code, t)}</span>
       </div>
       {node.code !== undefined && node.code !== 'INTERRUPTED' && <code className={css.turnErrorCode}>{node.code}</code>}
@@ -207,7 +201,7 @@ const NO_MESSAGE_SOURCE: PropsRenderSlots<'conversation.chat.user.before'>['rend
 
 /** Right-aligned bubble shared by user and steering rows. */
 function UserStyleBubble({
-  node, renderSlotChain, content, loadImage, renderFactorySlot, actions,
+  node, renderSlotChain, content, renderFactorySlot, actions,
   pending = false, echo = false, batchStart = false,
   referenceLabels, skillNames, previewAttachments, facts: inputFacts = EMPTY_TEXT_FACTS, interactive = false,
 }: {
@@ -233,7 +227,7 @@ function UserStyleBubble({
   previewAttachments?: readonly UserContentAttachment[]
   /** Inputs used by text transforms, separate from row and rendering props. */
   facts?: Readonly<Partial<UserTextFacts>>
-} & Pick<ChatNodeOwnerProps, 'loadImage'> & Pick<UserContentInput, 'interactive'>): ReactNode {
+} & Pick<UserContentInput, 'interactive'>): ReactNode {
   const parts = useMemo(() => contentParts(content), [content])
   const prepared = useMemo<UserContentData>(() => ({
     text: parts.text,
@@ -256,7 +250,6 @@ function UserStyleBubble({
       {renderSlotChain('conversation.chat.user.before', { source: node.data.source, kind: node.kind }, { fallback: null })}
       {renderFactorySlot('conversation.chat.user.content', {
         content: prepared,
-        loadImage,
         facts,
         interactive,
       })}
@@ -268,21 +261,20 @@ function UserStyleBubble({
 /**
  * Render one Host-authoritative pending steering item with the same visual
  * language as its eventual durable transcript node.
- * @param props - pending content, authorized image loader, and Factory/locale seats.
+ * @param props - pending content and Factory/locale seats.
  * @returns the pending steering bubble.
  */
-export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t }: {
+export function PendingSteeringBubble({ content, renderFactorySlot, t }: {
   content: readonly unknown[]
   renderFactorySlot: PropsRenderFactories['renderFactorySlot']
   t: ChatViewSlotProps['t']
-} & Pick<ChatNodeOwnerProps, 'loadImage'>): ReactNode {
+}): ReactNode {
   return (
     <UserStyleBubble
       node={UNDECORATED_ROW}
       renderSlotChain={NO_MESSAGE_SOURCE}
       content={content}
       renderFactorySlot={renderFactorySlot}
-      loadImage={loadImage}
       pending
       actions={text => (
         <MessageIconActions
@@ -299,34 +291,24 @@ export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t
 /**
  * Render one local transcript or steering submission echo with the same
  * visual language and surface marker as the Host occurrence that replaces
- * it: draft text plus object-URL previews, visible from the submit click
- * until the durable `user/message` or steering occurrence renders.
- * @param props - the pending submission, authorized image loader, and render seats.
+ * it: draft text plus file previews, visible from the submit click until the
+ * durable `user/message` or steering occurrence renders.
+ * @param props - the pending submission and render seats.
  * @returns the echoed user bubble.
  */
-export function PendingSubmissionBubble({ submission, loadImage, renderFactorySlot, t }: {
+export function PendingSubmissionBubble({ submission, renderFactorySlot, t }: {
   submission: PendingSubmission
   renderFactorySlot: PropsRenderFactories['renderFactorySlot']
   t: ChatViewSlotProps['t']
-} & Pick<ChatNodeOwnerProps, 'loadImage'>): ReactNode {
+}): ReactNode {
   const content = useMemo(
     () => (submission.text === '' ? [] : [{ type: 'text', text: submission.text }]),
     [submission.text],
   )
   const previewAttachments = useMemo<readonly UserContentAttachment[]>(
-    () => submission.attachments.map(attachment => attachment.type === 'image'
-      ? {
-        type: 'image',
-        image: {
-          preview: {
-            url: attachment.value.previewUrl,
-            ...(attachment.value.name === undefined ? {} : { name: attachment.value.name }),
-            ...(attachment.value.width === undefined ? {} : { width: attachment.value.width }),
-            ...(attachment.value.height === undefined ? {} : { height: attachment.value.height }),
-          },
-        },
-      }
-      : { type: 'file', file: attachment.value }),
+    () => submission.attachments.flatMap(attachment => attachment.type === 'file'
+      ? [{ type: 'file' as const, file: attachment.value }]
+      : []),
     [submission.attachments],
   )
   return (
@@ -336,7 +318,6 @@ export function PendingSubmissionBubble({ submission, loadImage, renderFactorySl
       content={content}
       previewAttachments={previewAttachments}
       renderFactorySlot={renderFactorySlot}
-      loadImage={loadImage}
       pending={submission.placement === 'steering'}
       echo
       actions={text => (
@@ -360,7 +341,7 @@ export function PendingSubmissionBubble({ submission, loadImage, renderFactorySl
  * bubble without asking for it.
  */
 export const UserMessageNodeView = memo(function UserMessageNodeView({
-  node, renderFactorySlot, loadImage, renderSlotChain, t,
+  node, renderFactorySlot, renderSlotChain, t,
 }: ChatNodeViewProps<'user' | 'steering'> & {
   /** Bound by the `user` keyed registration, the only entry that declares the seat. */
   renderSlotChain: PropsRenderSlots<'conversation.chat.user.before'>['renderSlotChain']
@@ -373,7 +354,6 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
       content={data.content}
       interactive
       renderFactorySlot={renderFactorySlot}
-      loadImage={loadImage}
       batchStart={node.kind === 'steering' && node.data.batchStart === true}
       {...data.referenceLabels === undefined ? {} : { referenceLabels: data.referenceLabels }}
       {...data.skillNames === undefined ? {} : { skillNames: data.skillNames }}
@@ -406,9 +386,8 @@ export const ContextMessageNodeView = memo(function ContextMessageNodeView({ nod
 
 /** Automatic compaction keyed Chat renderer. */
 export const CompactionNodeView = memo(function CompactionNodeView({
-  node, openCompaction, useCompactionPreview, t,
-}: ChatNodeViewProps<'compaction'> & InjectFace<CompactionRowInjected>) {
-  const available = useCompactionPreview(value => value)
+  node, t,
+}: ChatNodeViewProps<'compaction'>) {
   const data = node.data
   if (data.kind === 'compaction-progress') {
     const title = t('message.compaction.commandTitle')
@@ -417,7 +396,7 @@ export const CompactionNodeView = memo(function CompactionNodeView({
     return <CommandStatusRow title={title} state={error === undefined ? 'ok' : 'error'} summary={error ?? t('command.done')}
       body={error?.includes('\n') ? error : null} t={t} />
   }
-  return <CompactionItem node={data} openCompaction={available ? openCompaction : undefined} t={t} />
+  return <CompactionItem node={data} t={t} />
 })
 
 /** Divider between a forked Session's inherited history and its own messages. */
@@ -435,12 +414,9 @@ export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({
 })
 
 /** Correlated retry-chain keyed Chat renderer. */
-export const RetryNodeView = memo(function RetryNodeView({ node, inspectRequest, stepRunsGrouped, t }: ChatNodeViewProps<'model-retry'>) {
+export const RetryNodeView = memo(function RetryNodeView({ node, stepRunsGrouped, t }: ChatNodeViewProps<'model-retry'>) {
   const { current, failed, inFlight } = node.data
-  const inspect = useMemo(() => inspectRequest === undefined
-    ? undefined
-    : () => { inspectRequest(current.turn, current.step) }, [inspectRequest, current.turn, current.step])
-  return <ModelRetryItem node={current} active={current.retryState === 'scheduled'} inFlight={inFlight} failed={failed} grouped={stepRunsGrouped === true} inspect={inspect} t={t} />
+  return <ModelRetryItem node={current} active={current.retryState === 'scheduled'} inFlight={inFlight} failed={failed} grouped={stepRunsGrouped === true} t={t} />
 })
 
 /** Terminal turn-error keyed Chat renderer. */

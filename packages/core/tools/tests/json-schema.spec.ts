@@ -1,12 +1,10 @@
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import {
-  assertObjectJsonSchema,
   assertSupportedJsonSchema,
   JsonSchemaError,
   validateJsonSchemaValue,
   type JsonSchemaNode,
-  type ObjectJsonSchema,
 } from '../src/index.ts'
 
 function asserted(schema: unknown): JsonSchemaNode {
@@ -14,15 +12,9 @@ function asserted(schema: unknown): JsonSchemaNode {
   return schema
 }
 
-function assertedObject(schema: unknown): ObjectJsonSchema {
-  assertObjectJsonSchema(schema)
-  return schema
-}
-
-function violationsOf(schema: unknown, objectRoot = false): string[] {
+function violationsOf(schema: unknown): string[] {
   try {
-    if (objectRoot) assertObjectJsonSchema(schema)
-    else assertSupportedJsonSchema(schema)
+    assertSupportedJsonSchema(schema)
   } catch (error: unknown) {
     if (error instanceof JsonSchemaError) return error.violations
     throw error
@@ -67,13 +59,6 @@ describe('the enforced raw JSON Schema subset', () => {
       { description: 'any JSON', title: 'JSON', default: null, examples: [1, 'x'] },
     ]) {
       expect(() => { assertSupportedJsonSchema(schema) }, JSON.stringify(schema)).not.toThrow()
-    }
-  })
-
-  it('retains an object-root guard only at consumers that need it', () => {
-    expect(assertedObject({ type: 'object' }).type).toBe('object')
-    for (const schema of [{}, { type: 'string' }, { type: 'array' }, { oneOf: [{ type: 'string' }, { type: 'null' }] }]) {
-      expect(violationsOf(schema, true)).toEqual(['schema.type must be "object" (structured output is object-rooted)'])
     }
   })
 
@@ -258,7 +243,6 @@ describe('the enforced raw JSON Schema subset', () => {
       { oneOf: [{ type: 'string' }, { type: 'null' }] },
     )
     expect(violationsOf(forgedSchema)).toEqual(['schema must be a schema object'])
-    expect(violationsOf(forgedSchema, true)).toEqual(['schema must be a schema object'])
     expect(violationsOf(recordWithForgedIntrinsicPrototype({ type: 'string' }, {}, true)))
       .toEqual(['schema must be a schema object'])
     const prototypeWithoutConstructor = Object.create(null) as object

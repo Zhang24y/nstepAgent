@@ -523,12 +523,11 @@ The `MessageSourceMap` entry in the [session-controller types](../../../../packa
 }
 ```
 
-Two producers build a `kind: 'user'` + `rpcId` user-message source inside a Remote call. Both call `principalOf(this.ctx.invocation)` in the Remote method and write `principal` only when it is defined:
+Producers build a `kind: 'user'` + `rpcId` user-message source inside a Remote call. Each calls `principalOf(this.ctx.invocation)` in the Remote method and writes `principal` only when it is defined:
 
 | Producer | Location |
 |---|---|
 | `SessionController.prompt()` builds the source and `SessionCommandController.prompt(request, source)` only delivers it | [`session-controller/src/index.ts`](../../../../packages/api/session-controller/src/index.ts), [`commands.ts`](../../../../packages/api/session-controller/src/commands.ts) |
-| subagent `prompt()` (`BrowserPromptSource`); no role lists it, so a non-owner reaches it only through in-process Host code, not through the Gateway | [`subagent/src/index.ts`](../../../../packages/subagent/subagent/src/index.ts) |
 
 Business code does not pass a principal down as a function parameter: the identity is read once from the invocation in the Remote method, and the built source travels down. The Agent inbox has no interception point that could add the field on enqueue (`followup` / `steer` accept built messages, and in-process producers such as the SDK and scheduling run outside Remote calls), so each producer records it, and the code-review rule covers new producers.
 
@@ -651,7 +650,7 @@ The review rule's home is the "`@Remote` marks capability methods" section of [R
 | Owner messages | The source is byte-identical to the source before this change; existing keyless recorded-session snapshots are unchanged | `pnpm run test:snapshot` needs no re-recording |
 | Persistence record | `verify-persistence-changes` passes | doc-sync |
 
-The SDK projections are unaffected: the TypeScript SDK server builds its own `{ kind: 'user' }` messages ([`sdk/server/src/server.ts`](../../../../packages/sdk/server/src/server.ts)) outside the Gateway and does not project the source; the Python SDK does not read the user source.
+The SDK projections are unaffected: the TypeScript SDK server builds its own `{ kind: 'user' }` messages outside the Gateway and does not project the source; the Python SDK does not read the user source.
 
 ### Costs and limits
 

@@ -29,9 +29,7 @@ import type {
   ChatFlowInjected, ChatNodeInjected, ChatSnapshot, TranscriptViewRowInjected, UseChatNodeTurnData, UseDisclosure,
 } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { QuotaNoticeInjected } from '@deepseek-ai/dsh-client-ui-chat/client'
-import type { PerformanceUsageRowInjected } from '../src/client/settings/PerformanceUsageRow.tsx'
 import { CHAT_SETTINGS_NAMESPACE, type ChatSettings } from '../src/chat-settings.ts'
-import { ActivityPill, UsagePill } from '../src/client/chat/StatsPills.tsx'
 import { createFlowMotion, type InputFoldDriver } from '../src/client/chat/flow-motion.ts'
 import { CHAT_FLOW_INJECT, CHAT_NODE_INJECT } from '../src/client/apply.ts'
 import { UserContent } from '../src/client/chat/UserContent.tsx'
@@ -54,7 +52,6 @@ async function bench() {
   runtime.ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
   const chatSettings = stubConfigForm<ChatSettings>()
   runtime.ctx.provide('configForms', {
-    developerTools: { enabled: createSnapshotStore(true) },
     get: (namespace: string) => namespace === CHAT_SETTINGS_NAMESPACE
       ? chatSettings.scope
       : stubConfigForm().scope,
@@ -147,10 +144,8 @@ describe('Chat apply wiring', () => {
     expect(resolveSlotLabel(views[0]?.options.label)).toBe('对话')
     expect(b.runtime.slots.spec('conversation.chat.node'))
       .toMatchObject({ kind: 'keyed', scope: 'session' })
-    expect(b.runtime.slots.entries('conversation.composer.dock').map(row => row.options.id))
-      .toEqual(['activity', 'usage'])
     expect(b.runtime.slots.entries('settings.general.group.display.item').map(row => row.options.id))
-      .toEqual(['transcript-view', 'performance-usage'])
+      .toEqual(['transcript-view'])
     expect(b.runtime.slots.entries('settings.general.group.interaction.item').map(row => row.options.id))
       .toEqual(['composer-enter'])
     expect(b.runtime.slots.spec('conversation.chat.markdown.fence')).toMatchObject({ kind: 'hoc', scope: 'session' })
@@ -163,7 +158,7 @@ describe('Chat apply wiring', () => {
     await b.runtime.dispose()
   })
 
-  it('owns node dispatch in the shared flow and image Slots in their domain renderers', async () => {
+  it('owns node dispatch in the shared flow and the reasoning body in the assistant renderer', async () => {
     const b = await bench()
     onTestFinished(() => b.runtime.dispose())
     b.runtime.renderRoot()
@@ -175,32 +170,24 @@ describe('Chat apply wiring', () => {
     const steering = b.runtime.slots.entries('conversation.chat.node').find(entry => entry.options.key === 'steering')
     const userContent = b.runtime.factoryOf('conversation.chat.user.content')
     expect(userContent).toMatchObject({ scope: 'session', locale: 'chat', component: UserContent })
-    expect(userContent.children?.['conversation.chat.user.images']).toMatchObject({ kind: 'single', scope: 'session' })
-    expect(assistant?.children?.['conversation.chat.message.images']).toMatchObject({ kind: 'single', scope: 'session' })
+    expect(userContent.children).toBeUndefined()
+    expect(assistant?.children?.['conversation.chat.reasoning.body']).toMatchObject({ kind: 'single', scope: 'session' })
     expect(userContent.store).toBeUndefined()
     expect(userContent.inject).toBeUndefined()
     expect(view?.children?.['conversation.chat.flow']).toBeDefined()
     expect(view?.children?.['conversation.chat.node']).toBeUndefined()
-    expect(view?.children?.['conversation.chat.message.images']).toBeUndefined()
-    expect(view?.children?.['conversation.chat.user.images']).toBeUndefined()
     expect(flow?.children?.['conversation.chat.node']).toBeDefined()
     expect(flow?.children?.['conversation.chat.user.before']).toBeUndefined()
     expect(user?.children?.['conversation.chat.user.before']).toMatchObject({ kind: 'chain', scope: 'session' })
     expect(steering).toBeDefined()
     expect(steering?.children?.['conversation.chat.user.before']).toBeUndefined()
     expect(b.runtime.slots.spec('conversation.chat.user.before')).toMatchObject({ kind: 'chain', scope: 'session' })
-    expect(flow?.children?.['conversation.chat.message.images']).toBeUndefined()
-    expect(flow?.children?.['conversation.chat.user.images']).toBeUndefined()
-    expect(userContent.children?.['conversation.chat.message.images']).toBeUndefined()
-    expect(assistant?.children?.['conversation.chat.user.images']).toBeUndefined()
     expect(flow?.store).toBeDefined()
     expect(flow?.store).toBe(view?.store)
     await b.chat.dispose()
     expect(b.runtime.slots.spec('conversation.chat.flow')).toBeUndefined()
     expect(b.runtime.slots.spec('conversation.chat.node')).toBeUndefined()
     expect(b.runtime.slots.spec('conversation.chat.user.before')).toBeUndefined()
-    expect(b.runtime.slots.spec('conversation.chat.message.images')).toBeUndefined()
-    expect(b.runtime.slots.spec('conversation.chat.user.images')).toBeUndefined()
     expect(() => b.runtime.factoryOf('conversation.chat.user.content')).toThrow('no definition')
   })
 
@@ -262,22 +249,6 @@ describe('Chat apply wiring', () => {
     }
   })
 
-  it('lets another registrant replace one composer stats pill by id', async () => {
-    const b = await bench()
-    onTestFinished(() => b.runtime.dispose())
-    function PluginActivity() { return null }
-    const dispose = b.runtime.ctx.slots.register({
-      name: 'conversation.composer.dock', id: 'activity', order: 0, priority: -1,
-    }, PluginActivity)
-    const winners = (): Record<string, unknown> => Object.fromEntries(
-      b.runtime.slots.entriesOfSlot('conversation.composer.dock')
-        .map((entry): [string, unknown] => [entry.options.id ?? '', entry.component]),
-    )
-    expect(winners()).toEqual({ activity: PluginActivity, usage: UsagePill })
-    dispose()
-    expect(winners()).toEqual({ activity: ActivityPill, usage: UsagePill })
-  })
-
   it.each([
     { desktop: false, initial: 'detailed', choice: 'standard' },
     { desktop: true, initial: 'standard', choice: 'detailed' },
@@ -298,7 +269,7 @@ describe('Chat apply wiring', () => {
     expect(b.chatSettings.set).toHaveBeenCalledWith('transcriptView', choice)
 
     b.chatSettings.publish({
-      status: 'ready', value: { transcriptView: 'compact', performanceUsage: 'detailed' }, revision: 1, writable: true,
+      status: 'ready', value: { transcriptView: 'compact' }, revision: 1, writable: true,
     })
     expect(face.hooks.transcriptView.getSnapshot()).toBe('compact')
   })
@@ -315,11 +286,11 @@ describe('Chat apply wiring', () => {
       setCollapseTiming('next-input')
       expect(hooks.collapseTiming.getSnapshot()).toBe('next-input')
       expect(b.chatSettings.set).toHaveBeenCalledExactlyOnceWith('collapseTiming', 'next-input')
-      b.chatSettings.publish({ status: 'ready', value: { transcriptView: 'standard', performanceUsage: 'detailed', collapseTiming: 'next-input' }, revision: 1, writable: true })
+      b.chatSettings.publish({ status: 'ready', value: { transcriptView: 'standard', collapseTiming: 'next-input' }, revision: 1, writable: true })
       expect(hooks.transcriptView.getSnapshot()).toBe('standard')
       expect(hooks.collapseTiming.getSnapshot()).toBe('next-input')
       expect(b.runtime.slots.entries('settings.general.group.display.item').map(entry => entry.options.id))
-        .toEqual(['transcript-view', 'performance-usage'])
+        .toEqual(['transcript-view'])
 
       await b.chat.dispose()
       expect(b.runtime.slots.entries('settings.general.group.display.item').some(entry => entry.options.id === 'transcript-view')).toBe(false)
@@ -333,29 +304,10 @@ describe('Chat apply wiring', () => {
       expect(remountedHooks.transcriptView.getSnapshot()).toBe('standard')
       expect(b.chatSettings.set).toHaveBeenCalledExactlyOnceWith('collapseTiming', 'next-input')
       expect(b.runtime.slots.entries('settings.general.group.display.item').map(entry => entry.options.id))
-        .toEqual(['transcript-view', 'performance-usage'])
+        .toEqual(['transcript-view'])
     } finally {
       await b.runtime.dispose()
     }
-  })
-
-  it('shares the accepted performance preference with settings, composer, and turn tails', async () => {
-    const b = await bench()
-    const row = b.runtime.slots.entries('settings.general.group.display.item').find(entry => entry.options.id === 'performance-usage')!
-    const face = (row.inject as unknown as () => PerformanceUsageRowInjected)()
-    expect(face.hooks.performanceUsage.getSnapshot()).toBe('detailed')
-    face.setPerformanceUsage('compact')
-    expect(b.chatSettings.set).toHaveBeenCalledWith('performanceUsage', 'compact')
-    b.chatSettings.publish({ value: { transcriptView: 'compact', performanceUsage: 'compact' } })
-    expect(face.hooks.performanceUsage.getSnapshot()).toBe('compact')
-    for (const entry of [
-      ...b.runtime.slots.entries('conversation.composer.dock'),
-      b.runtime.slots.entries('conversation.chat.node').find(entry => entry.options.key === 'turn-tail')!,
-    ]) {
-      const injected = (entry.inject as () => Pick<PerformanceUsageRowInjected, 'hooks'>)()
-      expect(injected.hooks.performanceUsage).toBe(face.hooks.performanceUsage)
-    }
-    await b.runtime.dispose()
   })
 
   it('shares one Chat store while keeping it distinct from Conversation state', async () => {

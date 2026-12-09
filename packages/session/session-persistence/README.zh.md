@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 选择后端
 
-内置 profile 使用 [JSONL](../session-persistence-jsonl/README.zh.md) 后端，为每个会话存储一份仅追加的 `.jsonl.zstd` 日志。独立的 [SQLite 提供者](../session-persistence-sqlite/README.zh.md) 在数据库中保存逻辑事件，并在首次打开时导入现有 JSONL 历史。两个提供者暴露相同的服务和句柄方法。第三方后端可以直接实现该服务；必须遵守的[后端约定](#understand-the-implementation)见下文。
+内置 profile 使用 [JSONL](../session-persistence-jsonl/README.zh.md) 后端，为每个会话存储一份仅追加的 `.jsonl.zstd` 日志。第三方后端可以直接实现该服务；必须遵守的[后端约定](#understand-the-implementation)见下文。
 
 ### 服务提供什么
 
@@ -121,7 +121,7 @@ seam 的共享辅助函数校验由 `SESSION_FORMAT_VERSION` 标识的当前逻�
 - [基于句柄的持久化 Agent Note](../../../.agents/notes/implemented/architecture/2026-08-27-handle-based-session-persistence.zh.md)——seam 设计及其所有权模型。
 - [JSONL 持久化后端](../session-persistence-jsonl/README.zh.md)——随产品交付、按会话存储文件的后端。
 - [会话检查点策略](../session-checkpoint-policy/README.zh.md)——在语义边界上经由 `session/flush` 刷新的插件。
-- [会话包映射](../README.zh.md)——相邻的持久化、投影、标题与遥测包。
+- [会话包映射](../README.zh.md)——相邻的持久化、格式、投影与标题包。
 
 -----
 

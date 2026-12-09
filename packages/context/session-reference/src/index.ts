@@ -18,7 +18,6 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ProjectionSnapshot } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type {} from '@deepseek-ai/dsh-session-title'
-import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { SessionRecord, SessionSurfaceSnapshot } from '@deepseek-ai/dsh-session-query'
 import { prepareReferenceOmission, REFERENCE_WARNING } from './spill.ts'
@@ -65,7 +64,7 @@ ${REFERENCE_WARNING}
 const PROMPT_SUFFIX = '\n</referenced-sessions>'
 
 /** Projection keys a discovery label is answered from. */
-const LABEL_KEYS = ['title', 'subagent'] as const
+const LABEL_KEYS = ['title'] as const
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -195,8 +194,8 @@ export class SessionReferenceResolver extends TypertRemoteService {
   /**
    * List reference candidates, ranked by working-directory affinity.
    *
-   * Discovery runs at keystroke rate, so titles and subagent labels only ever
-   * come from projection reads; sessions without either fall back to their id.
+   * Discovery runs at keystroke rate, so titles only ever come from projection
+   * reads; sessions without one fall back to their id.
    *
    * The list names every Session the session index holds, whatever identity the
    * caller acts for; it is not narrowed to Sessions that caller else can read.
@@ -267,7 +266,7 @@ export class SessionReferenceResolver extends TypertRemoteService {
    * Services are resolved once per call and the cache's snapshot method is
    * bound once: a service lookup per listed session would dominate the call.
    * @param items - the listed sessions, live or cold.
-   * @returns each item with its title-backed mention label and subagent-label-first display title.
+   * @returns each item with its title-backed mention label and display title.
    */
   private projectedLabels<T extends { readonly record: SessionRecord }>(
     items: readonly T[],
@@ -282,14 +281,7 @@ export class SessionReferenceResolver extends TypertRemoteService {
         ? projections.snapshot(session, LABEL_KEYS)
         : cachedSnapshot?.(item.record.header, LABEL_KEYS)
       const label = titleOf(snapshot) ?? item.record.header.id
-      const subagent = snapshot?.values.subagent
-      return {
-        ...item,
-        label,
-        displayTitle: subagent === undefined || subagent === null
-          ? label
-          : subagent.label ?? label,
-      }
+      return { ...item, label, displayTitle: label }
     })
   }
 

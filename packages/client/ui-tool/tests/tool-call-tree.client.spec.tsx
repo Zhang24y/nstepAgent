@@ -50,9 +50,7 @@ function props(
       data: { root: block },
     },
     openFile: vi.fn(),
-    inspectCall: vi.fn(),
     forkAt: vi.fn(),
-    loadImage: vi.fn(() => Promise.reject(new Error('not used'))),
     useContextMenu: contextMenuHook(),
     sessionId: 'original' as ToolTreeProps['sessionId'],
     resolveFilePath: path => path,
@@ -265,13 +263,7 @@ describe('ToolCallTree', () => {
     ])
   })
 
-  it('omits Inspect from tool owners when the target view is unavailable', () => {
-    const owners: ToolCallOwnerProps[] = []
-    render(<ToolCallTree {...props(root('a', null), undefined, owners)} inspectCall={undefined} />)
-    expect(owners[0]?.inspect).toBeUndefined()
-  })
-
-  it('dispatches a running call by its wire name and forwards inspect', () => {
+  it('dispatches a running call by its wire name', () => {
     const owners: ToolCallOwnerProps[] = []
     const block: ToolCallBlock = {
       phase: 'start' as const, args: PartialArguments.fromText('{"command":"pwd"}'), callId: 'running', name: 'bash', argsRaw: '{"command":"pwd"}',
@@ -282,33 +274,11 @@ describe('ToolCallTree', () => {
 
     expect(owners[0]?.toolName).toBe('bash')
     expect(owners[0]?.phase).toBe('start')
-    const inspect = owners[0]?.inspect
-    expect(inspect).toBeDefined()
-    inspect?.()
-    expect(treeProps.inspectCall).toHaveBeenCalledExactlyOnceWith('running')
   })
 
   it('abbreviates a POSIX home path in the generic tool summary', () => {
     const block = root('w1', { name: 'read', argsRaw: '{"path":"/h/docs/a.ts"}' })
     const view = render(<ToolCallTree {...props(block, '/h')} />)
     expect(view.getByText('~/docs/a.ts')).toBeTruthy()
-  })
-
-  it('renders an Auto denial generically before keyed slot dispatch', () => {
-    const block = {
-      ...root('denied', { name: 'skill', argsRaw: '{"name":"deploy"}' }),
-      isError: true,
-      error: {
-        name: 'AutoReviewDeniedError',
-        code: 'AUTO_REVIEW_DENIED',
-        reason: 'not authorized',
-      },
-    }
-    const renderSlot = vi.fn(() => <div data-testid="keyed-skill" />)
-    const view = render(<ToolCallTree {...props(block)} renderSlot={renderSlot as ToolTreeProps['renderSlot']} />)
-
-    expect(renderSlot).not.toHaveBeenCalled()
-    expect(view.queryByTestId('keyed-skill')).toBeNull()
-    expect(view.getByText('Auto review 已拒绝')).toBeTruthy()
   })
 })

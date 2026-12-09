@@ -9,35 +9,32 @@
   en: 1017c980d55e1945
   zh: d3febd2062fce20f
 /deepseek-ai-dsh-client-ui-settings-general/summary:
-  en: cd94b4a8dae32670
-  zh: 333b8603e77f92d7
+  en: 27a3388015f8f2e2
+  zh: 2b0e7aa4b2db7978
 /deepseek-ai-dsh-client-ui-settings-general/table-of-contents:
-  en: c70d04baca0434f1
-  zh: e0361f83e76dd846
+  en: dddb83cf7fdb1a58
+  zh: 12866074df51fcb5
 /deepseek-ai-dsh-client-ui-settings-general/use-this-package:
-  en: 2b3320655142ffdf
-  zh: 20dde077885f62aa
+  en: 33171a15126cb217
+  zh: e74b6d84aba5ea49
 /deepseek-ai-dsh-client-ui-settings-general/use-this-package/the-general-section:
-  en: 3cc285b666850b78
-  zh: 3604a582f112d61e
+  en: 3f13d62dbee4dafc
+  zh: a709789ae9a1dba8
 /deepseek-ai-dsh-client-ui-settings-general/use-this-package/opening-the-configuration-file:
   en: 597df68b5913e8d7
   zh: bc9114f3e877679a
 /deepseek-ai-dsh-client-ui-settings-general/use-this-package/onboarding-steps:
-  en: f05d6488204dfce9
-  zh: 65ac57e84cb9fbbb
+  en: ba55fe92bf49dc5a
+  zh: 9a0e1345496a0ae6
 /deepseek-ai-dsh-client-ui-settings-general/understand-the-implementation:
-  en: 2ba62c7be5b79052
-  zh: 9220e867a0e88076
+  en: 2994f0652a454e40
+  zh: c4bd3d9a82ef8140
 /deepseek-ai-dsh-client-ui-settings-general/understand-the-implementation/ledger-projections:
   en: 4769ac7bd4aa431a
   zh: c634e562776f4bf0
 /deepseek-ai-dsh-client-ui-settings-general/understand-the-implementation/connection-recovery:
   en: e37fb7df883ea356
   zh: c972524e56c6d6c2
-/deepseek-ai-dsh-client-ui-settings-general/understand-the-implementation/host-release-changes:
-  en: d464f726b026c39a
-  zh: c949e5f4d65a639f
 /deepseek-ai-dsh-client-ui-settings-general/understand-the-implementation/document-availability:
   en: ff1aec9eb1a87a79
   zh: eb91ab8bef59742d
@@ -54,8 +51,8 @@
   en: ca75c51c89c2c9b0
   zh: de54f3467ef3b9be
 /deepseek-ai-dsh-client-ui-settings-general/known-limitations-and-deferred-work:
-  en: b04b2de0ec3624b9
-  zh: d9b295d415937274
+  en: 24a5e5b4137dad9b
+  zh: 10404fcdb99f6b4d
 /deepseek-ai-dsh-client-ui-settings-general/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

@@ -1,21 +1,13 @@
-/** Host registration of shared Web and desktop developer-tool preferences. */
+/** Host registration of the settings domain shared by Web and desktop. */
 import type {} from '@deepseek-ai/dsh-settings'
 
-import type { Volatile, Context } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 
 import z from '@deepseek-ai/schemastery'
-import { DeveloperToolsSettingsFields } from './developer-tools-settings.ts'
 
-/** Runtime preferences projected to the browser. */
-export interface Config {
-  /** Whether developer tools are enabled. */
-  enabled: Volatile<boolean>
-}
-
-/** Live preferences projected to the browser. */
-export const Config = z.object({
-  enabled: DeveloperToolsSettingsFields['enabled'].volatile(),
-})
+/** The Host entry declares no plugin options: every preference is a Host settings entry reached through the
+ * configuration form projection. */
+export const Config = z.object({})
 
 /** Host preferences are consumed through the configuration form projection.
  * @param ctx Plugin context used for optional settings presentation.

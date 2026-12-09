@@ -51,7 +51,7 @@ Oversized results keep their original order. Each end receives half the budget r
 ```text
 <retained head/tail preview>
 
-(Omitted N bytes. Full formatted result stored at: /…/session-…/…-web_fetch.txt. Use read with offset/limit, or grep this path to search within it.)
+(Omitted N bytes. Full formatted result stored at: /…/session-…/…-bash.txt. Use read with offset/limit, or grep this path to search within it.)
 ```
 
 The notice also reports omitted image counts. A notice-only result is allowed when no preview fits; if the notice itself exceeds the cap, the original content stays visible. The full result file keeps all accepted text and an attachment path at each image position, so the model can use `read` and then `read_image`. Attachment bytes are not copied into this file. Local attachment objects persist independently of spill cleanup.
@@ -84,7 +84,7 @@ The pure retention function selects ordered content by cost; the plugin owns pol
 
 ### The two arms
 
-The prepended `tools/post-execute` listener delegates before bounding accepted content. `tools/ptc-dispatch-log` shares the same helper. MCP's `projectContent` installs real image blocks before these policies; later content replacement, value replacement, or blocking remains authoritative.
+The prepended `tools/post-execute` listener delegates before bounding accepted content. `tools/ptc-dispatch-log` shares the same helper.
 
 <a id="shared-notice-ownership"></a>
 ### Shared notice ownership

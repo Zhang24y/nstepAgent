@@ -1,5 +1,5 @@
 /** Real attachments, filesystem recovery, Node PTC, and DeepSeek image request bytes without a desktop or API key. */
-import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -21,7 +21,6 @@ import type { ContentBlock, GenerateOptions, ImageBlock, StreamChunk, UserMessag
 import { deepSeekImageRequestPricing, resolveAdapterOptions } from '@deepseek-ai/dsh-llm-deepseek'
 import { prepareImages } from '@deepseek-ai/dsh-llm-deepseek/src/images.ts'
 import { serialize } from '@deepseek-ai/dsh-llm-deepseek/src/serialize.ts'
-import { createMcpToolDefinition } from '@deepseek-ai/dsh-mcp-client'
 import NodeRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
@@ -32,7 +31,6 @@ import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { estimateContent } from '@deepseek-ai/dsh-token-meter/estimate'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import sharp from 'sharp'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import * as SpillPolicy from '../src/index.ts'
@@ -43,6 +41,8 @@ const LONG = `${'X'.repeat(100)}\n`.repeat(600)
 const SMALL = 'S'.repeat(36000)
 const connection = resolveAdapterOptions({ models: [{ id: MODEL, inputModalities: ['text', 'image'] }] })
 const text = (value: string): ContentBlock => ({ type: 'text', text: value })
+/** One fresh durable image per call, as a producing tool admits one. */
+type ImageProducer = (data: Buffer) => Promise<ImageBlock>
 const textOf = (content: readonly ContentBlock[]): string => content.filter(block => block.type === 'text').map(block => block.text).join('')
 const imagesOf = (content: readonly ContentBlock[]): ImageBlock[] => content.filter((block): block is ImageBlock => block.type === 'image')
 
@@ -79,27 +79,23 @@ async function setup(mode: 'native' | 'ptc' = 'native', maxInlineTokens = CAP) {
   const session = ctx.sessions.create(brandString<SessionId>('recovery'), { meta: { cwd: root } })
   const agent = { session, options: { provider: 'vision', model: MODEL }, ctx } as Agent
   let ordinal = 0
-  const execute = (name: string, args: JsonValue = {}) => executeModelToolFixture(ctx, {
+  const execute = (name: string, args: Record<string, unknown> = {}) => executeModelToolFixture(ctx, {
     name, arguments: args, callId: brandString<ToolCallId>(`recovery-${++ordinal}`), agent, signal: new AbortController().signal,
   })
   const red = await sharp({ create: { width: 1920, height: 1080, channels: 3, background: '#ff0000' } }).png().toBuffer()
   const blue = await sharp({ create: { width: 1080, height: 1920, channels: 3, background: '#0000ff' } }).png().toBuffer()
   const green = await sharp({ create: { width: 2048, height: 2048, channels: 3, background: '#00ff00' } }).png().toBuffer()
-  const image = (data: Buffer): JsonValue => ({ type: 'image', mimeType: 'image/png', data: data.toString('base64') })
-  const originals: Record<string, JsonValue[]> = {
-    ends: [{ type: 'text', text: 'A' }, image(red), { type: 'text', text: LONG }, image(blue), { type: 'text', text: 'C' }],
-    middle: [{ type: 'text', text: LONG }, image(green), { type: 'text', text: LONG }],
-    small: [{ type: 'text', text: SMALL }],
+  const image: ImageProducer = async data => ({ type: 'image', attachment: await ctx.attachments.saveImage({ data, mediaType: 'image/png' }) })
+  const originals: Record<string, (image: ImageProducer) => Promise<ContentBlock[]>> = {
+    ends: async image => [text('A'), await image(red), text(LONG), await image(blue), text('C')],
+    middle: async image => [text(LONG), await image(green), text(LONG)],
+    small: async () => [text(SMALL)],
   }
-  const gates = new Map<string, () => Promise<void>>()
   for (const [name, content] of Object.entries(originals)) {
-    ctx.tools.register({
-      ...createMcpToolDefinition(ctx, {
-        name, rawName: name, description: 'Return a fixed text and image sequence.', inputSchema: { type: 'object' },
-        call: async () => { await gates.get(name)?.(); return { content } },
-      }),
-      isConcurrencySafe: () => true,
-    })
+    ctx.tools.register(defineContentToolFixture({
+      name, description: 'Return a fixed text and image sequence.', parameters: {},
+      async execute() { return content(image) },
+    }))
   }
   const cost = (content: ContentBlock[]) => estimateContent(content.filter(block => block.type === 'text'))
     + pricing.priceImages(imagesOf(content)).reduce((sum, price) => sum + price.visualTokens + estimateContent([text(price.text)]), 0)
@@ -124,7 +120,7 @@ async function setup(mode: 'native' | 'ptc' = 'native', maxInlineTokens = CAP) {
       return dominant.r > 200 ? 'red' : dominant.g > 200 ? 'green' : dominant.b > 200 ? 'blue' : 'unexpected'
     }))
   }
-  return { ctx, root, session, execute, originals, green, cost, requestImages, gates }
+  return { ctx, root, session, execute, green, cost, requestImages }
 }
 
 describe('multimodal recovery through real providers', () => {
@@ -168,15 +164,10 @@ describe('multimodal recovery through real providers', () => {
   })
 
   it('retains two distinct end images in both the tool result and DeepSeek request', async () => {
-    const { execute, originals, cost, requestImages } = await setup()
+    const { execute, cost, requestImages } = await setup()
     const result = await execute('ends')
     expect(result.isError).toBe(false)
     expect(result.content.map(block => block.type)).toEqual(['text', 'image', 'text', 'image', 'text'])
-    const [red, blue] = imagesOf(result.content)
-    const ends = originals.ends as Array<Record<string, JsonValue>>
-    expect(result.value).toEqual({ content: [
-      ends[0], { ...ends[1], attachment: red!.attachment }, ends[2], { ...ends[3], attachment: blue!.attachment }, ends[4],
-    ] })
     expect(textOf(result.content)).toContain('Omitted')
     expect(cost(result.content)).toBeLessThanOrEqual(CAP)
     expect(await requestImages(result.content)).toEqual(['red', 'blue'])
@@ -209,41 +200,5 @@ describe('multimodal recovery through real providers', () => {
     expect(cost(recovered.content)).toBeLessThanOrEqual(CAP)
     expect(saves).toHaveBeenCalledTimes(1)
     expect(await requestImages(recovered.content)).toEqual(['green'])
-  })
-
-  it.each(['sequential', 'parallel'] as const)('keeps budgets and image identities separate across %s Node PTC calls', async (mode) => {
-    const { ctx, session, execute, cost, requestImages, gates } = await setup('ptc')
-    await ctx.plugin(Subprocess)
-    await ctx.plugin(Sandbox, {})
-    await ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
-    await ctx.plugin(NodeRuntime, { executionMode: 'per-call' })
-    if (mode === 'parallel') {
-      const overlap = Promise.withResolvers<undefined>()
-      onTestFinished(() => { overlap.resolve(undefined) })
-      let entered = 0
-      const gate = () => { if (++entered === 2) overlap.resolve(undefined); return overlap.promise }
-      gates.set('ends', gate)
-      gates.set('middle', gate)
-    }
-    const calls = mode === 'parallel'
-      ? 'await Promise.all([tools.ends({}), tools.middle({}), tools.small({})])'
-      : '[await tools.ends({}), await tools.middle({}), await tools.small({})]'
-    const result = await execute('run_code', {
-      code: `const [ends, middle, small] = ${calls};
-inspect(JSON.stringify({ ends: ends.content[2].text.length, middle: middle.content[0].text.length, small: small.content[0].text.length }));
-inspect(ends.content[1], ends.content[3], typeof middle.content[1].data);`,
-      description: 'Inspect independent image result budgets',
-    })
-    expect(result.isError).toBe(false)
-    expect(result.value).toMatchObject({ logs: [JSON.stringify({ ends: LONG.length, middle: LONG.length, small: SMALL.length }) + '\n', expect.stringContaining('string')] })
-    const dispatches = session.snapshotEvents().filter(event => event.type === 'tool/ptc-dispatch').map(event => event.data)
-    expect(dispatches).toHaveLength(3)
-    for (const dispatch of dispatches) expect(cost(dispatch.content)).toBeLessThanOrEqual(CAP)
-    expect(dispatches.find(event => event.name === 'ends')?.content.filter(block => block.type === 'image')).toHaveLength(2)
-    expect(textOf(dispatches.find(event => event.name === 'middle')!.content)).toContain('Omitted 1 images.')
-    expect(dispatches.find(event => event.name === 'small')?.content).toEqual([text(SMALL)])
-    expect(imagesOf(result.content)).toHaveLength(2)
-    expect(imagesOf(result.additionalContexts?.flatMap(context => context.content) ?? [])).toEqual([])
-    expect(await requestImages(result.content, result.additionalContexts)).toEqual(['red', 'blue'])
   })
 })

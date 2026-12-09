@@ -3,7 +3,6 @@
     ".agents/notes/AGENTS.md",
     ".agents/notes/implemented/AGENTS.md",
     ".agents/notes/implemented/CLAUDE.md",
-    ".github/review-ownership/README.md",
     "docs/AGENTS.md",
     "docs/cordis-api/inherited.md",
     "docs/i18n/style-samples.md",
@@ -14,10 +13,10 @@
     "docs/nstep/reference/PRD.md",
     "docs/nstep/reference/TECH_SPEC.md",
     "docs/nstep/reference/UI_SPEC.md",
-    "docs/nstep/实施记录.md",
-    "docs/nstep/立项章程.md",
-    "docs/nstep/落地计划.md",
-    "docs/nstep/调研-学习方法论.md",
+    "docs/nstep/\u5b9e\u65bd\u8bb0\u5f55.md",
+    "docs/nstep/\u7acb\u9879\u7ae0\u7a0b.md",
+    "docs/nstep/\u843d\u5730\u8ba1\u5212.md",
+    "docs/nstep/\u8c03\u7814-\u5b66\u4e60\u65b9\u6cd5\u8bba.md",
     "tools/walkthrough/README.md"
   ]
 }

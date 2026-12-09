@@ -427,11 +427,11 @@ function identityOf(
 /**
  * Whether a stored record may seed the caller's fold: the current format
  * generation, the same lifecycle, and the same inherited cut. A record folded
- * under another cut encodes that cut in unit states (`schedule`,
- * `subagentCatalog`, `permissions`) and would carry it into the continued
- * fold and the next checkpoint. Absent lineage fields (records admitted via
- * `compatibleVersions` predate them) read as the unseeded lineage: exact for
- * an unseeded caller, while a seeded caller fails the match.
+ * under another cut encodes that cut in unit states (`permissions`) and
+ * would carry it into the continued fold and the next checkpoint. Absent
+ * lineage fields (records admitted via `compatibleVersions` predate them)
+ * read as the unseeded lineage: exact for an unseeded caller, while a seeded
+ * caller fails the match.
  */
 function identityMatches(stored: CheckpointIdentity, expected: CurrentCheckpointIdentity): boolean {
   return currentLifecycleMatches(stored, expected)

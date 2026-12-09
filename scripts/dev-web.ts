@@ -1,14 +1,14 @@
 /**
- * The Web development loop: build once, serve through `dsh web`, and keep every
- * browser-side artifact rebuilt on source edits, in one terminal.
+ * The Web development loop: build once, serve the `nstep` profile through `dsh nstep`,
+ * and keep every browser-side artifact rebuilt on source edits, in one terminal.
  *
  * Stages, in order: `pnpm run build:artifacts` (skipped by `--skip-build`), three
- * long-lived watchers, then `dsh web` (skipped by `--no-serve`). The watchers
+ * long-lived watchers, then `dsh nstep` (skipped by `--no-serve`). The watchers
  * exist because the compile shell links built lib products rather than
  * sources: `tsc -b tsconfig.client.json --watch` emits `lib/types` (the tsdown
  * lib entries are that emit, not `src`), tsdown watch bundles `lib/index.js`
  * and `lib/client.js`, and `vite build --watch` rewrites `apps/web/dist`, which
- * `dsh web` serves. A missing watcher does not fail — it silently shows the
+ * the served profile's web application serves. A missing watcher does not fail — it silently shows the
  * previous artifact, so an edit appears to do nothing; any stage exiting on its
  * own therefore stops the loop with exit code 1.
  *
@@ -19,16 +19,16 @@
  * MUST NOT run beside `pnpm run build` or `build:artifacts`: they write the same `lib/` and
  * `apps/web/dist/` trees. The build stage here finishes before any watcher starts.
  *
- * Usage: `pnpm run dev:web [--skip-build] [--no-serve] [--poll[=ms]] [--isolate <entry-id>[:mode]]... [dsh web arguments]`.
+ * Usage: `pnpm run dev:web [--skip-build] [--no-serve] [--poll[=ms]] [--isolate <entry-id>[:mode]]... [dsh nstep arguments]`.
  * Each `--isolate` sets `__unstable_enable_client_isolation` on one Loader entry (`script` by default,
- * `style`, or `scriptandstyle`). Its temporary overlay is the last `--patch` passed to `dsh web`,
+ * `style`, or `scriptandstyle`). Its temporary overlay is the last `--patch` passed to `dsh nstep`,
  * so it wins over the profile and every forwarded overlay.
  * An entry id absent from the composed profile only produces the Loader's `patch: entry "<id>" not found`
  * warning naming that overlay; the server still starts with the entry unisolated.
  * `--skip-build` requires the artifact tree from a prior `build` or `build:artifacts`: every
  * watcher is incremental over the previous stage's output and none of them
  * bootstraps a missing tree. `--no-serve` keeps only the watchers, for a
- * `dsh web` started elsewhere. `--poll` switches the source watchers to polling
+ * `dsh nstep` started elsewhere. `--poll` switches the source watchers to polling
  * (default 500ms): network mounts (weka) deliver no inotify events, so native
  * watching sees the initial build only and never a source change. Polling has
  * to reach tsc too — a native-watching tsc never re-emits `lib/types`, which
@@ -63,7 +63,7 @@ const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 /** Client-face type emit feeding every tsdown lib entry in the watch set. */
 const CLIENT_TYPE_PROGRAM = 'tsconfig.client.json'
 
-/** Compile-shell workspace whose dist `dsh web` serves. */
+/** Compile-shell workspace whose dist the `nstep` profile serves. */
 const SHELL_PACKAGE = '@deepseek-ai/dsh-web-frontend'
 
 /**
@@ -85,15 +85,15 @@ export function devWebBuildEnvironment(
   return clientBuildProcessEnvironment(environment, repositoryClientBuildEnvironment(root, environment))
 }
 
-/** Resolved `dev-web` command line: the script's own flags plus the arguments forwarded to `dsh web`. */
+/** Resolved `dev-web` command line: the script's own flags plus the arguments forwarded to `dsh nstep`. */
 export interface DevWebArguments {
   /** Skip the `pnpm run build:artifacts` that otherwise precedes the watchers. */
   readonly skipBuild: boolean
-  /** Start `dsh web`; false keeps only the rebuild watchers beside an already running server. */
+  /** Start `dsh nstep`; false keeps only the rebuild watchers beside an already running server. */
   readonly serve: boolean
   /** Source-watcher polling interval in milliseconds; undefined selects native watching. */
   readonly pollInterval: number | undefined
-  /** Arguments forwarded verbatim to `dsh web`, in order. */
+  /** Arguments forwarded verbatim to `dsh nstep`, in order. */
   readonly appArgs: readonly string[]
   /** Loader entries forced into Client isolation, in command-line order; each entry id appears once. */
   readonly isolate: readonly DevWebIsolation[]
@@ -101,7 +101,7 @@ export interface DevWebArguments {
 
 /** One `--isolate` request. */
 export interface DevWebIsolation {
-  /** Loader entry id in the composed `web` profile, such as `ui-schedule`. */
+  /** Loader entry id in the composed `nstep` profile, such as `ui-chat`. */
   readonly entryId: string
   /** Isolation written to the entry. */
   readonly mode: ClientIsolation
@@ -143,12 +143,12 @@ export function renderIsolationOverlay(isolate: readonly DevWebIsolation[]): str
 /**
  * Parse the script's command line. `--skip-build`, `--no-serve`, `--poll[=ms]`, and
  * `--isolate <entry-id>[:mode]` (repeatable, also accepts `=`) belong to this script; a bare `--` is
- * dropped; every other token is forwarded to `dsh web`.
+ * dropped; every other token is forwarded to `dsh nstep`.
  * @param argv - arguments after the script path.
  * @returns the resolved flags and forwarded arguments.
  * @throws Error when `--poll` carries a non-positive or non-integer interval, when
  * `--isolate` is malformed or repeats an entry id, or when `--no-serve` leaves
- * forwarded arguments or isolation requests without a `dsh web` process.
+ * forwarded arguments or isolation requests without a `dsh nstep` process.
  */
 export function parseDevWebArguments(argv: readonly string[]): DevWebArguments {
   let skipBuild = false
@@ -174,10 +174,10 @@ export function parseDevWebArguments(argv: readonly string[]): DevWebArguments {
     } else appArgs.push(arg)
   }
   if (!serve && appArgs.length > 0) {
-    throw new Error(`dev-web: --no-serve leaves no dsh web process for ${appArgs[0] ?? ''}`)
+    throw new Error(`dev-web: --no-serve leaves no dsh nstep process for ${appArgs[0] ?? ''}`)
   }
   if (!serve && isolate.length > 0) {
-    throw new Error('dev-web: --no-serve leaves no dsh web process for --isolate')
+    throw new Error('dev-web: --no-serve leaves no dsh nstep process for --isolate')
   }
   return { skipBuild, serve, pollInterval, appArgs, isolate }
 }
@@ -342,7 +342,7 @@ export class StageSupervisor {
 }
 
 /**
- * Grace period per escalation step. `dsh web` gives its plugin tree five seconds
+ * Grace period per escalation step. `dsh nstep` gives its plugin tree five seconds
  * to dispose after the first signal; escalating earlier would turn the graceful
  * drain into a forced exit.
  */
@@ -396,7 +396,7 @@ if (isMain) {
     options = parseDevWebArguments(process.argv.slice(2))
   } catch (error) {
     console.error(error instanceof Error ? error.message : error)
-    console.error('dev-web: usage: pnpm run dev:web [--skip-build] [--no-serve] [--poll[=ms]] [--isolate <entry-id>[:mode]]... [dsh web arguments]')
+    console.error('dev-web: usage: pnpm run dev:web [--skip-build] [--no-serve] [--poll[=ms]] [--isolate <entry-id>[:mode]]... [dsh nstep arguments]')
     process.exit(1)
   }
 
@@ -475,7 +475,7 @@ if (isMain) {
     // the bundle gets.
     spawnStage(supervisor, 'vite build --watch', 'pnpm', ['--filter', SHELL_PACKAGE, 'run', 'watch'], false)
     // The same launch vector as the root `dsh` script, so the served Host runs
-    // from source exactly as `pnpm dsh web` would.
+    // from source exactly as `pnpm dsh nstep` would.
     if (options.serve) {
       const isolationArgs: string[] = []
       if (options.isolate.length > 0) {
@@ -486,9 +486,9 @@ if (isMain) {
         isolationArgs.push('--patch', overlay)
         console.log(`dev-web: client isolation ${options.isolate.map(({ entryId, mode }) => `${entryId}=${mode}`).join(', ')} through ${overlay}`)
       }
-      spawnStage(supervisor, 'dsh web', process.execPath, [
+      spawnStage(supervisor, 'dsh nstep', process.execPath, [
         '--heapsnapshot-near-heap-limit=1', '--report-on-fatalerror',
-        '--import', 'tsx/esm', 'apps/cli/src/bin.ts', 'web', ...options.appArgs, ...isolationArgs,
+        '--import', 'tsx/esm', 'apps/cli/src/bin.ts', 'nstep', ...options.appArgs, ...isolationArgs,
       ], false)
     }
     console.log(
@@ -496,7 +496,7 @@ if (isMain) {
       + ` and ${String(libraryDirs.length)} statically linked library packages`
       + (options.pollInterval !== undefined ? ` (polling ${String(options.pollInterval)}ms)` : '')
       + `, plus tsc -b ${CLIENT_TYPE_PROGRAM} and the ${SHELL_PACKAGE} dist build`
-      + (options.serve ? ', serving through dsh web' : '')
+      + (options.serve ? ', serving through dsh nstep' : '')
       + ':\n  '
       + [...pluginDirs, ...libraryDirs].join('\n  '),
     )

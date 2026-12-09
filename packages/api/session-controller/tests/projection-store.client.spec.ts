@@ -351,7 +351,7 @@ describe('manager frame routing', () => {
     expect(manager.getListSnapshot().items[0]?.projectionValues).not.toBe(baseline)
   })
 
-  it.for([undefined, []])('drops the removed ordinary Session store with catalog %s', async (catalog, { mock, remote }) => {
+  it('drops the removed ordinary Session store', async ({ mock, remote }) => {
     const manager = makeManager(mock, remote)
     remote.session.list.mockResolvedValue(ok({
       items: [{ agentAvailable: true, sessionId: sid('s1'), updatedAt: 1, running: false, blank: false }],
@@ -360,11 +360,6 @@ describe('manager frame routing', () => {
     manager.handleControlFrame({
       type: 'projection', sessionId: sid('s1'), changes: [{ key: 'title', val: 'Doomed' }], seq: 4,
     })
-    if (catalog !== undefined) {
-      manager.handleControlFrame({
-        type: 'projection', sessionId: sid('s1'), changes: [{ key: 'subagentCatalog', val: catalog }], seq: 4,
-      })
-    }
     manager.handleSessionRemoved(sid('s1'))
     expect(manager.getListSnapshot().projectionsBySession[sid('s1')]).toBeUndefined()
     expect(manager.get(sid('s1')).projections.get('title')).toBeUndefined()

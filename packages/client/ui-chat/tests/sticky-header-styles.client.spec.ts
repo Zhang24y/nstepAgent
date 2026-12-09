@@ -30,12 +30,12 @@ describe('pinned collapsible headers', () => {
     ]))
   })
 
-  it('leaves the compaction row unpinned: its checkpoint opens in the Sidebar, not below it', () => {
+  it('leaves the compaction marker unpinned', () => {
     const css = read('MessageItem.module.css')
-    expect(declarationsFrom(css, '.compactionButton')).toEqual(expect.arrayContaining([
+    expect(declarationsFrom(css, '.compactionMarker')).toEqual(expect.arrayContaining([
       'height: calc(24px + var(--dsh-content-font-delta, 0px))',
     ]))
-    expect(declarationsFrom(css, '.compactionButton')).not.toContain('position: sticky')
+    expect(declarationsFrom(css, '.compactionMarker')).not.toContain('position: sticky')
     expect(css).not.toMatch(/compactionBody|--dsh-compaction-header-height/)
   })
 })

@@ -5,7 +5,7 @@ import {
   createScope, MutableSessionEventSource, scopeOf, SESSION_SEARCH_RESULT_LIMIT,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
-  AgentContext, ISessions, ProjectionsFace, SessionBinding, SessionFace, SessionListState,
+  AgentContext, ISessions, SessionChildAddress, ProjectionsFace, SessionBinding, SessionFace, SessionListState,
   SessionEventLikeEntry, SessionLiveEventEntry, SessionSearchResultItem,
   SessionReference, SessionReferenceSource, SessionRetainFacet, SessionRetainInfo, SessionRetainOptions,
   SessionSnapshot, SessionSummary, SessionTarget, SubmissionHandle,
@@ -17,7 +17,6 @@ import {
   shiftRetention,
 } from '@deepseek-ai/dsh-api-session-controller/src/client/sessions/facets.ts'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
-import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -308,7 +307,7 @@ export class TestSessions implements ISessions {
   readonly list: SnapshotStore<SessionListState>
   private readonly records = new Map<SessionId, SessionRecord>()
   private readonly generations = new Map<SessionId, SessionGeneration>()
-  private readonly addresses = new Map<SessionId, SubagentAddress>()
+  private readonly addresses = new Map<SessionId, SessionChildAddress>()
   private readonly retentionStores = new Map<SessionId, SnapshotStore<SessionRetainInfo>>()
   private readonly pendingDrops = new Set<Promise<void>>()
   private closed = false
@@ -630,17 +629,13 @@ export class TestSessions implements ISessions {
     return id
   }
 
-  /** Resolve a retained or catalog-derived address independently of a view. */
-  subagentAddress(id: SessionId): SubagentAddress | undefined {
+  /** Resolve a retained address, or an unknown-mode address from a listed subagent-origin row, independently of a view. */
+  subagentAddress(id: SessionId): SessionChildAddress | undefined {
     const retained = this.addresses.get(id)
     if (retained !== undefined) return retained
-    for (const [parentSessionId, projections] of Object.entries(this.list.getSnapshot().projectionsBySession)) {
-      const child = projections.values.subagentCatalog?.find(entry => entry.id === id)
-      if (child !== undefined && child.mode !== 'external') {
-        return { parentSessionId: parentSessionId as SessionId, childSessionId: id, mode: child.mode }
-      }
-    }
-    return undefined
+    const summary = this.list.getSnapshot().byId[id]
+    if (summary?.origin !== 'subagent' || summary.parentId === undefined) return undefined
+    return { parentSessionId: summary.parentId, childSessionId: id, mode: 'unknown' }
   }
 
   /** Record a projection refresh; fixture callers drive snapshots explicitly. */

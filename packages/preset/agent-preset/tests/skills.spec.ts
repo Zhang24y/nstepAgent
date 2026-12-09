@@ -4,29 +4,24 @@
  * bans reading DSH sources. The Web preset e2e measures whole-reference reads.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
-import { Context } from '@deepseek-ai/cordis'
 import { fileURLToPath } from 'node:url'
 import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { codePointLength } from '@deepseek-ai/dsh-compaction-tool-result-pruner'
-import { detailImage, languageChain, localFiles, readPackageDocument } from '@deepseek-ai/dsh-plugin-detail'
-import SkillRegistry, { renderSkillContent } from '@deepseek-ai/dsh-skill'
-import * as SkillFileSystem from '@deepseek-ai/dsh-skill-filesystem'
-import { describe, expect, it, type TestContext } from 'vitest'
+import { renderSkillContent } from '@deepseek-ai/dsh-skill'
+import { describe, expect, it } from 'vitest'
 import { JSDOM } from 'jsdom'
 import { packageMetaProblems } from '../../../../scripts/verify-package-meta.ts'
 
 const skills = fileURLToPath(new URL('../skills/', import.meta.url))
 
 /**
- * `packages/bundle/web-app/presets/standard.patch.yml` prunes a tool result only above `thresholdChars: 8192`
+ * `packages/bundle/nstep-app/presets/nstep.patch.yml` prunes a tool result only above `thresholdChars: 8192`
  * code points; a skill result below it reaches the model intact.
  */
 const PRUNER_THRESHOLD_CHARS = 8192
-/** Fixture read budget, independent of Plugin Manager deployment limits. */
-const TEST_DOCUMENT_MAX_BYTES = 1 << 20
 
 /** The body the `skill` tool returns: the file without its YAML frontmatter. */
 function body(name: string): string {
@@ -46,23 +41,12 @@ describe('the shipped dsh-doc skill', () => {
   const templates = join(skill, 'templates')
   const repositorySkills = fileURLToPath(new URL('../../../../.agents/skills/', import.meta.url))
 
-  async function loadRoot(root: string, test: TestContext) {
-    const ctx = new Context()
-    test.onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SkillRegistry)
-    await ctx.plugin(SkillFileSystem, { includeDefaultRoots: false, watch: false, customSkillDirs: [root] })
-    return ctx
-  }
-
-  it('is the only skill the package skill root exposes', async (test) => {
-    const ctx = await loadRoot(skills, test)
-    expect((await ctx.skills.list()).map(entry => entry.name)).toEqual(['dsh-doc'])
-    expect((await ctx.skills.get('dsh-doc'))?.content).toBe(body('dsh-doc').trim())
+  it('is the only skill the package skill root exposes', () => {
+    expect(readdirSync(skills)).toEqual(['dsh-doc'])
   })
 
-  it('leaves repository skills without a second dsh-doc and wraps the packaged tool-design reference', async (test) => {
-    const ctx = await loadRoot(repositorySkills, test)
-    const repository = (await ctx.skills.list()).map(entry => entry.name)
+  it('leaves repository skills without a second dsh-doc and wraps the packaged tool-design reference', () => {
+    const repository = readdirSync(repositorySkills).filter(name => existsSync(join(repositorySkills, name, 'SKILL.md')))
     expect(repository).not.toContain('dsh-doc')
     expect(repository).toEqual(expect.arrayContaining(['dsh-doc-writing', 'agent-experience']))
     const wrapper = join(repositorySkills, 'agent-experience', 'SKILL.md')
@@ -161,22 +145,18 @@ describe('the shipped dsh-doc skill', () => {
     } finally { window.close() }
   })
 
-  it.for(readdirSync(join(skills, 'dsh-doc', 'templates')))('shows one packaged SVG in the %s template detail document', async (name, test) => {
+  it.for(readdirSync(join(skills, 'dsh-doc', 'templates')))('shows one packaged SVG in the %s template detail document', (name, test) => {
     const dir = join(templates, name)
-    const files = localFiles(dir, '1.0.0')
-    const locale = JSON.parse(readFileSync(join(dir, 'locale', 'en.json'), 'utf8')) as { meta: { detail: string } }
+    const english = JSON.parse(readFileSync(join(dir, 'locale', 'en.json'), 'utf8')) as { meta: { detail: string } }
     for (const file of readdirSync(join(dir, 'locale'))) {
-      const document = await readPackageDocument(files, '', languageChain(file.replace(/\.json$/u, '')), TEST_DOCUMENT_MAX_BYTES, AbortSignal.timeout(10_000))
-      expect(document, file).toMatchObject({ origin: 'locale', path: locale.meta.detail })
-      expect(document?.markdown, file).toMatch(/^!\[[^\]\r\n]+\]\(preview\.svg\)\n$/u)
+      const locale = JSON.parse(readFileSync(join(dir, 'locale', file), 'utf8')) as { meta: { detail: string } }
+      expect(locale.meta.detail, file).toBe(english.meta.detail)
+      expect(readFileSync(join(dir, locale.meta.detail), 'utf8'), file).toMatch(/^!\[[^\]\r\n]+\]\(preview\.svg\)\n$/u)
     }
-    const image = detailImage(locale.meta.detail, 'preview.svg')
-    expect(image).toEqual({ path: 'docs/preview.svg', mediaType: 'image/svg+xml' })
-    const bytes = await files.read(image!.path, TEST_DOCUMENT_MAX_BYTES, AbortSignal.timeout(10_000))
-    expect(bytes).toBeDefined()
     const { window } = new JSDOM()
     test.onTestFinished(() => { window.close() })
-    const document = new window.DOMParser().parseFromString(new TextDecoder().decode(bytes), 'image/svg+xml')
+    const document = new window.DOMParser().parseFromString(
+      readFileSync(resolve(dir, english.meta.detail, '..', 'preview.svg'), 'utf8'), 'image/svg+xml')
     expect(document.querySelector('parsererror')).toBeNull()
     const svg = document.documentElement
     expect(svg.localName).toBe('svg')

@@ -4,7 +4,7 @@ Status: implemented
 
 [English](2026-07-02-tool-render-intent-union.md) | 中文
 
-> render-intent 联合类型对 UI 传输层仍然有效；其 ACP（Agent Client Protocol）映射已被 [ACP 作为仅面向自动化的协议](../simplification/2026-07-23-acp-automation-only-protocol.zh.md)取代。
+> render-intent 联合类型对 UI 传输层仍然有效；其 ACP（Agent Client Protocol）映射已被 ACP 作为仅面向自动化的协议取代。
 
 ## 问题
 
@@ -48,7 +48,6 @@ interface TerminalResultView { card: 'terminal'; title?: string; output?: string
 
 - `dsh-tool-fs` read → `generic`（`kind:'read'`，附带一个 follow-along `location`）；write → `diff`（`oldText:null`）；edit → `diff`（`oldText:old_string || null`，`newText:new_string ?? ''`）。这与 `claude-agent-acp` 的 `toolInfoFromToolUse` 中 Read/Write/Edit 各分支逐字段对应。
 - `dsh-tool-bash` 前台运行 → `terminal` 调用 + `terminal` 结果；`run_in_background` → `generic`。通用 `job_*` 控制工具拥有各自的 generic 卡片。
-- `dsh-tool-todo` → `generic`。
 
 ### 终端回退的归属
 

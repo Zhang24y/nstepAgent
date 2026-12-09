@@ -1,5 +1,5 @@
 ---
-description: "The identity package group: anonymous, per-harness-home correlation ids shared by telemetry, feedback, and DeepSeek provider requests."
+description: "The identity package group: an anonymous, per-harness-home correlation id that DeepSeek provider requests carry."
 kind: "package-group"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The identity group provides one anonymous id per harness home that the installation's telemetry, feedback, and DeepSeek requests attach to their records, so everything leaving one home can be recognized as coming from the same installation without identifying the user. There is nothing to configure: the id appears automatically the first time one of those features runs and stays stable until its file is deleted. The group has one package; this page maps it, and the package README owns the details.
+The identity group provides one anonymous id per harness home that the DeepSeek model route of this repository attaches to its requests, so every request leaving one home can be recognized as coming from the same installation without identifying the user. There is nothing to configure: the id appears the first time the adapter sends a request and stays stable until its file is deleted. The group has one package; this page maps it, and the package README owns the details.
 
 ## Table of Contents
 
@@ -22,14 +22,15 @@ The identity group provides one anonymous id per harness home that the installat
 
 | Package | Role |
 |---|---|
-| [`anonymous-user-id`](anonymous-user-id/README.md) | Gives every harness home one anonymous id that telemetry, feedback, and DeepSeek requests attach to their records, so records from one installation can be recognized without identifying the user |
+| [`anonymous-user-id`](anonymous-user-id/README.md) | Gives every harness home one anonymous id that the DeepSeek model route attaches to its requests, so requests from one installation can be recognized without identifying the user |
+
+The package is a test fixture: the DeepSeek model adapter `llm-deepseek`, which the core packages' tests run on, sends the id, and no shipped profile mounts either.
 
 <a id="related-documentation"></a>
 ## Related documentation
 
-- [Session telemetry subsystem](../../docs/subsystems/session-telemetry.md) — the telemetry feature that carries the id on exports.
 - [dsh-llm-deepseek](../llm/llm-deepseek/README.md) — the DeepSeek provider that carries the id on requests.
-- [dsh-command-feedback](../feedback/command-feedback/README.md) — the feedback command that names the anonymous installation in its acknowledgement.
+- [DeepSeek request authentication subsystem](../../docs/subsystems/account.md) — the request chain that carries the id.
 
 <a id="dev-note"></a>
 ## Dev Note

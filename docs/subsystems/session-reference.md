@@ -34,7 +34,7 @@ interface SessionReferenceInput {
 }
 ```
 
-`SessionReferenceCandidate` is host-facing discovery output. Its `label` uses the latest Session title when present, while its optional display text prefers a subagent's durable creation label; filtering searches both alongside Session id and cwd, never transcript text. The Remote candidate's canonical mention uses the display text when present.
+`SessionReferenceCandidate` is host-facing discovery output. Its `label` is the latest log-backed title, falling back to the Session id, and its optional `displayTitle` is the display and canonical-mention text; filtering searches both alongside Session id and cwd, never transcript text. The Remote candidate's canonical mention uses the display text when present.
 
 ```ts type-equiv
 /** One host-facing candidate from exact session metadata. */
@@ -43,7 +43,7 @@ interface SessionReferenceCandidate {
   sessionId: SessionId
   /** Latest log-backed title, falling back to the opaque session id. */
   label: string
-  /** Display and canonical-mention text, preferring a subagent's durable creation label over {@link label}. */
+  /** Display and canonical-mention text; the latest title, or {@link label} when unavailable. */
   displayTitle?: string
   /** Source session working directory, when recorded. */
   cwd?: string
@@ -182,8 +182,8 @@ Exact-read consumer that prepares immutable cross-session message context.
 /**
  * List reference candidates, ranked by working-directory affinity.
  *
- * Discovery runs at keystroke rate, so titles and subagent labels only ever
- * come from projection reads; sessions without either fall back to their id.
+ * Discovery runs at keystroke rate, so titles only ever come from projection
+ * reads; sessions without one fall back to their id.
  *
  * The list names every Session the session index holds, whatever identity the
  * caller acts for; it is not narrowed to Sessions that caller else can read.

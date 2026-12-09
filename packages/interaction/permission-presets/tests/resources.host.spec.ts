@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 import type { InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
-import { AUTO_PRESET, type PermissionPresetSetRequest } from '@deepseek-ai/dsh-permission-presets'
+import type { PermissionPresetSetRequest } from '@deepseek-ai/dsh-permission-presets'
 import { Session, type SessionId } from '@deepseek-ai/dsh-session'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { describe, expect, it, onTestFinished } from 'vitest'
@@ -13,7 +13,7 @@ import PermissionPresetService from '../src/index.ts'
 
 /** The `set` request as the client sends it, named arguments and preset. */
 function setRequest(sessionId: SessionId): PermissionPresetSetRequest {
-  return { sessionId, preset: AUTO_PRESET }
+  return { sessionId, preset: 'danger-full-access' }
 }
 
 async function mounted(): Promise<Context> {

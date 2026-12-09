@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
 import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client'
-import { render, cleanup } from '@testing-library/react'
+import { cleanup } from '@testing-library/react'
 import { $getRoot, $isTextNode, PASTE_COMMAND } from 'lexical'
-import { createUserTextFixture } from './user-text-component-fixture.client.tsx'
 import { registerComposerKeymap } from '../src/client/input/editor/keymap.ts'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import type { CommandContribution, CommandUiContract } from '@deepseek-ai/dsh-client-ui-commands/client'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { ISession, SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -67,14 +65,7 @@ async function bench(renderQuote = false) {
     if (upload === undefined) throw new Error('test file upload has no Session fixture')
     return upload(...args)
   }
-  const developerTools = createSnapshotStore(true)
-  runtime.ctx.provide('configForms', {
-    developerTools: {
-      enabled: developerTools,
-      setEnabled: async (enabled: boolean) => { developerTools.set(enabled) },
-    },
-    get: () => stubConfigForm().scope,
-  } as never)
+  runtime.ctx.provide('configForms', { get: () => stubConfigForm().scope } as never)
   const connectWorkspace = vi.fn(async () => ROOT)
   const references = new Map<SessionId, SessionReference>()
   const opened = vi.fn<(id: SessionId) => void>()
@@ -302,143 +293,12 @@ describe('Conversation inject API', () => {
     expect(errors).not.toHaveBeenCalled()
   })
 
-  it('owns the File action, reads its mounted composer availability, and unregisters on disposal', async () => {
-    const b = await bench()
-    onTestFinished(() => b.runtime.dispose())
-    const contributions = new Map<string, CommandContribution>()
-    const registry = {
-      register: (contribution: CommandContribution) => {
-        contributions.set(contribution.name, contribution)
-        return () => { contributions.delete(contribution.name) }
-      },
-    } satisfies Pick<CommandUiContract, 'register'>
-    b.runtime.ctx.provide('commandUi', registry)
-    await vi.waitFor(() => { expect(contributions.has('file')).toBe(true) })
-    const file = contributions.get('file')!
-    const target = { sessionId: ROOT }
-    expect(file.label!()).toBe('文件')
-    expect(file.available(target)).toBe(false)
-    expect(file.available({ sessionId: 'missing' as SessionId })).toBe(false)
-    if (file.ui.kind !== 'action') throw new Error('File must be an action')
-    file.ui.run({ sessionId: 'missing' as SessionId })
-    const keyboard = b.composerApi(ROOT).keyboard!
-    const open = vi.fn()
-    let available = true
-    const unbind = keyboard.bindFilePicker({ open, available: () => available })
-    expect(file.available(target)).toBe(true)
-    file.ui.run(target)
-    expect(open).toHaveBeenCalledOnce()
-    available = false
-    expect(file.available(target)).toBe(false)
-    file.ui.run(target)
-    expect(open).toHaveBeenCalledOnce()
-    const replacement = vi.fn()
-    const removeReplacement = keyboard.bindFilePicker({ open: replacement, available: () => true })
-    unbind()
-    expect(file.available(target)).toBe(true)
-    file.ui.run(target)
-    expect(replacement).toHaveBeenCalledOnce()
-    removeReplacement()
-    expect(file.available(target)).toBe(false)
-    file.ui.run(target)
-    expect(replacement).toHaveBeenCalledOnce()
-    await b.feature.dispose()
-    expect(contributions.size).toBe(0)
-  })
-
   it('assembles the target-neutral read face without Session side effects', async () => {
     const b = await bench()
     const { injected } = b.conversationApi(ROOT)
     expect(b.sessionFake.loadOlder).not.toHaveBeenCalled()
-    expect(Object.keys(injected)).toEqual(['hooks', 'bindDraftPersistence', 'openView'])
+    expect(Object.keys(injected)).toEqual(['hooks', 'bindDraftPersistence'])
     expect(b.viewSource(ROOT).getSnapshot()).toEqual([])
-    await b.runtime.dispose()
-  })
-
-  it('offers Inspect only while a registered tool-call inspector is visible', async () => {
-    const b = await bench()
-    const body = b.conversationApi(ROOT)
-    const source = body.injected.hooks.inspectCall
-    const changed = vi.fn()
-    const unsubscribe = source.subscribe(changed)
-    expect(source.getSnapshot()).toBeUndefined()
-    const removeDefinition = b.runtime.ctx.uiConversation.views.register({
-      target: 'trajectory',
-      accepts: ['tool-call'],
-      create: () => ({ empty: null, replace: () => null, apply: () => null }),
-    })
-    expect(source.getSnapshot()).toBeUndefined()
-    const removeView = b.slots.register(
-      { name: 'conversation.view', id: 'trajectory' }, (() => null) as never,
-    )
-    await b.runtime.flush()
-    const inspect = source.getSnapshot()!
-    expect(inspect).toBeTypeOf('function')
-    expect(source.getSnapshot()).toBe(inspect)
-    inspect('call-1')
-    expect(body.instance.store.getSnapshot().viewRequest).toEqual({ view: 'trajectory', focus: { kind: 'tool-call', callId: 'call-1' } })
-    await b.runtime.ctx.configForms.developerTools.setEnabled(false)
-    expect(source.getSnapshot()).toBeUndefined()
-    await b.runtime.ctx.configForms.developerTools.setEnabled(true)
-    expect(source.getSnapshot()).toBe(inspect)
-    // Trajectory still owns inspection while both Views are visible; hiding
-    // it must leave a third-party View's inspection capability reachable.
-    const removePipelineDefinition = b.runtime.ctx.uiConversation.views.register({
-      target: 'pipeline',
-      accepts: ['tool-call'],
-      create: () => ({ empty: null, replace: () => null, apply: () => null }),
-    })
-    const removePipelineView = b.slots.register(
-      { name: 'conversation.view', id: 'pipeline' }, (() => null) as never,
-    )
-    await b.runtime.flush()
-    expect(source.getSnapshot()).toBe(inspect)
-    await b.runtime.ctx.configForms.developerTools.setEnabled(false)
-    const pipelineInspect = source.getSnapshot()!
-    expect(pipelineInspect).toBeTypeOf('function')
-    pipelineInspect('call-2')
-    expect(body.instance.store.getSnapshot().viewRequest).toEqual({ view: 'pipeline', focus: { kind: 'tool-call', callId: 'call-2' } })
-    await b.runtime.ctx.configForms.developerTools.setEnabled(true)
-    removePipelineView()
-    removePipelineDefinition()
-    await b.runtime.flush()
-    expect(source.getSnapshot()).toBe(inspect)
-    removeView()
-    await b.runtime.flush()
-    expect(source.getSnapshot()).toBeUndefined()
-    inspect('stale-call')
-    expect(body.instance.store.getSnapshot().viewRequest?.focus).not.toEqual({ kind: 'tool-call', callId: 'stale-call' })
-    expect(changed).toHaveBeenCalled()
-    unsubscribe()
-    changed.mockClear()
-    removeDefinition()
-    expect(changed).not.toHaveBeenCalled()
-    await b.runtime.dispose()
-  })
-
-  it('offers request inspection independently of tool-call inspection', async () => {
-    const b = await bench()
-    const body = b.conversationApi(ROOT)
-    const source = body.injected.hooks.inspectRequest
-    expect(source.getSnapshot()).toBeUndefined()
-    const removeDefinition = b.runtime.ctx.uiConversation.views.register({
-      target: 'trajectory',
-      accepts: ['request'],
-      create: () => ({ empty: null, replace: () => null, apply: () => null }),
-    })
-    expect(source.getSnapshot()).toBeUndefined()
-    const removeView = b.slots.register(
-      { name: 'conversation.view', id: 'trajectory' }, (() => null) as never,
-    )
-    await b.runtime.flush()
-    const inspect = source.getSnapshot()
-    expect(inspect).toBeTypeOf('function')
-    inspect?.(3, 2)
-    expect(body.instance.store.getSnapshot().viewRequest).toEqual({ view: 'trajectory', focus: { kind: 'request', turn: 3, step: 2 } })
-    // A tool-call-only target does not answer request inspection.
-    expect(body.injected.hooks.inspectCall.getSnapshot()).toBeUndefined()
-    removeView()
-    removeDefinition()
     await b.runtime.dispose()
   })
 
@@ -450,43 +310,14 @@ describe('Conversation inject API', () => {
       { name: 'conversation.view', id: 'chat', order: 0 },
       (() => null) as never,
     )
-    const removeTrajectory = b.slots.register(
-      { name: 'conversation.view', id: 'trajectory', order: 10 },
-      (() => null) as never,
-    )
-    const removeDefinition = b.runtime.ctx.uiConversation.views.register({
-      target: 'trajectory',
-      accepts: ['tool-call'],
-      create: () => ({ empty: null, replace: () => null, apply: () => null }),
-    })
     await b.runtime.flush()
     activate.mockClear()
-
-    const body = b.conversationApi(ROOT)
-    // A focus kind the target does not accept neither selects it nor queues a request.
-    const before = body.instance.store.getSnapshot()
-    body.injected.openView('trajectory', { kind: 'request', turn: 1, step: 1 })
-    expect(body.instance.store.getSnapshot()).toBe(before)
-    expect(before.viewRequest).toBeNull()
-    body.injected.openView('trajectory', { kind: 'tool-call', callId: 'call-1' })
-    expect(activate).toHaveBeenLastCalledWith('trajectory')
-    expect(body.instance.store.getSnapshot()).toMatchObject({
-      view: 'trajectory',
-      viewRequest: { view: 'trajectory', focus: { kind: 'tool-call', callId: 'call-1' } },
-    })
 
     const header = b.headerApi(ROOT)
     header.injected.selectView('chat')
     expect(activate).toHaveBeenLastCalledWith('chat')
     expect(header.instance.store.getSnapshot().view).toBe('chat')
 
-    removeTrajectory()
-    await b.runtime.flush()
-    activate.mockClear()
-    body.injected.openView('trajectory', { kind: 'tool-call', callId: 'hidden-call' })
-    expect(activate).not.toHaveBeenCalled()
-    expect(body.instance.store.getSnapshot().view).toBe('chat')
-    removeDefinition()
     removeChat()
     await b.runtime.dispose()
   })
@@ -503,7 +334,7 @@ describe('Conversation inject API', () => {
     try {
       await b.runtime.flush()
       localStorage.setItem(`dsh.conversation.${ROOT}`, JSON.stringify({
-        draft: '', view: 'custom', viewRequest: null,
+        draft: '', view: 'custom',
       }))
 
       b.runtime.ctx.uiSession.adapter.bindingSource(b.rootReference).getSnapshot()
@@ -663,10 +494,6 @@ describe('Conversation inject API', () => {
     editor.update(() => { editor.dispatchCommand(PASTE_COMMAND, event) }, { discrete: true })
     // The Session works in `/proj`; each path still stays absolute, so it names the same file after the Session moves.
     expect(state.getSnapshot().draft).toBe('读取 @/proj/a.txt @"/proj/my project/" @/proj/b.txt ')
-    const renderText = createUserTextFixture()
-    const view = render(<div>{renderText({ text: state.getSnapshot().draft, facts: {} })}</div>)
-    expect(view.container.querySelector('[data-ref-chip="folder"]')?.textContent).toBe('my project')
-    expect(view.container.querySelector('[data-ref-chip="folder"]')?.getAttribute('title')).toBe('@"/proj/my project/"')
   })
 
   it('rejects the whole file batch before changing the draft when a later path is unrepresentable', async () => {

@@ -398,9 +398,6 @@ class DshFamily extends ReleaseFamily {
     if (!files.some(file => file.startsWith('package/docs/') && file.endsWith('.md'))) {
       throw new Error(`${member.name} packed no documentation`)
     }
-    if (!files.includes('package/docs/upgrade-guide/README.md')) {
-      throw new Error(`${member.name} packed no upgrade guide index`)
-    }
     if (!files.some(file => file.startsWith('package/src/') && file.endsWith('.ts'))) {
       throw new Error(`${member.name} packed no source`)
     }
@@ -429,10 +426,10 @@ class DshFamily extends ReleaseFamily {
   readonly installedEntry = { packageName: '@deepseek-ai/dsh', binPath: 'lib/bin.js' }
 }
 
-/** `vendor/*` and `vendor/im/*`: every package keeps its own version line, so every package has its own tag. */
+/** `vendor/*`: every package keeps its own version line, so every package has its own tag. */
 class VendorFamily extends ReleaseFamily {
   readonly id = 'vendor'
-  readonly patterns = ['vendor/*/package.json', 'vendor/im/*/package.json'] as const
+  readonly patterns = ['vendor/*/package.json'] as const
   readonly tagPrefix = 'vendor-'
 
   /**

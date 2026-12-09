@@ -1,6 +1,5 @@
 /**
- * End-to-end tool-registry tests against the real local backend. The policy deployment verifies
- * observed-state and guarded mutation; the bare deployment proves unconditional tools have no
+ * End-to-end tool-registry tests against the real local backend: the unconditional tools have no
  * policy-service dependency. Assertions read files back byte-for-byte rather than trusting tool
  * messages.
  */
@@ -20,11 +19,9 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { PtcInspectableValue, PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { FsVersion } from '@deepseek-ai/dsh-fs'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { TOOL_ABORTED_BEFORE_DISPATCH } from '@deepseek-ai/dsh-tools'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
-import * as FsPolicy from '@deepseek-ai/dsh-fs-observation-policy'
 import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -51,295 +48,15 @@ function text(result: { content: { type: string; text?: string }[] }): string {
   return result.content.filter(b => b.type === 'text').map(b => b.text).join('')
 }
 
-function notObservedDiagnostic(path: string): string {
-  return `Error: cannot modify "${path}": file has not been read — read the file, then retry`
-}
-
 afterEach(async () => {
   await fiber.dispose()
   await rm(dir, { recursive: true, force: true })
 })
 
 // --------------------------------------------------------------------------
-// GUARDED deployment: the policy gate plugin is loaded (shipped compositions leave it disabled).
+// The tool suite runs with no policy plugin: mutations are unconditional.
 // --------------------------------------------------------------------------
-describe('guarded deployment (with dsh-fs-observation-policy)', () => {
-  beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'dsh-tool-fs-'))
-    ctx = new Context()
-    provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: dir })
-    await ctx.plugin(FsPolicy)
-    fiber = await ctx.plugin(ToolFs)
-  })
-
-  describe('write → disk', () => {
-    it('without read, creates and edits a new file while protecting unobserved existing files', async () => {
-      await fiber.dispose()
-      fiber = await ctx.plugin(ToolFs, { read: false })
-      await writeFile(join(dir, 'existing.txt'), 'original')
-      expect((await call('write', { file_path: 'new.txt', content: 'created' })).isError).toBe(false)
-      expect((await call('edit', { file_path: 'new.txt', old_string: 'created', new_string: 'edited' })).isError).toBe(false)
-      expect(await readFile(join(dir, 'new.txt'), 'utf8')).toBe('edited')
-      expect(await call('write', { file_path: 'existing.txt', content: 'overwrite' }))
-        .toMatchObject({ isError: true, error: { info: { code: 'FS_NOT_OBSERVED' } } })
-      expect(await call('edit', { file_path: 'existing.txt', old_string: 'original', new_string: 'overwrite' }))
-        .toMatchObject({ isError: true, error: { info: { code: 'FS_NOT_OBSERVED' } } })
-      expect(await readFile(join(dir, 'existing.txt'), 'utf8')).toBe('original')
-      expect(ctx.tools.get('read')).toBeUndefined()
-    })
-
-    it('creates a file with exactly the requested bytes', async () => {
-      const result = await call('write', { file_path: 'new.txt', content: 'line one\nline two\n' })
-      expect(result.isError).toBe(false)
-      expect(await readFile(join(dir, 'new.txt'), 'utf8')).toBe('line one\nline two\n')
-    })
-
-    it('rejects overwriting an existing file without reading it first', async () => {
-      await writeFile(join(dir, 'a.txt'), 'original')
-      const result = await call('write', { file_path: 'a.txt', content: 'clobber' })
-      expect(result.isError).toBe(true)
-      expect(result.error).toMatchObject({ info: { code: 'FS_NOT_OBSERVED' } })
-      expect(text(result)).toBe(notObservedDiagnostic(join(dir, 'a.txt')))
-      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('original')
-    })
-
-    it('allows overwriting after a read', async () => {
-      await writeFile(join(dir, 'a.txt'), 'original')
-      expect((await call('read', { file_path: 'a.txt' })).isError).toBe(false)
-      const result = await call('write', { file_path: 'a.txt', content: 'replaced' })
-      expect(result.isError).toBe(false)
-      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('replaced')
-    })
-
-    it('rejects a full overwrite when the file changed since the read (stale)', async () => {
-      await writeFile(join(dir, 'a.txt'), 'original')
-      await call('read', { file_path: 'a.txt' })
-      await writeFile(join(dir, 'a.txt'), 'changed-externally') // out-of-band change
-      const result = await call('write', { file_path: 'a.txt', content: 'replaced' })
-      expect(result.isError).toBe(true)
-      expect(result.error).toMatchObject({ info: { code: 'FS_STALE_VERSION' } })
-      // The model-facing text names the remedy, not just the condition.
-      expect(text(result)).toContain('file changed since it was read')
-      expect(text(result)).toContain('re-read the file, then retry')
-    })
-
-    it('the stale remedy is actionable: re-reading the changed file unblocks the retried write', async () => {
-      await writeFile(join(dir, 'a.txt'), 'original')
-      await call('read', { file_path: 'a.txt' })
-      await writeFile(join(dir, 'a.txt'), 'changed-externally') // out-of-band change
-      const stale = await call('write', { file_path: 'a.txt', content: 'replaced' })
-      expect(stale.isError).toBe(true)
-      expect(stale.error).toMatchObject({ info: { code: 'FS_STALE_VERSION' } })
-      // Follow the remedy: re-read (refreshes the observed version), then retry.
-      expect((await call('read', { file_path: 'a.txt' })).isError).toBe(false)
-      const retried = await call('write', { file_path: 'a.txt', content: 'replaced' })
-      expect(retried.isError).toBe(false)
-      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('replaced')
-    })
-  })
-
-  describe('read', () => {
-    it('returns line-numbered content', async () => {
-      await writeFile(join(dir, 'a.txt'), 'alpha\nbeta')
-      const result = await call('read', { file_path: 'a.txt' })
-      expect(text(result)).toContain('1: alpha')
-      expect(text(result)).toContain('2: beta')
-      expect(text(result)).toContain('(End of file - total 2 lines)')
-    })
-
-    it('reports a binary file as an error', async () => {
-      await writeFile(join(dir, 'bin'), Buffer.from([0x00, 0x01, 0x02]))
-      const result = await call('read', { file_path: 'bin' })
-      expect(result.isError).toBe(true)
-      expect(result.error).toMatchObject({ info: { code: 'FS_NOT_TEXT' } })
-    })
-
-    it('paginates a multi-line file with offset/limit', async () => {
-      await writeFile(join(dir, 'a.txt'), 'one\ntwo\nthree\nfour')
-      const result = await call('read', { file_path: 'a.txt', offset: 2, limit: 2 })
-      expect(text(result)).toContain('2: two')
-      expect(text(result)).toContain('3: three')
-      expect(text(result)).toContain('(Showing lines 2-3 of 4. Use offset=4 to continue.)')
-    })
-  })
-
-  describe('edit → disk', () => {
-    it('applies a unique literal replacement after a read', async () => {
-      await writeFile(join(dir, 'a.txt'), 'hello world')
-      await call('read', { file_path: 'a.txt' })
-      const result = await call('edit', { file_path: 'a.txt', old_string: 'world', new_string: 'there' })
-      expect(result.isError).toBe(false)
-      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('hello there')
-    })
-
-    it('rejects an edit before any read, leaving the file untouched', async () => {
-      await writeFile(join(dir, 'a.txt'), 'hello world')
-      const result = await call('edit', { file_path: 'a.txt', old_string: 'world', new_string: 'there' })
-      expect(result.isError).toBe(true)
-      expect(result.error).toMatchObject({ info: { code: 'FS_NOT_OBSERVED' } })
-      expect(text(result)).toBe(notObservedDiagnostic(join(dir, 'a.txt')))
-      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('hello world')
-    })
-
-    it('lets a WINDOWED read authorize an edit when the file is unchanged (freshness, not full-view)', async () => {
-      // A file with more lines than the read window; read only the first line.
-      const lines = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`)
-      await writeFile(join(dir, 'a.txt'), lines.join('\n'))
-      const read = await call('read', { file_path: 'a.txt', offset: 1, limit: 1 })
-      expect(read.isError).toBe(false)
-      expect(text(read)).toContain('(Showing lines 1-1 of 20')
-
-      // Editing a line OUTSIDE the window is authorized because the file is unchanged.
-      const result = await call('edit', { file_path: 'a.txt', old_string: 'line 12', new_string: 'LINE 12' })
-      expect(result.isError).toBe(false)
-      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe(lines.map(l => l === 'line 12' ? 'LINE 12' : l).join('\n'))
-    })
-
-    it('rejects an edit when the file changed since the windowed read (stale before matching)', async () => {
-      await writeFile(join(dir, 'a.txt'), 'hello world')
-      await call('read', { file_path: 'a.txt', offset: 1, limit: 1 })
-      await writeFile(join(dir, 'a.txt'), 'goodbye') // out-of-band change removes 'world'
-      const result = await call('edit', { file_path: 'a.txt', old_string: 'world', new_string: 'there' })
-      expect(result.isError).toBe(true)
-      expect(result.error).toMatchObject({ info: { code: 'FS_STALE_VERSION' } })
-      // The model-facing text names the remedy, not just the condition.
-      expect(text(result)).toContain('file changed since it was read')
-      expect(text(result)).toContain('re-read the file, then retry')
-    })
-
-    it('the stale remedy is actionable: re-reading the changed file unblocks the retried edit', async () => {
-      await writeFile(join(dir, 'a.txt'), 'hello world')
-      await call('read', { file_path: 'a.txt' })
-      await writeFile(join(dir, 'a.txt'), 'hello brave world') // out-of-band change
-      const stale = await call('edit', { file_path: 'a.txt', old_string: 'world', new_string: 'there' })
-      expect(stale.isError).toBe(true)
-      expect(stale.error).toMatchObject({ info: { code: 'FS_STALE_VERSION' } })
-      // Follow the remedy: re-read (refreshes the observed version), then retry.
-      expect((await call('read', { file_path: 'a.txt' })).isError).toBe(false)
-      const retried = await call('edit', { file_path: 'a.txt', old_string: 'world', new_string: 'there' })
-      expect(retried.isError).toBe(false)
-      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('hello brave there')
-    })
-
-    it('rejects an ambiguous match without replace_all', async () => {
-      await writeFile(join(dir, 'a.txt'), 'a a a')
-      await call('read', { file_path: 'a.txt' })
-      const result = await call('edit', { file_path: 'a.txt', old_string: 'a', new_string: 'b' })
-      expect(result.isError).toBe(true)
-      expect(result.error).toMatchObject({ info: { code: 'FS_AMBIGUOUS_EDIT' } })
-      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('a a a')
-    })
-
-    it('replaces all matches with replace_all', async () => {
-      await writeFile(join(dir, 'a.txt'), 'a a a')
-      await call('read', { file_path: 'a.txt' })
-      const result = await call('edit', { file_path: 'a.txt', old_string: 'a', new_string: 'b', replace_all: true })
-      expect(result.isError).toBe(false)
-      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('b b b')
-    })
-
-    it('supports a full write→edit cycle without an intervening read', async () => {
-      await call('write', { file_path: 'a.txt', content: 'one two' })
-      const result = await call('edit', { file_path: 'a.txt', old_string: 'two', new_string: 'three' })
-      expect(result.isError).toBe(false)
-      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('one three')
-    })
-  })
-
-  describe('the gate records only through the events (no method coupling)', () => {
-    it('a direct ctx.fs.readText records no observed-state, so a later edit rejects', async () => {
-      await writeFile(join(dir, 'a.txt'), 'hello world')
-      // Reach AROUND the tool — an explicit escape hatch for non-tool consumers.
-      await ctx.fs.readText(await ctx.fs.resolve('a.txt'))
-      // The model-facing edit still rejects: the read did not emit fs/observed.
-      const result = await call('edit', { file_path: 'a.txt', old_string: 'world', new_string: 'there' })
-      expect(result.isError).toBe(true)
-      expect(result.error).toMatchObject({ info: { code: 'FS_NOT_OBSERVED' } })
-    })
-  })
-
-  describe('deleted observed target', () => {
-    it('a failed reread records absence so write can safely recreate the file', async () => {
-      await writeFile(join(dir, 'a.txt'), 'original')
-      await call('read', { file_path: 'a.txt' })
-      await rm(join(dir, 'a.txt')) // out-of-band deletion
-
-      // The original positive observation still protects the first mutation.
-      const edit = await call('edit', { file_path: 'a.txt', old_string: 'original', new_string: 'x' })
-      expect(edit.isError).toBe(true)
-      expect(edit.error).toMatchObject({ info: { code: 'FS_STALE_VERSION' } })
-      const write = await call('write', { file_path: 'a.txt', content: 'premature' })
-      expect(write.isError).toBe(true)
-      expect(write.error).toMatchObject({ info: { code: 'FS_STALE_VERSION' } })
-
-      // A read-not-found is an authoritative negative observation for this
-      // owner. It still fails as a read, but changes the next write guard.
-      const reread = await call('read', { file_path: 'a.txt' })
-      expect(reread.isError).toBe(true)
-      expect(reread.error).toMatchObject({ info: { code: 'FS_NOT_FOUND' } })
-
-      // Absence never authorizes edit: there is no content/version to edit.
-      const retriedEdit = await call('edit', { file_path: 'a.txt', old_string: 'original', new_string: 'x' })
-      expect(retriedEdit.isError).toBe(true)
-      expect(retriedEdit.error).toMatchObject({ info: { code: 'FS_NOT_FOUND' } })
-
-      // The retried write uses createIfAbsent; the provider remains responsible
-      // for rejecting a concurrent creator at publication time.
-      const recovered = await call('write', { file_path: 'a.txt', content: 'fresh' })
-      expect(recovered.isError).toBe(false)
-      expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('fresh')
-    })
-  })
-
-  describe('stat budget', () => {
-    it('read stats once; write and edit never stat in the tool (the gate stats zero too)', async () => {
-      await writeFile(join(dir, 'a.txt'), 'hello world')
-      const statSpy = vi.spyOn(ctx.fs, 'stat')
-
-      // read: exactly one stat (type + size routing + observed version).
-      await call('read', { file_path: 'a.txt' })
-      expect(statSpy).toHaveBeenCalledTimes(1)
-
-      // edit (guarded, after the read): the gate supplies vObserved; the tool
-      // does not stat to manufacture a basis. CAS happens in editText's lock.
-      statSpy.mockClear()
-      const edited = await call('edit', { file_path: 'a.txt', old_string: 'world', new_string: 'there' })
-      expect(edited.isError).toBe(false)
-      expect(statSpy).not.toHaveBeenCalled()
-
-      // write (guarded replace, after the edit refreshed observed state): zero stat.
-      statSpy.mockClear()
-      const written = await call('write', { file_path: 'a.txt', content: 'fresh' })
-      expect(written.isError).toBe(false)
-      expect(statSpy).not.toHaveBeenCalled()
-      statSpy.mockRestore()
-    })
-
-    it('a missing read still stats once and its recovery write stats zero times', async () => {
-      const statSpy = vi.spyOn(ctx.fs, 'stat')
-      const missing = await call('read', { file_path: 'missing.txt' })
-      expect(missing.isError).toBe(true)
-      expect(missing.error).toMatchObject({ info: { code: 'FS_NOT_FOUND' } })
-      expect(statSpy).toHaveBeenCalledTimes(1)
-
-      statSpy.mockClear()
-      const created = await call('write', { file_path: 'missing.txt', content: 'fresh' })
-      expect(created.isError).toBe(false)
-      expect(statSpy).not.toHaveBeenCalled()
-      statSpy.mockRestore()
-    })
-  })
-})
-
-// --------------------------------------------------------------------------
-// BARE deployment: the tool suite WITHOUT the policy gate, as the shipped compositions run.
-// --------------------------------------------------------------------------
-describe('bare provider (no dsh-fs-observation-policy)', () => {
+describe('bare provider', () => {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'dsh-tool-fs-bare-'))
     ctx = new Context()
@@ -352,7 +69,7 @@ describe('bare provider (no dsh-fs-observation-policy)', () => {
     fiber = await ctx.plugin(ToolFs)
   })
 
-  it('read works (it never needed policy)', async () => {
+  it('read works', async () => {
     await writeFile(join(dir, 'a.txt'), 'alpha\nbeta')
     const result = await call('read', { file_path: 'a.txt' })
     expect(result.isError).toBe(false)
@@ -400,11 +117,11 @@ describe('bare provider (no dsh-fs-observation-policy)', () => {
     expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('hello there')
   })
 
-  it('edit of a MISSING target reports FS_STALE_VERSION even on the unguarded path', async () => {
+  it('edit of a MISSING target reports FS_STALE_VERSION', async () => {
     const result = await call('edit', { file_path: 'missing.txt', old_string: 'a', new_string: 'b' })
     expect(result.isError).toBe(true)
     expect(result.error).toMatchObject({ info: { code: 'FS_STALE_VERSION' } })
-    // Even without policy, the stale text carries the re-read remedy.
+    // The stale text carries the re-read remedy.
     expect(text(result)).toContain('file changed since it was read')
     expect(text(result)).toContain('re-read the file, then retry')
   })
@@ -441,7 +158,6 @@ describe('per-session cwd', () => {
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LocalFileSystem, { cwd: dir }) // config.cwd = dir, NOT sessionDir
-    await ctx.plugin(FsPolicy)
     fiber = await ctx.plugin(ToolFs)
   })
   afterEach(async () => { await rm(sessionDir, { recursive: true, force: true }) })
@@ -464,8 +180,6 @@ describe('per-session cwd', () => {
   })
 
   it('read + edit both resolve against the session cwd (end-to-end)', async () => {
-    // ONE session object across both calls — observed-state keys by owner
-    // identity, so read must record under the same owner the edit reads.
     const session = { header: { cwd: sessionDir } }
     await writeFile(join(sessionDir, 'code.txt'), 'alpha')
     expect((await callIn(session, 'read', { file_path: 'code.txt' })).isError).toBe(false)
@@ -476,10 +190,10 @@ describe('per-session cwd', () => {
 })
 
 // --------------------------------------------------------------------------
-// Abort-through-the-tool, tool-tier concurrency, and the fs/observed contract —
-// all through executeToolFixture() against the REAL backend + policy.
+// Abort-through-the-tool and the fs/observed contract — all through
+// executeToolFixture() against the REAL backend.
 // --------------------------------------------------------------------------
-describe('signal, concurrency, and the fs/observed contract', () => {
+describe('signal and the fs/observed contract', () => {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'dsh-tool-fs-'))
     ctx = new Context()
@@ -489,7 +203,6 @@ describe('signal, concurrency, and the fs/observed contract', () => {
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(LocalFileSystem, { cwd: dir })
-    await ctx.plugin(FsPolicy)
     fiber = await ctx.plugin(ToolFs)
   })
 
@@ -510,76 +223,10 @@ describe('signal, concurrency, and the fs/observed contract', () => {
     expect(write.error).toMatchObject({ info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH } })
     await expect(readFile(join(dir, 'new.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
 
-    // Read first (un-aborted, SAME session owner) so the edit clears the
-    // observation gate; then the registry skips the aborted edit before its body.
-    expect((await callOwned('read', { file_path: 'a.txt' })).isError).toBe(false)
     const edit = await callSig(AbortSignal.abort(), 'edit', { file_path: 'a.txt', old_string: 'hello', new_string: 'bye' })
     expect(edit.isError).toBe(true)
     expect(edit.error).toMatchObject({ info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH } })
     expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('hello') // unchanged
-  })
-
-  it('two concurrent edits of the same file, same session: one wins, one FS_STALE_VERSION', async () => {
-    await writeFile(join(dir, 'a.txt'), 'base value here')
-    expect((await callOwned('read', { file_path: 'a.txt' })).isError).toBe(false)
-    const captured = Promise.withResolvers<undefined>()
-    const versions: (FsVersion | undefined)[] = []
-    // Both guards must be captured before a successful edit refreshes the session's observed version.
-    const dispose = ctx.on('fs/edit-intent', async (_target, _actor, next) => {
-      const intent = await next()
-      versions.push(intent?.version)
-      if (versions.length === 2) captured.resolve(undefined)
-      await captured.promise
-      return intent
-    }, { prepend: true })
-    // An early tool failure must release any peer already waiting at the barrier.
-    const pending = [
-      callOwned('edit', { file_path: 'a.txt', old_string: 'base', new_string: 'ONE', replace_all: false }),
-      callOwned('edit', { file_path: 'a.txt', old_string: 'value', new_string: 'TWO', replace_all: false }),
-    ].map(pendingCall => pendingCall.finally(() => { captured.resolve(undefined) }))
-    try {
-      const results = await Promise.all(pending)
-      expect(versions).toHaveLength(2)
-      expect(versions[0]).toBeDefined()
-      expect(versions[1]).toBe(versions[0])
-      const errors = results.filter(r => r.isError)
-      expect(errors).toHaveLength(1)
-      expect(errors[0]?.error).toMatchObject({ info: { code: 'FS_STALE_VERSION' } })
-      // The world is consistent: exactly one edit landed.
-      const onDisk = await readFile(join(dir, 'a.txt'), 'utf8')
-      expect(onDisk === 'ONE value here' || onDisk === 'base TWO here').toBe(true)
-    } finally {
-      captured.resolve(undefined)
-      await Promise.allSettled(pending)
-      dispose()
-    }
-  })
-
-  it('a stale observed version from an older read fails closed at edit CAS', async () => {
-    await writeFile(join(dir, 'a.txt'), 'older content\n')
-    const target = await ctx.fs.resolve('a.txt')
-    const firstInfo = await ctx.fs.stat(target)
-    if (!firstInfo) throw new Error('expected first stat')
-
-    expect((await callOwned('read', { file_path: 'a.txt' })).isError).toBe(false)
-
-    await writeFile(join(dir, 'a.txt'), 'newer current content\n')
-    const secondInfo = await ctx.fs.stat(target)
-    if (!secondInfo) throw new Error('expected second stat')
-    expect(secondInfo.version).not.toBe(firstInfo.version)
-    expect((await callOwned('read', { file_path: 'a.txt' })).isError).toBe(false)
-
-    // Reproduce an older concurrent read winning the observation race.
-    ctx.emit('fs/observed', target, { kind: 'present', version: firstInfo.version }, { agent: { session } })
-
-    const edit = await callOwned('edit', {
-      file_path: 'a.txt',
-      old_string: 'newer',
-      new_string: 'edited',
-    })
-    expect(edit.isError).toBe(true)
-    expect(edit.error).toMatchObject({ info: { code: 'FS_STALE_VERSION' } })
-    expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('newer current content\n')
   })
 
   it('a throwing fs/observed listener surfaces as isError, but the mutation already hit disk', async () => {

@@ -7,13 +7,11 @@ import {
   CLAUDE_AGENT_SDK_PACKAGE,
   assertRuntimeLicenses,
   claudeDistributionFromManifest,
-  collectPythonDependencies,
   collectBundledPythonDependencies,
   isOwnerAuthorizedRuntime,
   isPermissive,
   type Manifest,
   manifestPatterns,
-  parsePyprojectRequirements,
   parseVendoredRows,
   render,
   tierExternalDeps,
@@ -34,14 +32,7 @@ describe('THIRD_PARTY_NOTICES.md', () => {
   }, async () => {
     const generated = await render()
     expect(generated).toContain('It depends on the third-party software listed below.')
-    expect(generated).toContain('| [`cross-spawn`](https://github.com/moxystudio/node-cross-spawn) | MIT |')
     expect(generated).not.toContain('https://github.com/git@')
-    expect(generated).toContain(`| [\`numpy\`](https://github.com/numpy/numpy) | ${primaryRuntimeLock.pythonPackages.numpy} | BSD-3-Clause |`)
-    expect(generated).toContain('## LibreOffice conversion kit')
-    expect(generated).toContain('Recipients must have access to those corresponding sources and notices.')
-    expect(generated.split('## Development-only npm dependencies')[0]).toContain('| [`chrome-devtools-frontend`]')
-    expect(generated.split('## Development-only npm dependencies')[0]).toContain('| [`@botiverse/oar`]')
-    expect(generated).toContain('third-party license and notice files supplied by the npm source')
     expect(readFileSync(resolve(root, 'THIRD_PARTY_NOTICES.md'), 'utf8'), 'stale notices — run `pnpm run gen-third-party-notices`').toBe(generated)
   })
 })
@@ -57,43 +48,6 @@ function workspace(entries: Record<string, Manifest>): { manifests: Map<string, 
 }
 
 describe('tierExternalDeps', () => {
-  it('discloses host-bundled OAR as runtime code and applies runtime license checks', () => {
-    const { manifests, names } = workspace({
-      'packages/experimental/subagent-oar/package.json': {
-        name: '@deepseek-ai/dsh-experimental-subagent-oar',
-        devDependencies: { '@botiverse/oar': '0.67.0', 'host-build-tool': '^1' },
-      },
-    })
-    const tiers = tierExternalDeps(manifests, names)
-    expect(tiers.get('@botiverse/oar')).toBe(true)
-    expect(tiers.get('host-build-tool')).toBe(false)
-    const dependencies = [{ name: '@botiverse/oar', license: 'GPL-3.0-only' }]
-      .filter(dependency => tiers.get(dependency.name))
-    expect(() => { assertRuntimeLicenses(dependencies) }).toThrow('@botiverse/oar (GPL-3.0-only)')
-    expect(() => { assertRuntimeLicenses([{ name: '@botiverse/oar', license: 'Apache-2.0' }]) }).not.toThrow()
-  })
-
-  it('keeps unrelated OAR development declarations out of runtime disclosure', () => {
-    const { manifests, names } = workspace({
-      'packages/experimental/unrelated/package.json': {
-        name: '@deepseek-ai/dsh-experimental-unrelated',
-        devDependencies: { '@botiverse/oar': '0.67.0' },
-      },
-    })
-    expect(tierExternalDeps(manifests, names).get('@botiverse/oar')).toBe(false)
-  })
-
-  it('rejects an OAR embedding owner that omits its required dependency declaration', () => {
-    const { manifests, names } = workspace({
-      'packages/experimental/subagent-oar/package.json': {
-        name: '@deepseek-ai/dsh-experimental-subagent-oar',
-        devDependencies: { 'host-build-tool': '^1' },
-      },
-    })
-    expect(() => tierExternalDeps(manifests, names))
-      .toThrow('@deepseek-ai/dsh-experimental-subagent-oar embeds @botiverse/oar but does not declare it')
-  })
-
   it('limits the LibreOffice exception to its reviewed package identity and MPL terms', () => {
     for (const name of [
       '@deepseek-ai/libreoffice-kit', '@deepseek-ai/libreoffice-kit-wasm',
@@ -281,123 +235,32 @@ describe('parseVendoredRows', () => {
   })
 })
 
-describe('parsePyprojectRequirements', () => {
-  it('reads the committed manifests', () => {
-    expect(parsePyprojectRequirements(readFileSync(resolve(root, 'python/sdk/pyproject.toml'), 'utf8'))).toContain('pydantic')
-  })
-
-  it('locates requirement arrays by TOML table, so author-named groups are not missed', () => {
-    expect(parsePyprojectRequirements([
-      '[build-system]',
-      'requires = ["hatchling>=1.24.0"]',
-      '',
-      '[project]',
-      'name = "not-a-requirement"',
-      'dependencies = ["pydantic>=2.12"]',
-      '',
-      '[project.optional-dependencies]',
-      'cli = ["click"]',
-      '',
-      '[dependency-groups]',
-      'docs = ["sphinx>=7"]',
-      '',
-      '[tool.hatch.build.targets.wheel]',
-      'packages = ["src/deepseek_harness"]',
-      '',
-      '[tool.pytest.ini_options]',
-      'testpaths = ["tests"]',
-    ].join('\n'))).toEqual(['hatchling', 'pydantic', 'click', 'sphinx'])
-  })
-
-  it('does not truncate an array at a bracket inside extras', () => {
-    expect(parsePyprojectRequirements('[project]\ndependencies = ["httpx[http2]", "requests"]\n'))
-      .toEqual(['httpx', 'requests'])
-  })
-
-  it('reads names whether or not requirements carry versions, extras, or markers', () => {
-    expect(parsePyprojectRequirements("[project]\ndependencies = [\"pydantic>=2.12\", \"requests\", \"httpx[http2]\", \"tomli ; python_version < '3.11'\", \"hatchling >= 1.24.0\"]\n"))
-      .toEqual(['pydantic', 'requests', 'httpx', 'tomli', 'hatchling'])
-  })
-
-  it('reads single-quoted TOML literals and rejects an unreadable requirement', () => {
-    expect(parsePyprojectRequirements("[project]\ndependencies = ['requests', \"pydantic>=2\"]\n")).toEqual(['requests', 'pydantic'])
-    expect(() => parsePyprojectRequirements('[project]\ndependencies = ["!!broken"]\n')).toThrow(/cannot read a distribution name/)
-  })
-
-  it('reads a multi-line array', () => {
-    expect(parsePyprojectRequirements('[project]\ndependencies = [\n  "pydantic>=2.12",\n  "typing-extensions",\n]\n'))
-      .toEqual(['pydantic', 'typing-extensions'])
-  })
-
-  it('obeys TOML comments, quoted keys, and escaped strings', () => {
-    expect(parsePyprojectRequirements([
-      '[project] # a legal header comment',
-      'dependencies = [',
-      '  "pydantic", # ] does not close the array',
-      '  # "old-package" is not a dependency',
-      '  "tomli; python_version < \'3.11\'",',
-      ']',
-      '',
-      '[dependency-groups]',
-      '"test.docs" = ["pytest"]',
-    ].join('\n'))).toEqual(['pydantic', 'tomli', 'pytest'])
-  })
-
-  it('accepts dependency-group includes and rejects unsupported requirement forms', () => {
-    expect(parsePyprojectRequirements('[dependency-groups]\nbase = ["pytest"]\nall = [{ include-group = "base" }]\n'))
-      .toEqual(['pytest'])
-    expect(() => parsePyprojectRequirements('[project]\ndependencies = "pytest"\n')).toThrow(/must be an array/)
-    expect(() => parsePyprojectRequirements('[dependency-groups]\ntest = [{ unknown = "pytest" }]\n')).toThrow(/unsupported requirement entry/)
-  })
-})
-
-describe('collectPythonDependencies', () => {
-  it('labels shared Python metadata in the Python-project context', () => {
-    const dependencies = collectPythonDependencies(['[project]\ndependencies = ["numpy", "pandas", "six", "tzdata"]\n'])
-    expect(dependencies.map(({ role }) => role)).toEqual(Array(4).fill('Python project dependency'))
-  })
-
-  it('excludes normalized local project names without exempting a third-party prefix', () => {
-    const pyprojects = [
-      '[project]\nname = "deepseek-harness-runtime-bin"\ndependencies = ["pydantic"]\n',
-      '[project]\nname = "deepseek-harness-sdk"\ndependencies = ["DeepSeek.Harness_Runtime-Bin", "deepseek-unrelated"]\n',
-    ]
-    expect(() => collectPythonDependencies(pyprojects)).toThrow(
-      'python dependency deepseek-unrelated is missing from PYTHON_METADATA',
-    )
-  })
-})
-
 describe('collectBundledPythonDependencies', () => {
   it('discloses the committed bundled Python closure with its exact locked versions', () => {
     const dependencies = collectBundledPythonDependencies(primaryRuntimeLock.pythonPackages)
     expect(dependencies).toHaveLength(Object.keys(primaryRuntimeLock.pythonPackages).length)
     expect(dependencies).toContainEqual({
-      name: 'pillow', version: primaryRuntimeLock.pythonPackages.Pillow,
-      license: 'MIT-CMU', repo: 'https://github.com/python-pillow/Pillow',
-    })
-    expect(dependencies).toContainEqual({
-      name: 'typing-extensions', version: primaryRuntimeLock.pythonPackages.typing_extensions,
-      license: 'PSF-2.0', repo: 'https://github.com/python/typing_extensions',
+      name: 'numpy', version: primaryRuntimeLock.pythonPackages.numpy,
+      license: 'BSD-3-Clause', repo: 'https://github.com/numpy/numpy',
     })
   })
 
   it('normalizes names while preserving pinned version strings', () => {
-    expect(collectBundledPythonDependencies({ 'typing_extensions': '4.16.0', 'Pillow': '12.3.0' }))
+    expect(collectBundledPythonDependencies({ 'python_dateutil': '2.9.0.post0', 'openpyxl': '3.1.5' }))
       .toEqual([
-        { name: 'pillow', version: '12.3.0', license: 'MIT-CMU', repo: 'https://github.com/python-pillow/Pillow' },
-        { name: 'typing-extensions', version: '4.16.0', license: 'PSF-2.0', repo: 'https://github.com/python/typing_extensions' },
+        { name: 'openpyxl', version: '3.1.5', license: 'MIT', repo: 'https://foss.heptapod.net/openpyxl/openpyxl' },
+        { name: 'python-dateutil', version: '2.9.0.post0', license: 'Apache-2.0 OR BSD-3-Clause', repo: 'https://github.com/dateutil/dateutil' },
       ])
   })
 
   it('rejects duplicate normalized distribution names with the same locked version', () => {
-    expect(() => collectBundledPythonDependencies({ typing_extensions: '4.16.0', 'typing.extensions': '4.16.0' }))
+    expect(() => collectBundledPythonDependencies({ 'python_dateutil': '2.9.0.post0', 'python.dateutil': '2.9.0.post0' }))
       .toThrow('duplicate normalized names')
   })
 
   it('rejects missing distribution metadata and conflicting normalized versions', () => {
     expect(() => collectBundledPythonDependencies({ missing: '1.0' })).toThrow('missing from PYTHON_METADATA')
-    expect(() => collectBundledPythonDependencies({ Pillow: '12.3.0', pillow: '12.4.0' })).toThrow('conflicting locked versions')
+    expect(() => collectBundledPythonDependencies({ numpy: '2.3.5', 'NumPy': '2.4.0' })).toThrow('conflicting locked versions')
   })
 
   it('applies the runtime license check to bundled Python distributions', () => {

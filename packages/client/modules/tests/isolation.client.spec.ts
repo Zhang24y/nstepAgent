@@ -3,9 +3,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import ScriptRealmRegistry, { type ScriptRealm, type ScriptRealmFactory } from '@deepseek-ai/dsh-client-script-realm/client'
-import * as iframeProvider from '@deepseek-ai/dsh-client-script-realm-iframe/client'
-import { IFrameScriptRealm } from '../../script-realm-iframe/src/client/iframe.ts'
-import { DocumentStyles } from '../../ui-renderer/src/client/styles/document-styles.ts'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { PackageRealms } from '../src/client/isolated-realms.ts'
 import { apply, createClientModuleSystem, parseBootManifest } from '../src/client/index.ts'
@@ -15,7 +12,6 @@ import type {
 
 const MODULES_ID = '@deepseek-ai/dsh-client-modules'
 const REGISTRY_ID = '@deepseek-ai/dsh-client-script-realm'
-const IFRAME_ID = '@deepseek-ai/dsh-client-script-realm-iframe'
 const BATCH_URL = 'plugins/batch'
 
 type Factory = ClientBundleRegistration['factory']
@@ -25,7 +21,7 @@ type Bundle = ((environment: string) => Factory) & Pick<ClientBundleRegistration
 const url = (id: string, rev = '0'): string => `plugins/??${id}/client.js&rev=${rev}`
 const chunkUrl = (id: string, fileName: string, rev = '0'): string => `plugins/${id}/${fileName}?rev=${rev}`
 const entry = (id: string, extra: Partial<WebBootEntry> = {}): WebBootEntry => ({ id, url: url(id, extra.rev), rev: '0', ...extra })
-const PROVIDERS = [entry(REGISTRY_ID), entry(IFRAME_ID)]
+const PROVIDERS = [entry(REGISTRY_ID)]
 
 /** Graph whose single application batch holds every entry that keeps its scripts in the Main Realm. */
 function graph(entries: readonly WebBootEntry[], rev = 'graph'): WebBootGraph {
@@ -315,17 +311,23 @@ async function start(modules: ReturnType<typeof system>['modules'], ctx = new Co
   return settling
 }
 
-/** Page Loader whose Realm registry and `iframe` provider are real entries; the provider creates recorded fake Realms. */
-async function page(initial: WebBootEntry[], bundles: Record<string, Bundle>, staticModules: ClientBundleRegistration[] = []) {
+/** Page Loader whose Realm registry is a real entry and whose fake `iframe` provider creates recorded Realms. */
+async function page(
+  initial: WebBootEntry[], bundles: Record<string, Bundle>, staticModules: ClientBundleRegistration[] = [],
+  behavior: Parameters<typeof realms>[2] = {},
+) {
   let current = initial
-  const provider = realms(bundles, () => current)
+  const provider = realms(bundles, () => current, behavior)
+  // The fake provider rides on the registry entry so it exists exactly while the registry does.
+  class RegistryWithProvider extends ScriptRealmRegistry {
+    constructor(ctx: Context) {
+      super(ctx)
+      ctx.effect(() => ctx.scriptRealms.register('iframe', { create: provider.factory }))
+    }
+  }
   const { modules, main, target } = system(initial, {
     ...bundles,
-    [REGISTRY_ID]: () => () => ({ default: ScriptRealmRegistry }),
-    [IFRAME_ID]: () => () => ({
-      inject: ['scriptRealms'],
-      apply(ctx: Context) { ctx.scriptRealms.register('iframe', { create: provider.factory }) },
-    }),
+    [REGISTRY_ID]: () => () => ({ default: RegistryWithProvider }),
   }, staticModules)
   onTestFinished(() => modules.dispose())
   const settling = await start(modules)
@@ -371,26 +373,23 @@ describe('Realm provider startup order', () => {
     const b = await page([entry('a', { isolation: 'script' }), entry('plain')], { a: mounting(mounted), plain: mounting(mounted) })
     expect(mounted).toEqual(['+main'])
     expect(b.modules.importError('a')?.message)
-      .toContain(`: script isolation needs the ${REGISTRY_ID} and ${IFRAME_ID} entries, and the Realm registry is not active (2 attempts)`)
+      .toContain(`: script isolation needs the ${REGISTRY_ID} entry, and the Realm registry is not active (2 attempts)`)
     expect(b.provider.created).toEqual([])
   })
 
-  it.each([
-    [IFRAME_ID, 'provider "iframe" is not registered'],
-    [REGISTRY_ID, 'Realm registry is not active'],
-  ])('rebuilds in the resident iframe after removing %s, but cannot acquire a new one', async (removed, message) => {
+  it('rebuilds in the resident iframe after removing the Realm registry, but cannot acquire a new one', async () => {
     const mounted: string[] = []
     const a = entry('a', { isolation: 'script' })
-    const remaining = PROVIDERS.filter(row => row.id !== removed)
     const b = await page([...PROVIDERS, a], { a: mounting(mounted) })
-    await b.sync([...remaining, a], 'without-provider')
+    await b.sync([a], 'without-provider')
     await b.modules.entries.reload('a', '1')
     expect(mounted).toEqual(['+a', '-a', '+a'])
     expect(b.provider.created.map(realm => realm.disposed)).toEqual([0])
-    await b.sync(remaining, 'removed')
+    await b.sync([], 'removed')
     expect(b.provider.created.map(realm => realm.disposed)).toEqual([1])
-    await b.sync([...remaining, a], 'new-installation')
-    expect(b.modules.entries.state.getSnapshot().failures.find(failure => failure.id === 'a')?.message).toContain(message)
+    await b.sync([a], 'new-installation')
+    expect(b.modules.entries.state.getSnapshot().failures.find(failure => failure.id === 'a')?.message)
+      .toContain('Realm registry is not active')
     expect(mounted).toEqual(['+a', '-a', '+a', '-a'])
     expect(b.main).not.toContain(url('a'))
   })
@@ -497,111 +496,43 @@ describe('page-local placement and code replacement', () => {
     expect(mounted).toEqual(['+main'])
   })
 
-  it('keeps the same physical iframe and globals across successful and failed code rebuilds until eviction', async () => {
+  it('rejects a dependency import whose package is removed while its script is in flight, and records no error', async () => {
     const mounted: string[] = []
-    let offline = false
-    let loadLate!: () => Promise<unknown>
-    const entries = [...PROVIDERS, entry('a', { isolation: 'script' }), entry('consumer', { external: ['a'] })]
-    const bundles: Record<string, Bundle> = {
-      [REGISTRY_ID]: () => () => ({ default: ScriptRealmRegistry }),
-      [IFRAME_ID]: () => () => iframeProvider,
-      a: (environment) => {
-        if (offline) throw new Error('download failed')
-        return (require) => {
-          loadLate = () => require.async('./client.late.js')
-          return mounting(mounted)(environment)(require)
-        }
-      },
-      consumer: () => (require) => { require('a'); return { apply() {} } },
-      'a/client.late.js': Object.assign(reporting(), { meta: () => ({ stylesheets: { 'late.css': { text: () => '.late { color: blue }' } } }) }),
-    }
-    const { modules } = system(entries, bundles)
-    // jsdom does not fetch external scripts. The provider still owns the actual iframe, document and Window.
-    const windows: Window[] = []
-    vi.spyOn(IFrameScriptRealm.prototype, 'execute').mockImplementation(async function (this: IFrameScriptRealm, script) {
-      await Promise.resolve()
-      windows.push(this.window)
-      deliver(Reflect.get(this.window, '__ModuleLoader__') as ClientModuleLoaderTarget, script.url, this.id, entries, bundles)
-    })
-    onTestFinished(() => modules.dispose())
-    await start(modules)
-    const frame = document.querySelector<HTMLIFrameElement>('iframe[data-realm]')!
-    const resident = frame.contentWindow!
-    const marker = {}
-    Reflect.set(resident, 'packageState', marker)
-    await modules.entries.sync(graph([...PROVIDERS, entry('a'), entry('consumer', { external: ['a'] })]))
-    await modules.entries.reload('a', '1')
-    expect(mounted).toEqual(['+a', '-a', '+a'])
-    expect(document.querySelector('iframe[data-realm]')).toBe(frame)
-    expect(frame.contentWindow).toBe(resident)
-    expect(Reflect.get(resident, 'packageState')).toBe(marker)
-    const active = [...mounted]
-    const styles = new DocumentStyles(document.head, modules)
-    onTestFinished(() => { styles.dispose() })
-    styles.mount()
-    const lateStyle = () => document.head.querySelector('style[data-plugin="a"][data-path="late.css"]')
-    offline = true
-    await expect(modules.entries.reload('a', '2')).rejects.toThrow('download failed')
-    await loadLate()
-    const late = modules.loadCache.get('a/client.late.js')!
-    const style = lateStyle()
-    expect(style?.isConnected).toBe(true)
-    await expect(modules.entries.reload('a', '3')).rejects.toThrow('download failed')
-    expect(mounted).toEqual(active)
-    expect([...modules.activeRecords()]).toContain(late)
-    expect(lateStyle()).toBe(style)
-    expect(document.querySelectorAll('iframe[data-realm]')).toHaveLength(1)
-    expect(windows.every(win => win === resident)).toBe(true)
-    await modules.entries.sync(graph([...PROVIDERS, entry('consumer')]))
-    expect(frame.isConnected).toBe(true) // the running consumer still holds its require('a') exports
-    await modules.entries.sync(graph(PROVIDERS))
-    expect([...modules.activeRecords()]).not.toContain(late)
-    expect(lateStyle()).toBeNull()
-    expect(frame.isConnected).toBe(false)
-    expect(document.querySelector('iframe[data-realm]')).toBeNull()
-    offline = false
-    await modules.entries.sync(graph(entries))
-    const reinstalled = document.querySelector<HTMLIFrameElement>('iframe[data-realm]')!
-    expect(reinstalled).not.toBe(frame)
-    expect(Reflect.get(reinstalled.contentWindow!, 'packageState')).toBeUndefined()
-  })
-
-  it('does not retry an in-flight dependency import into an orphan iframe after both packages are removed', async () => {
-    const mounted: string[] = []
+    const offline = new Error('download failed')
+    const held = Promise.withResolvers<undefined>()
+    let abortHeld: ((error: Error) => void) | undefined
+    const transports: Array<'deliver' | 'fail' | 'hold'> = ['deliver', 'fail', 'fail', 'hold']
     let importA!: () => Promise<unknown>
-    const entries = [...PROVIDERS, entry('a', { isolation: 'script' }), entry('b', { external: ['a'] })]
-    const bundles = {
-      [REGISTRY_ID]: () => () => ({ default: ScriptRealmRegistry }),
-      [IFRAME_ID]: () => () => iframeProvider,
+    const b = await page([...PROVIDERS, entry('a', { isolation: 'script' }), entry('consumer', { external: ['a'] })], {
       a: mounting(mounted),
-      b: (environment: string): Factory => (require) => {
+      consumer: environment => (require) => {
         importA = () => require.async('a')
         return mounting(mounted)(environment)(require)
       },
-    }
-    const { modules } = system(entries, bundles)
-    onTestFinished(() => modules.dispose())
-    const offline = new Error('download failed')
-    const attempts = vi.spyOn(IFrameScriptRealm.prototype, 'execute')
-      .mockImplementationOnce(function (this: IFrameScriptRealm, script) {
-        deliver(Reflect.get(this.window, '__ModuleLoader__') as ClientModuleLoaderTarget, script.url, this.id, entries, bundles)
-        return Promise.resolve()
-      }).mockRejectedValueOnce(offline).mockRejectedValueOnce(offline)
-    await start(modules)
-    await expect(modules.entries.reload('a', '1')).rejects.toThrow('download failed')
-    const pending = importA().catch((error: unknown) => error)
-    // jsdom holds the real script element until the iframe provider cancels it during removal.
-    await vi.waitFor(() => {
-      const frame = document.querySelector<HTMLIFrameElement>('iframe[data-realm="a"]')
-      expect(frame?.contentDocument?.querySelector('script')).toBeTruthy()
+    }, [], {
+      // The entry arrives, the rebuilt bundle fails on both attempts, and the next transport stays in flight.
+      execute: async () => {
+        const transport = transports.shift()
+        if (transport === 'deliver') return
+        if (transport === 'fail') throw offline
+        if (transport !== 'hold') throw new Error('unexpected script transport')
+        held.resolve(undefined)
+        await new Promise<undefined>((_, reject) => { abortHeld = reject })
+      },
+      // A released Realm cancels the script it is still executing.
+      dispose: async () => { abortHeld?.(offline) },
     })
-    attempts.mockRejectedValue(offline)
-    await modules.entries.sync(graph(PROVIDERS))
-    expect(await pending).toBeInstanceOf(Error)
-    expect(attempts.mock.calls.map(([script]) => script.url)).toEqual([url('a'), url('a', '1'), url('a', '1'), url('a', '1')])
-    expect(modules.importError('a')).toBeUndefined()
+
+    await expect(b.modules.entries.reload('a', '1')).rejects.toThrow('download failed')
+    const pending = importA().catch((error: unknown) => error)
+    await held.promise
+    await b.sync(PROVIDERS, 'removed')
+
+    expect(await pending).toMatchObject({ message: 'client-modules: package "a" was removed before its script could load' })
+    expect(b.provider.created.map(realm => [realm.id, realm.executed, realm.disposed]))
+      .toEqual([['a', [url('a'), url('a', '1'), url('a', '1'), url('a', '1')], 1]])
+    expect(b.modules.importError('a')).toBeUndefined()
     expect(mounted.sort()).toEqual(['+a', '+main', '-a', '-main'])
-    expect([...modules.activeRecords()].filter(record => ['a', 'b'].includes(record.ownerId))).toEqual([])
-    expect(document.querySelectorAll('iframe[data-realm]')).toHaveLength(0)
+    expect([...b.modules.activeRecords()].filter(record => ['a', 'consumer'].includes(record.ownerId))).toEqual([])
   })
 })

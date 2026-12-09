@@ -1,6 +1,5 @@
 /** Host catalog, durable projection caches, and explicitly retained Client instances. */
 
-import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import { SessionSeq, type SessionId, type SessionSeqCursor } from '@deepseek-ai/dsh-session/types'
 import type { SessionProjectionMap, SessionProjectionViewValues } from '@deepseek-ai/dsh-session-projection/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
@@ -25,7 +24,7 @@ import { Notifier } from './notifier.ts'
 import { ProjectionValueStore } from './projection-store.ts'
 import { Session } from './session.ts'
 import type { SessionRemotes } from './remotes.ts'
-import type { SessionTarget } from '../contract/sessions.ts'
+import type { SessionChildAddress, SessionTarget } from '../contract/sessions.ts'
 
 function sessionSeqCursor(value: number): SessionSeqCursor {
   return value === -1 ? -1 : SessionSeq(value)
@@ -112,7 +111,7 @@ export class SessionManager {
   private listInflight: Promise<void> | null = null
   /** Active list request's mutation log; its identity also fences completion after reconnect. */
   private listMutations: SessionListMutation[] | null = null
-  private readonly addresses = new Map<SessionId, SubagentAddress>()
+  private readonly addresses = new Map<SessionId, SessionChildAddress>()
   private readonly projectionLoads = new Map<SessionId, ProjectionLoad>()
   private readonly projectionInflight = new Map<SessionId, ProjectionInflight>()
 
@@ -154,23 +153,12 @@ export class SessionManager {
   /**
    * Resolve an address for breadcrumb navigation without retaining transport authority.
    * @param sessionId - possible child id in received Session metadata.
-   * @returns A retained address, then a catalog address, then an unknown-mode address
-   *   from a listed subagent header; undefined without that evidence.
+   * @returns a retained address, else an unknown-mode address from a listed child header;
+   *   undefined without that evidence.
    */
-  subagentAddress(sessionId: SessionId): SubagentAddress | undefined {
+  subagentAddress(sessionId: SessionId): SessionChildAddress | undefined {
     const retained = this.addresses.get(sessionId)
     if (retained !== undefined) return retained
-    for (const parentSessionId of this.projectionStores.keys()) {
-      const child = this.projectionStores.get(parentSessionId)?.values().subagentCatalog
-        ?.find(entry => entry.id === sessionId)
-      if (child !== undefined && child.mode !== 'external') {
-        return {
-          parentSessionId,
-          childSessionId: sessionId,
-          mode: child.mode,
-        }
-      }
-    }
     const summary = this.summaries.find(summary => summary.sessionId === sessionId)
     if (summary?.origin !== 'subagent' || summary.parentSessionId === undefined) return undefined
     return {
@@ -252,18 +240,8 @@ export class SessionManager {
         session.handleBlank(this.effectiveBlank(summary))
         session.handleRunning(summary.running)
       } else {
-        const address = this.addresses.get(sessionId)
-        const child = address === undefined ? undefined : this.projectionStores.get(address.parentSessionId)?.values().subagentCatalog
-          ?.find(entry => entry.id === sessionId)
-        if (child !== undefined && child.mode !== 'external') {
-          // A catalogued child exists only after its delegated session has
-          // durable history, even though child rows do not carry `blank`.
-          session.handleBlank(false)
-          session.handleRunning(false)
-        } else {
-          // Retained metadata may have notified before this Session existed.
-          session.handleBlank(true)
-        }
+        // Retained metadata may have notified before this Session existed.
+        session.handleBlank(true)
       }
     }
     return session
@@ -609,7 +587,7 @@ export class SessionManager {
   }
 
   /**
-   * Read cached projection values for a Session that may exist only in a loaded subagent catalog.
+   * Read cached projection values for a Session that may exist only in the list.
    * @param sessionId - Session whose control or history baseline supplied projections.
    * @returns current values, or undefined before any projection store exists.
    */
@@ -691,10 +669,7 @@ export class SessionManager {
       : { kind: 'remove', sessionId })
     if (durableSubagent) this.sessions.get(sessionId)?.handleRunning(false)
     else this.sessions.get(sessionId)?.handleRemoved()
-    const catalog = this.projectionStores.get(sessionId)?.values().subagentCatalog
-    if (!durableSubagent && (catalog === undefined || catalog.length === 0)) {
-      this.projectionStores.delete(sessionId)
-    }
+    if (!durableSubagent) this.projectionStores.delete(sessionId)
     this.pruneEngagement(sessionId, this.retainedIds(this.summaries))
     this.projectionInflight.get(sessionId)?.controller.abort()
     this.projectionInflight.delete(sessionId)

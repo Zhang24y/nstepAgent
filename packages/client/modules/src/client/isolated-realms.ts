@@ -4,10 +4,9 @@ import type {
 } from '@deepseek-ai/dsh-client-script-realm/client'
 import type { BootModuleRow } from './manifest.ts'
 
-/** Ordinary Loader rows whose activation supplies the iframe provider at cold boot. */
+/** Ordinary Loader rows whose activation supplies the Realm registry at cold boot. */
 export const ISOLATED_REALM_PROVIDER_ROWS: readonly string[] = [
   '@deepseek-ai/dsh-client-script-realm',
-  '@deepseek-ai/dsh-client-script-realm-iframe',
 ]
 
 interface Frame {
@@ -94,7 +93,7 @@ export class PackageRealms implements ScriptRealmRegistryHost {
 
   private async create(options: ScriptRealmCreateOptions): Promise<ScriptRealm> {
     const registry = this.registry
-    if (!registry) throw new Error(`client-modules: script isolation needs the ${ISOLATED_REALM_PROVIDER_ROWS.join(' and ')} entries, and the Realm registry is not active`)
+    if (!registry) throw new Error(`client-modules: script isolation needs the ${ISOLATED_REALM_PROVIDER_ROWS.join(' and ')} entry, and the Realm registry is not active`)
     return await registry.create('iframe', options)
   }
 

@@ -96,7 +96,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-顺序为 `0` 的 `deployment:persona-prefix` 段承载此行的 `prefix`；顺序为 `10200` 的 `deployment:persona-suffix` 段在第一方指导之后承载其 `suffix`。二者都替换部署默认值并解析提示词变量。完整模式仅选择渲染后的前缀进行准入；进入或退出该模式时追加通知以替代此前指令。此前系统消息保留原位置，直到压缩。默认仍启用运行时上下文。设置 `includeRuntimeContext: false` 后，当前工作目录和子代理身份等必需上下文仍保留，可选上下文被省略。
+顺序为 `0` 的 `deployment:persona-prefix` 段承载此行的 `prefix`；顺序为 `10200` 的 `deployment:persona-suffix` 段在第一方指导之后承载其 `suffix`。二者都替换部署默认值并解析提示词变量。完整模式仅选择渲染后的前缀进行准入；进入或退出该模式时追加通知以替代此前指令。此前系统消息保留原位置，直到压缩。默认仍启用运行时上下文。设置 `includeRuntimeContext: false` 后，可选的运行时上下文被省略；标记为必需的条目仍保留。
 
 #### Token 影响
 

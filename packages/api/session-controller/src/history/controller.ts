@@ -38,7 +38,7 @@ export class HistoryController {
   async events(request: SessionPageRequest, signal: AbortSignal): Promise<SessionEventsPage> {
     const spec = resolveHistoryRequest(request)
     try {
-      return await this.usingObservation({ sessionId: addressId(request.address), projection: request.address.kind === 'subagent' }, signal, (observation) => {
+      return await this.usingObservation({ sessionId: addressId(request.address), projection: false }, signal, (observation) => {
         validateObservationAddress(request.address, observation)
         return history(observation, spec)
       })
@@ -197,11 +197,11 @@ export class HistoryController {
 /**
  * Validate an Address against the exact read used by a Controller.
  * @param address - caller-supplied Session address.
- * @param observation - borrowed read; subagent addresses require projections.
+ * @param observation - borrowed read.
  */
 export function validateObservationAddress(address: SessionAddress, observation: SessionObservation): void {
   if (observation.header.cwd === undefined) rejectNotFound(address)
-  validateAddress(address, observation.header, observation.inheritedEventCount, observation.projections)
+  validateAddress(address, observation.header)
 }
 
 /**

@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/bundle/nstep-app/README.md
 /:
-  en: c46428bd0d365d73
-  zh: f933b4a013fce669
+  en: f1b55cffe78d2500
+  zh: 58141f2c13780623
 /deepseek-ai-dsh-nstep-app:
   en: 95e31a323c5b53c4
   zh: 7064f501b321c8e9
 /deepseek-ai-dsh-nstep-app/summary:
-  en: c7d0087840f72d39
-  zh: 8b548d2d12eeebb7
+  en: af431b0cf02d5397
+  zh: ef674dfa65400961
 /deepseek-ai-dsh-nstep-app/table-of-contents:
   en: d152484eb41ac6b4
   zh: f14f34fce35a8d90
@@ -18,11 +18,11 @@
   en: f4c17c8cae107abc
   zh: 5e6bcd9b7ba975bd
 /deepseek-ai-dsh-nstep-app/understand-the-implementation:
-  en: 44713946a1dcc333
-  zh: a2147176faa99d55
+  en: 2790594d05d83345
+  zh: d05e0727f16de74f
 /deepseek-ai-dsh-nstep-app/understand-the-implementation/source-map:
-  en: 491cae4d95b74436
-  zh: 95734aaeeb4d60cb
+  en: 3621332cc18eadf0
+  zh: c8d0b6dfd2ee843e
 /deepseek-ai-dsh-nstep-app/further-exploration:
   en: c05b989ea8483676
   zh: 65c26aceae2e3e62
@@ -42,8 +42,8 @@
   en: e74951cab919c2be
   zh: 628f031de7bc17c0
 /deepseek-ai-dsh-nstep-app/known-limitations-and-deferred-work:
-  en: 510aaaa9ec6439b1
-  zh: 585dab8ed1cd03e3
+  en: 14a6872597f2d1e7
+  zh: 1d49ceb2602461f7
 /deepseek-ai-dsh-nstep-app/known-limitations-and-deferred-work/dev-note:
   en: e03b15818ccc6efd
   zh: bd1ded036ea5449d

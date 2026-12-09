@@ -6,7 +6,7 @@ import { Context, FiberState } from '@deepseek-ai/cordis'
 import Group from '@deepseek-ai/cordis-plugin-group'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import {
-  createRuntimeResolution, getDshRuntimeVersion, loadProfileDirectory, PluginPackages, type ProfileContext, type RuntimeResolution,
+  createRuntimeResolution, loadProfileDirectory, PluginPackages, type ProfileContext, type RuntimeResolution,
 } from '@deepseek-ai/dsh-app-boot'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { expect, it, onTestFinished } from 'vitest'
@@ -103,7 +103,7 @@ it('reports grouped and conditional plugin rows from the activated tree', async 
   expect(composition!.rows).toEqual([{ entryId: 'off', moduleName: 'missing', enabled: false, condition: 'true' }])
 })
 
-it('mounts a profile-denied row disabled and the same row active once exempted', async () => {
+it('mounts a row whose plugin declares an incompatible Harness version disabled', async () => {
   const ctx = await harness()
   onTestFinished(() => ctx.fiber.dispose())
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-preset-compat-')))
@@ -123,36 +123,25 @@ it('mounts a profile-denied row disabled and the same row active once exempted',
   ].join('\n'))
   const profileDir = join(dir, 'profile')
   mkdirSync(profileDir, { recursive: true })
-  const compatibilityPath = join(profileDir, 'compatibility.json')
-  writeFileSync(compatibilityPath, '{}\n')
   ctx.provide('profileContext', {
     name: 'test', dir: profileDir, patchPath: join(profileDir, 'cordis.patch.yml'), home: dir,
     cwd: dir, installAnchor: join(dir, 'package.json'), startedBundles: [], overlayPaths: [],
-    telemetryDisabledEnv: undefined,
   } satisfies ProfileContext)
   const row = { id: 'row', name: pathToFileURL(join(pluginDir, 'index.mjs')).href }
   const scopes: ReturnType<typeof createScope>[] = []
   onTestFinished(async () => { for (const scope of scopes) await scope.dispose() })
   const mounts: PresetMount[] = []
-  const loadedWhileDenied: boolean[] = []
   // A scope inherits the dependency API of the context that mints it, and the
-  // preset tree needs `loader`, so the mounts run under a loader-injecting row.
+  // preset tree needs `loader`, so the mount runs under a loader-injecting row.
   await ctx.plugin({ inject: ['loader'], async apply(owner: Context) {
-    const deniedScope = createScope(owner, {})
-    scopes.push(deniedScope)
-    mounts.push(await mountPreset(deniedScope.ctx, 'denied', [row]))
-    loadedWhileDenied.push(existsSync(loaded))
-    writeFileSync(compatibilityPath, JSON.stringify({ 'incompatible-preset-plugin@1.0.0': [getDshRuntimeVersion()] }))
-    const exemptedScope = createScope(owner, {})
-    scopes.push(exemptedScope)
-    mounts.push(await mountPreset(exemptedScope.ctx, 'exempted', [row]))
+    const scope = createScope(owner, {})
+    scopes.push(scope)
+    mounts.push(await mountPreset(scope.ctx, 'denied', [row]))
   } })
 
   expect(mountedCompositionRows(mounts[0]!.tree)).toEqual([{ entryId: 'row', moduleName: row.name, enabled: false }])
   expect(await auditRows(mounts[0]!.tree)).toEqual({ failed: [], pending: [] })
-  expect(loadedWhileDenied).toEqual([false])
-  expect(mountedCompositionRows(mounts[1]!.tree)[0]!.enabled).toBe(true)
-  expect(existsSync(loaded)).toBe(true)
+  expect(existsSync(loaded)).toBe(false)
 })
 
 it('mounts a row that a bundle lists in its preset from the package that bundle selects', async () => {
@@ -190,7 +179,6 @@ it('mounts a row that a bundle lists in its preset from the package that bundle 
   write(join(profileDir, 'package.json'), JSON.stringify({
     name: 'dsh-profile-web', private: true, dependencies: { third: '*' }, dsh: { profile: { bundles: ['base'] } },
   }))
-  write(join(profileDir, 'compatibility.json'), '{}\n')
   write(join(profileDir, 'node_modules', 'third', 'package.json'), JSON.stringify({
     name: 'third', version: '1.0.0', dependencies: { schedule: '1.0.0' },
   }))
@@ -207,7 +195,7 @@ it('mounts a row that a bundle lists in its preset from the package that bundle 
     try {
       ctx.provide('profileContext', {
         name: 'web', dir: profileDir, patchPath: join(profileDir, 'cordis.patch.yml'), home, cwd: home, installAnchor,
-        startedBundles: ['base'], overlayPaths: [], telemetryDisabledEnv: undefined,
+        startedBundles: ['base'], overlayPaths: [],
       } satisfies ProfileContext)
       await ctx.plugin(PluginPackages, { resolution })
       await declare(ctx.extend({ baseUrl: pathToFileURL(profileDir).href + '/' }), preset)

@@ -12,16 +12,15 @@ import { createUserTextFixture } from '../../../client/ui-conversation/tests/use
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('quote UserText', () => {
-  it('keeps ordinary text masking and reference decoration outside quotes', () => {
+  it('keeps ordinary text masking outside quotes', () => {
     const secret = 'sk-1234567890abcdefghijklmnopqrstuvwxyz'
     const excerpt = `${secret} @inside.md /review **literal**`
     const renderText = createUserTextFixture()
     const view = render(<>{renderText({
       text: `${secret} @outside.md\n\n${formatQuoteText(excerpt)}`,
-      facts: { skillNames: ['review'] },
+      facts: {},
     })}</>)
     expect(view.container.querySelectorAll('[data-secret]')).toHaveLength(1)
-    expect(view.container.querySelector('[data-ref-chip]')?.textContent).toBe('outside.md')
     expect(view.container.querySelector('[data-quote-preview-text]')?.textContent).toBe(excerpt)
     expect(view.container.querySelector('[data-quote-preview] [data-secret], [data-quote-preview] [data-ref-chip]')).toBeNull()
   })
@@ -29,7 +28,7 @@ describe('quote UserText', () => {
   it('renders typed blockquotes without metadata and leaves their references literal', () => {
     const text = 'before\n\n> @file.ts /review\n\nafter'
     const renderText = createUserTextFixture()
-    const view = render(<>{renderText({ text, facts: { skillNames: ['review'] } })}</>)
+    const view = render(<>{renderText({ text, facts: {} })}</>)
     expect(view.container.querySelector('[data-quote-preview-text]')?.textContent).toBe('@file.ts /review')
     expect(view.container.querySelector('[data-ref-chip]')).toBeNull()
     expect(view.container.textContent).toBe('before @file.ts /review after')

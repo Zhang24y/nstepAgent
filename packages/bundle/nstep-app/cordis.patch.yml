@@ -2,9 +2,9 @@
 # browser application. The `nstep` profile applies it after the patch files of
 # dsh-base and the Web application.
 #
-# Three kinds of rows live here: the learning agent's own rows, the rows of the
-# coding-agent product that the learning product does not show or run, and the
-# configuration the learning product needs.
+# Two kinds of rows live here: the learning agent's own rows, and the
+# configuration the learning product needs. The two bundles below it carry only
+# what this product runs; a row it does not run is not in the repository.
 #
 # A patch replaces the targeted row's whole `config`, so each row below restates
 # every key it owns.
@@ -122,206 +122,14 @@
     contextMeter: false
     attachments: false
 
-# Replies are read, not inspected: tool calls fold behind one row per turn and
-# no usage figures appear. (The settings rows for both are shadowed by the
-# learning UI, so these values are what every learner sees.)
+# Replies are read, not inspected: tool calls fold behind one row per turn.
+# (The settings row for it is shadowed by the learning UI, so this value is
+# what every learner sees.)
 - id: ui-chat
   config:
     transcriptView: compact
-    performanceUsage: compact
 
-# ── rows of the coding-agent product the learning product does not run ───────
-#
-# Disabled rather than deleted, so a later layer can switch one back on.
-
-# Plugin installation, inventory, and market.
-- id: plugin-manager
-  disabled: true
-- id: plugin-inventory
-  disabled: true
-- id: ui-plugin-manager
-  disabled: true
-- id: upstream-skills
-  disabled: true
-
-# Account sign-in, telemetry, and the request fields that send session content
-# or the installed-package list to a vendor.
-- id: deepseek-account
-  disabled: true
-- id: deepseek-auth
-  disabled: true
-- id: ui-settings-account
-  disabled: true
-- id: ui-account-notifications
-  disabled: true
-- id: session-telemetry-otel
-  disabled: true
-- id: session-log-deepseek
-  disabled: true
-
-# The desktop shell starts this composition under the `desktop` profile name, and the browser application
-# switches its own collection rows on for that name. The learning product reports usage to no one.
-- id: desktop-product-telemetry
-  disabled: true
-- id: product-analytics
-  disabled: true
-- id: plugin-package-inventory-deepseek
-  disabled: true
-- id: otel
-  disabled: true
-
-# The vendor-specific model adapters and web services; models are reached
-# through the routes configured on the Models page.
-- id: llm-deepseek
-  disabled: true
-- id: llm-deepseek-account
-  disabled: true
-- id: deepseek-llm-api-extensions
-  disabled: true
-- id: web-search-deepseek
-  disabled: true
-- id: web-deepseek-api
-  disabled: true
-- id: web-fetch-http
-  disabled: true
-- id: web
-  disabled: true
-
-# The learning service titles every conversation itself: the goal dialogue or
-# the step it belongs to. No model call invents a title.
-- id: session-title-llm
-  disabled: true
-
-# Delegation, teams, schedules, jobs, workflows, plans, and the coding-agent
-# goal surface.
-- id: tool-agent-team
-  disabled: true
-- id: subagent-model-selection-settings
-  disabled: true
-- id: subagent
-  disabled: true
-- id: agent-team
-  disabled: true
-- id: subagent-spawn-in-process
-  disabled: true
-- id: subagent-fork-in-process
-  disabled: true
-- id: workflow-ptc
-  disabled: true
-- id: goal
-  disabled: true
-- id: goal-round-driver
-  disabled: true
-- id: schedule
-  disabled: true
-- id: jobs
-  disabled: true
-- id: job-controller
-  disabled: true
-- id: skill
-  disabled: true
-- id: skill-filesystem
-  disabled: true
-
-# Feedback on answers, office documents, and the harness self-inspection context.
-- id: message-feedback
-  disabled: true
-- id: command-feedback
-  disabled: true
-- id: office-kit
-  disabled: true
-- id: workspace-dependencies
-  disabled: true
-- id: skill-office
-  disabled: true
-- id: harness-dev-context
-  disabled: true
-- id: mcp-account
-  disabled: true
-- id: terminal-controller
-  disabled: true
-
-# Open-with surfaces. File saving stays: the learning data page keeps a backup through it, and on Desktop
-# that asks where.
-- id: open-in-app
-  disabled: true
-- id: ui-open-in-app
-  disabled: true
-- id: deliverable-file-references
-  disabled: true
-- id: ui-deliverables
-  disabled: true
-- id: workspace-changes
-  disabled: true
-
-# Recommendation cards.
-- id: action-cards
-  disabled: true
-- id: client-ui-action-cards
-  disabled: true
-- id: creation-recommendations
-  disabled: true
-- id: client-ui-creation-recommendations
-  disabled: true
-- id: plugin-recommendations
-  disabled: true
-- id: client-ui-plugin-recommendations
-  disabled: true
-
-# Browser pages and panels of the coding-agent product.
-#
-# ui-sidebar-right stays mounted: the Conversation's chat renderer requires the
-# service it provides. Its column and header control are shadowed instead: the
-# learning status column registers into the same two seats at a lower priority.
-- id: ui-connector-account
-  disabled: true
-- id: ui-sidebar-documentpreview
-  disabled: true
-- id: ui-sidebar-terminal
-  disabled: true
-- id: ui-sidebar-files
-  disabled: true
-- id: ui-cordis
-  disabled: true
-- id: cordis-client-runner
-  disabled: true
-- id: ui-workflow-run
-  disabled: true
-- id: ui-skill
-  disabled: true
-- id: ui-agent-team
-  disabled: true
-- id: ui-subagent
-  disabled: true
-- id: ui-reference
-  disabled: true
-- id: ui-jobs
-  disabled: true
-- id: ui-schedule
-  disabled: true
-- id: ui-session-panel
-  disabled: true
-- id: ui-goal
-  disabled: true
-- id: ui-message-feedback
-  disabled: true
-- id: ui-agent-preset
-  disabled: true
-- id: entry-customization
-  disabled: true
-- id: ui-settings-session-log
-  disabled: true
-- id: ui-settings-shell
-  disabled: true
-- id: ui-settings-agent-loop
-  disabled: true
-- id: ui-settings-subagent
-  disabled: true
-- id: ui-settings-web-search
-  disabled: true
-- id: ui-plan
-  disabled: true
-- id: ui-trajectory
-  disabled: true
-- id: ui-attachment
-  disabled: true
+# The right Sidebar (ui-sidebar-right) stays mounted: the Conversation's chat
+# renderer requires the service it provides. Its column and header control are
+# shadowed instead: the learning status column registers into the same two
+# seats at a lower priority.

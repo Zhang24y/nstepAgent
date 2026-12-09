@@ -391,7 +391,6 @@ describe('docsPages locale routes', () => {
   it('projects the audited tutorial entry links from explicit locale index pages', () => {
     const entries = [
       ['docs/user/develop/basic/config.md', '../framework/index.md'],
-      ['docs/user/develop/basic/publish.md', '../framework/index.md'],
       ['docs/user/develop/basic/tool.md', './index.md'],
       ['docs/user/develop/basic/tool.md', '../practice/index.md'],
       ['docs/user/develop/framework/events.md', '../practice/index.md'],
@@ -435,11 +434,11 @@ describe('docsPages locale routes', () => {
     }
   })
 
-  it('places the shared todo fragment alias on the translated todo section', () => {
+  it('places the shared fragment alias on the translated section of a tool package', () => {
     const catalog = readFileSync(resolve(repositoryRoot, 'docs/tool-catalog.zh.md'), 'utf8')
-    expect(catalog.match(/<a id="deepseek-aidsh-tool-todo"><\/a>/g)).toHaveLength(1)
+    expect(catalog.match(/<a id="deepseek-aidsh-tool-fs"><\/a>/g)).toHaveLength(1)
     expect(catalog).toContain(
-      '<a id="deepseek-aidsh-tool-todo"></a>\n\n## `@deepseek-ai/dsh-tool-todo`',
+      '<a id="deepseek-aidsh-tool-fs"></a>\n\n## `@deepseek-ai/dsh-tool-fs`',
     )
   })
 
@@ -450,7 +449,7 @@ describe('docsPages locale routes', () => {
     const translated = rootPages.filter(page => page.contentLocale === 'zh-CN')
     const fallbacks = rootPages.filter(page => page.contentLocale === 'en-US')
 
-    expect(translated).toHaveLength(47)
+    expect(translated).toHaveLength(37)
     expect(translated.every(page => page.source.endsWith('.zh.md'))).toBe(true)
     expect(fallbacks).toEqual([])
   })
@@ -521,10 +520,9 @@ describe('sidebar ordering', () => {
   })
 
   it('declares placements per locale rather than in one shared list', () => {
-    // `SDK` labels a group in both locales, so one shared list would have to
-    // rank it against `入门` and against `Guide` at the same position.
-    expect(sectionSpec('root', 'SDK').index).toBeGreaterThan(sectionSpec('root', '入门').index)
-    expect(sectionSpec('en', 'SDK').index).toBeGreaterThan(sectionSpec('en', 'Guide').index)
+    // A section declared per locale ranks against `入门` in the root tree and against `Guide` in the English one.
+    expect(sectionSpec('root', '概念').index).toBeGreaterThan(sectionSpec('root', '入门').index)
+    expect(sectionSpec('en', 'Concepts').index).toBeGreaterThan(sectionSpec('en', 'Guide').index)
     expect(() => sectionSpec('en', '入门')).toThrow()
     expect(() => sectionSpec('root', 'Guide')).toThrow()
   })
@@ -778,7 +776,7 @@ describe('raw Markdown projection of the published manifest', () => {
     for (const route of ['index.md', 'en/index.md']) {
       const home = new TextDecoder().decode(readFileSync(join(mirror, route)))
       expect(home.startsWith('---'), route).toBe(false)
-      expect(home, route).toContain('# DeepSeek Harness')
+      expect(home, route).toContain('# nstepAgent')
     }
   })
 
@@ -815,7 +813,7 @@ function relativeTargets(markdown: string): string[] {
 }
 
 describe('llmsTxt', () => {
-  const site = { base: '/x/', title: 'DeepSeek Harness', description: '插件化 SDK' }
+  const site = { base: '/x/', title: 'nstepAgent', description: '个人学习智能体' }
 
   it('lists every sidebar page as a base-prefixed raw-Markdown link', () => {
     const text = llmsTxt(site)
@@ -833,8 +831,8 @@ describe('llmsTxt', () => {
 
   it('carries the site identity and the raw-Markdown convention', () => {
     const text = llmsTxt(site)
-    expect(text.startsWith('# DeepSeek Harness\n')).toBe(true)
-    expect(text).toContain('> 插件化 SDK')
+    expect(text.startsWith('# nstepAgent\n')).toBe(true)
+    expect(text).toContain('> 个人学习智能体')
     expect(text).toMatch(/`\.md`/)
   })
 })

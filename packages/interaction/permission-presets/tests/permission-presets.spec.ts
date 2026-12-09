@@ -7,9 +7,7 @@ import SessionStore, {
 } from '@deepseek-ai/dsh-session'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type { ApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
-import PermissionPresetService, {
-  AUTO_PRESET, CUSTOM_PRESET,
-} from '@deepseek-ai/dsh-permission-presets'
+import PermissionPresetService, { CUSTOM_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -42,12 +40,6 @@ async function mounted(options: {
 
 function freshSession(id: string): Session {
   return Session.create(brandString<SessionId>(id))
-}
-
-async function mountAuto(ctx: Context, admit: () => void = () => {}) {
-  return ctx.plugin(Object.assign((pluginCtx: Context) => {
-    pluginCtx.permissionPresets.registerAuto(admit)
-  }, { inject: ['permissionPresets'] }))
 }
 
 async function mountedStore(options: { approvalDefault?: ApprovalPolicy | undefined } = {}): Promise<Context> {
@@ -99,89 +91,25 @@ describe('PermissionPresetService', () => {
     expect(() => ctx.permissionPresets.resolve('plan')).toThrow(/unknown preset "plan"/)
   })
 
-  it('publishes an effect-scoped current-session preset and removes it on unload', async () => {
+  it('a recorded preset naming no table entry resolves by its knob values', async () => {
     const ctx = await mounted()
-    const fiber = await mountAuto(ctx)
-    expect(ctx.permissionPresets.names).toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
-    expect(ctx.permissionPresets.resolve(AUTO_PRESET)).toEqual({
-      sandbox: 'danger-full-access', approval: 'ask',
-    })
-    expect(ctx.permissionPresets.optionOf(AUTO_PRESET)).toEqual({
-      value: AUTO_PRESET,
-      name: AUTO_PRESET,
-    })
+    const session = freshSession('sess-unknown-name')
+    session.append('permission/preset', { preset: 'auto' })
+    session.append('sandbox/mode', { mode: 'danger-full-access' })
+    session.append('approval/policy', { policy: 'never' })
+    expect(ctx.permissionPresets.current(session)).toBe('danger-full-access')
 
-    await fiber.dispose()
-    expect(ctx.permissionPresets.names).toEqual(['workspace-write', 'danger-full-access'])
-    expect(() => ctx.permissionPresets.resolve(AUTO_PRESET)).toThrow(/unknown preset "auto"/)
-  })
-
-  it('rejects a duplicate Auto integration', async () => {
-    const ctx = await mounted()
-    ctx.permissionPresets.registerAuto(() => {})
-    expect(() => ctx.permissionPresets.registerAuto(() => {}))
-      .toThrow(/already registered/)
-  })
-
-  it('runs Auto admission before any write, including a no-op selection', async () => {
-    const ctx = await mounted()
-    let admissions = 0
-    await mountAuto(ctx, () => { admissions += 1 })
-    const session = freshSession('sess-auto-admit')
-
-    ctx.permissionPresets.set(session, AUTO_PRESET)
-    expect(admissions).toBe(1)
-    expect(session.snapshotEvents().map(event => [event.type, event.data])).toEqual([
-      ['permission/preset', { preset: AUTO_PRESET }],
-      ['sandbox/mode', { mode: 'danger-full-access' }],
-    ])
-    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
-
-    ctx.permissionPresets.set(session, AUTO_PRESET)
-    expect(admissions).toBe(2)
-    expect(session.snapshotEvents()).toHaveLength(2)
-  })
-
-  it('leaves the session untouched when dynamic admission rejects a selection', async () => {
-    const ctx = await mounted()
-    await mountAuto(ctx, () => {
-      throw new Error('auto review is closing')
-    })
-    const session = freshSession('sess-auto-closed')
-    expect(() => {
-      ctx.permissionPresets.set(session, AUTO_PRESET)
-    }).toThrow(/closing/)
-    expect(session.snapshotEvents()).toEqual([])
-  })
-
-  it('switches between Auto and Full access through identity and approval policy', async () => {
-    const config = { presets: {
-      'read-only': { sandbox: 'read-only', approval: 'ask' },
-      'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },
-      'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },
-    } } satisfies NonNullable<Parameters<typeof PermissionPresetService.Config>[0]>
-    const ctx = await mounted({ config })
-    await mountAuto(ctx)
-    const session = freshSession('shared-bundle-switch')
-    ctx.permissionPresets.set(session, AUTO_PRESET)
-    const baselineLength = session.snapshotEvents().length
-
-    ctx.permissionPresets.set(session, 'danger-full-access')
-    expect(session.snapshotEvents().slice(baselineLength).map(event => [event.type, event.data])).toEqual([
+    const unmatched = freshSession('sess-unknown-name-unmatched')
+    unmatched.append('permission/preset', { preset: 'auto' })
+    unmatched.append('sandbox/mode', { mode: 'danger-full-access' })
+    unmatched.append('approval/policy', { policy: 'ask' })
+    expect(ctx.permissionPresets.current(unmatched)).toBe(CUSTOM_PRESET)
+    ctx.permissionPresets.set(unmatched, 'danger-full-access')
+    expect(unmatched.snapshotEvents().slice(3).map(e => [e.type, e.data])).toEqual([
       ['permission/preset', { preset: 'danger-full-access' }],
       ['approval/policy', { policy: 'never' }],
     ])
-    expect(ctx.permissionPresets.current(session)).toBe('danger-full-access')
-
-    ctx.permissionPresets.set(session, AUTO_PRESET)
-    expect(session.snapshotEvents().slice(baselineLength + 2).map(event => [event.type, event.data])).toEqual([
-      ['permission/preset', { preset: AUTO_PRESET }],
-      ['approval/policy', { policy: 'ask' }],
-    ])
-    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
-
-    session.append('approval/policy', { policy: 'never' })
-    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
+    expect(() => ctx.permissionPresets.resolve('auto')).toThrow(/unknown preset "auto"/)
   })
 
   it('current() derives from the effective knobs: composition defaults hit workspace-write, a switch hits its preset', async () => {
@@ -277,11 +205,6 @@ describe('PermissionPresetService', () => {
       .rejects.toThrow(/reserved for the derived not-a-preset state/)
   })
 
-  it('reserves auto for an integration contribution instead of configured defaults', async () => {
-    await expect(mounted({ config: { presets: { auto: { sandbox: 'danger-full-access', approval: 'never' } } } }))
-      .rejects.toThrow(/"auto" is reserved/)
-  })
-
   it('requires an explicit default when composition defaults match no preset', async () => {
     await expect(mounted({ approvalDefault: 'never' }))
       .rejects.toThrow(/configure defaultPreset explicitly/)
@@ -297,32 +220,19 @@ describe('PermissionPresetService', () => {
 })
 
 describe('new-session default', () => {
-  it('rejects persisted Auto before publication when its integration is absent', async () => {
+  it.each([
+    ['never', 'danger-full-access'],
+    ['ask', CUSTOM_PRESET],
+  ] as const)('restores a stored preset name outside the table by its knob values (approval %s), without rewriting the log', async (approval, expected) => {
     const ctx = await mounted()
-    const source = freshSession('auto-source')
-    source.append('permission/preset', { preset: AUTO_PRESET })
+    const source = freshSession('unknown-name-source')
+    source.append('permission/preset', { preset: 'auto' })
     source.append('sandbox/mode', { mode: 'danger-full-access' })
-    source.append('approval/policy', { policy: 'never' })
+    source.append('approval/policy', { policy: approval })
 
-    const id = brandString<SessionId>('auto-without-integration')
-    await expect(ctx.agents.create({ sessionId: id, seed: source.snapshotEvents() })).rejects.toThrow(/cannot restore preset "auto"/)
-    expect(ctx.sessions.get(id)).toBeUndefined()
-    expect(source.snapshotEvents().at(-1)).toMatchObject({ type: 'approval/policy' })
-  })
-
-  it('admits persisted Auto through the live integration without rewriting it', async () => {
-    const ctx = await mounted()
-    let admissions = 0
-    await mountAuto(ctx, () => { admissions += 1 })
-    const source = freshSession('auto-source-present')
-    source.append('permission/preset', { preset: AUTO_PRESET })
-    source.append('sandbox/mode', { mode: 'danger-full-access' })
-    source.append('approval/policy', { policy: 'never' })
-
-    const resumed = (await ctx.agents.create({ sessionId: brandString<SessionId>('auto-with-integration'), seed: source.snapshotEvents() })).agent.session
-    expect(admissions).toBe(1)
-    expect(ctx.permissionPresets.current(resumed)).toBe(AUTO_PRESET)
-    expect(resumed.snapshotEvents().filter(event => event.type === 'permission/preset')).toHaveLength(1)
+    const resumed = (await ctx.agents.create({ sessionId: brandString<SessionId>('unknown-name-resumed'), seed: source.snapshotEvents() })).agent.session
+    expect(ctx.permissionPresets.current(resumed)).toBe(expected)
+    expect(resumed.snapshotEvents().filter(event => event.type !== 'session/end-seed')).toEqual(source.snapshotEvents())
   })
 
   it('pins the current setting into each new session without changing earlier sessions', async () => {
@@ -462,10 +372,9 @@ describe('new-session default', () => {
     })
   })
 
-  it('fails to read a stored default outside the configured preset table until it is repaired', async () => {
+  it('fails to read a stored default naming no configured preset until it is repaired', async () => {
     const ctx = await mountedStore()
-    await mountAuto(ctx)
-    await configurations.get(ctx)!.update({ defaultPreset: AUTO_PRESET })
+    await configurations.get(ctx)!.update({ defaultPreset: 'auto' })
     expect(() => ctx.permissionPresets.defaultPreset).toThrow(/unknown default preset/)
     await configurations.get(ctx)!.update({ defaultPreset: 'workspace-write' })
     expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')

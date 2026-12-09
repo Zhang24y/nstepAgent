@@ -36,9 +36,6 @@
       "path": "../fs"
     },
     {
-      "path": "../fs-observation-policy"
-    },
-    {
       "path": "../../sandbox/sandbox"
     },
     {

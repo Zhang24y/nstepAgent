@@ -4,7 +4,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { InboxState, InboxTarget } from '@deepseek-ai/dsh-agent/types'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { UserMessage } from '@deepseek-ai/dsh-llm/types'
 import { SessionLogOffset, SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
@@ -25,13 +24,13 @@ import type {
 import type {
   OpenState, PendingSubmission, PromptError, SessionSnapshot,
 } from '../contract/snapshot.ts'
+import type { SessionChildAddress } from '../contract/sessions.ts'
 import { MutableSessionEventSource } from '../contract/events.ts'
 import type {
   SessionEventLike, SessionEventLikeEntry, SessionLiveEventEntry,
 } from '../contract/events.ts'
 import { Notifier } from './notifier.ts'
 import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
-import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { SessionRemotes } from './remotes.ts'
 import { ProjectionValueStore } from './projection-store.ts'
@@ -80,8 +79,8 @@ interface OlderHistoryRequest {
 
 /** Manager-owned observers of a Session object's local state edges. */
 export interface SessionOptions {
-  /** Catalog-discovered address selecting non-activating subagent transport. */
-  address?: SubagentAddress
+  /** Catalog-discovered address selecting non-activating child transport. */
+  address?: SessionChildAddress
   /**
    * Publish each accepted prompt to the Manager, including after this Session
    * object is replaced. Acceptance converts display state, but does not
@@ -124,7 +123,7 @@ export class Session implements SessionFace {
   private readonly stopObservingInbox: () => void
   private readonly assistantStream = new ClientAssistantStream()
   private running = false
-  private address: SubagentAddress | undefined
+  private address: SessionChildAddress | undefined
   /**
    * Sticky send marker, private input of the composerPhase derivation: set
    * when the Host accepts a prompt, never reset — the blank → engaging edge of
@@ -279,38 +278,13 @@ export class Session implements SessionFace {
     // Before the first await, so a turn observed ahead of the receipt clears it.
     const firstPrompt = this.blankBit && !this.firstPromptPendingTurn
     if (firstPrompt) this.firstPromptPendingTurn = true
-    let result: RemoteResult<{ accepted: true }>
-    if (this.address === undefined) {
-      const clientTimeZone = resolvedClientTimeZone()
-      result = await this.remote.session.prompt({
-        requestId: requestId ?? randomUUID() as SessionRequestId,
-        sessionId: this.sessionId,
-        mode,
-        content,
-        clientTimeZone,
-      }, signal)
-    } else if (content.some(part => part.type === 'file')) {
-      result = {
-        ok: false,
-        error: new RemoteError(
-          'subagent/attachment-invalid',
-          'subagent continuation does not accept files',
-          { reason: 'SUBAGENT_FILE_UNSUPPORTED' },
-        ),
-      }
-    } else {
-      // The preceding branch rejects file parts before the narrower subagent
-      // wire type is used; this array is not filtered or reordered.
-      const routedContent = content as Exclude<PromptContentPart, { readonly type: 'file' }>[]
-      const routed = await this.remote.subagents.prompt({
-        requestId: requestId ?? randomUUID() as SessionRequestId,
-        childSessionId: this.address.childSessionId,
-        delivery: mode,
-        content: routedContent,
-        clientTimeZone: resolvedClientTimeZone(),
-      }, signal)
-      result = routed.ok ? { ok: true, value: { accepted: true } } : routed
-    }
+    const result = await this.remote.session.prompt({
+      requestId: requestId ?? randomUUID() as SessionRequestId,
+      sessionId: this.sessionId,
+      mode,
+      content,
+      clientTimeZone: resolvedClientTimeZone(),
+    }, signal)
     if (!result.ok) {
       // Rejection must leave a first prompt blank and eligible for workspace reuse.
       if (firstPrompt) this.firstPromptPendingTurn = false
@@ -370,16 +344,11 @@ export class Session implements SessionFace {
 
   /**
    * Stop the active turn while the Host preserves pending inbox work; failures
-   * land in promptError (same error-strip display slot). A subagent address
-   * routes through `subagents.interruptByUser`, authorized on the target Session
-   * without requiring a live parent Agent.
+   * land in promptError (same error-strip display slot).
    * @returns the cancel result.
    */
   async cancel(): Promise<RemoteResult<{ accepted: true }>> {
-    const address = this.address
-    const result = address !== undefined
-      ? await this.remote.subagents.interruptByUser(address.childSessionId)
-      : await this.remote.session.cancel({ sessionId: this.sessionId })
+    const result = await this.remote.session.cancel({ sessionId: this.sessionId })
     if (!result.ok) {
       this.promptError = { op: 'stop', error: result.error }
       this.notifier.markDirty()
@@ -402,19 +371,6 @@ export class Session implements SessionFace {
     const seq = SessionSeq(result.value.seq)
     this.projections.apply('title', result.value.title, seq)
     return { ok: true, value: { title: result.value.title, seq } }
-  }
-
-  /**
-   * Execute one slash-command line against this session's agent — pure
-   * admission semantics (the host executor durably logs the lifecycle;
-   * outcomes render as flow nodes, never as a response echo).
-   * @param line - the full command line, leading slash included.
-   * @returns the admission result.
-   */
-  async command(line: string): Promise<RemoteResult<{ matched: boolean }>> {
-    const result = await this.remote.commands.execute(this.sessionId, line, [])
-    if (!result.ok) return result
-    return { ok: true, value: { matched: result.value !== undefined } }
   }
 
   /** First open: pull the tail page (idempotent — in-flight/already-open returns the existing promise). */
@@ -643,7 +599,7 @@ export class Session implements SessionFace {
    * address rebuilds an already-open window through its new history route.
    * @param address - direct parent/child address, or undefined for ordinary transport.
    */
-  configureSubagent(address: SubagentAddress | undefined): void {
+  configureSubagent(address: SessionChildAddress | undefined): void {
     const same = this.address?.parentSessionId === address?.parentSessionId
       && this.address?.childSessionId === address?.childSessionId
       && this.address?.mode === address?.mode
@@ -1044,18 +1000,11 @@ export class Session implements SessionFace {
   }
 
   private buildSnapshot(): SessionSnapshot {
-    const identity = this.projections.values().subagent
     return {
       sessionId: this.sessionId,
       pendingSubmissions: this.acceptedSubmissions,
       running: this.running,
-      subagent: this.address === undefined
-        ? null
-        : {
-          address: this.address.mode === 'unknown' && identity != null
-            ? { ...this.address, mode: identity.mode }
-            : this.address,
-        },
+      subagent: this.address === undefined ? null : { address: this.address },
       removed: this.removed,
       openState: this.openState,
       openError: this.openError,

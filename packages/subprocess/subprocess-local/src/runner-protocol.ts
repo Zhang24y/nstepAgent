@@ -53,7 +53,7 @@ export type WindowsRunnerResult =
   | { type: 'target-exit'; exitCode: number }
   | { type: 'error'; error: SerializedRunnerError }
 
-/** Private paths owned by one Linux ordinary or PTY spawn. */
+/** Private paths owned by one Linux ordinary spawn. */
 export interface LinuxLaunchFiles {
   directory: string
   requestPath: string

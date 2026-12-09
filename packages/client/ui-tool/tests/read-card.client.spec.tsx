@@ -174,7 +174,6 @@ describe('readCallLine', () => {
 describe('GenericToolCard read body', () => {
   const ownerProps = (block: StartedToolCall | ToolResultNode): GenericToolCardProps => ({
     getFileTriggerProps: () => ({}),
-    loadImage: vi.fn(() => Promise.reject(new Error('not used'))),
     useDisclosure, callId: 'c1', toolName: 'read', ...('kind' in block ? { phase: 'result' as const, block: block } : { phase: block.phase, block: block }), openFile: vi.fn(), t,
   })
 
@@ -199,7 +198,7 @@ describe('GenericToolCard read body', () => {
     const view = render(<GenericToolCard {...({
       useDisclosure, callId: 'c1', toolName: 'echo', phase: 'result' as const, block: settled({
         call: { name: 'echo', argsRaw: '{"text":"x"}' }, meta: undefined,
-      }), openFile: vi.fn(), loadImage: vi.fn(() => Promise.reject(new Error('not used'))), t,
+      }), openFile: vi.fn(), t,
     })}
     getFileTriggerProps={() => ({})} />)
     toggleRow(view)

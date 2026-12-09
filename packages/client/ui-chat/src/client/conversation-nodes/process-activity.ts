@@ -9,16 +9,11 @@ import type { ToolCallBlock } from '../contract/snapshot.ts'
 function activity(name: string): RunningProcessActivity {
   if (name === 'read') return 'read'
   if (name === 'read_image') return 'readImage'
-  if (name === 'grep' || name === 'glob' || name.endsWith('_inspect')) return 'search'
+  if (name === 'grep' || name === 'glob') return 'search'
   if (name === 'write') return 'write'
   if (name === 'edit' || name === 'apply_patch') return 'edit'
-  if (['bash', 'pwsh', 'exec_command', 'write_stdin'].includes(name) || name.startsWith('terminal_')) return 'commands'
-  if (name === 'run_code' || name === 'cua_run_code') return 'code'
-  if (name === 'web_search') return 'webSearch'
-  if (name === 'web_fetch') return 'webFetch'
-  if (name === 'subagent' || name.startsWith('subagent_')) return 'subagents'
-  if (['todo_write', 'create_goal', 'update_goal', 'get_goal'].includes(name)) return 'plan'
-  if (name === 'ask_user_question' || name === 'request_user_input') return 'questions'
+  if (name === 'bash' || name === 'pwsh') return 'commands'
+  if (name === 'run_code') return 'code'
   return 'tools'
 }
 
@@ -26,8 +21,7 @@ const LIVE_TOOL_DETAIL_MAX_CHARS = 160
 const LIVE_TOOL_DETAIL_PREFIX_CHARS = 512
 const LIVE_TOOL_DETAIL_SEGMENTER = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 const LIVE_TOOL_DETAIL_KEYS = [
-  'title', 'description', 'objective', 'task', 'task_name', 'name', 'question', 'questions', 'prompt', 'message',
-  'command', 'cmd', 'queries', 'query', 'pattern', 'url', 'uri', 'file_path', 'path', 'target', 'action', 'status',
+  'title', 'description', 'question', 'command', 'pattern', 'url', 'file_path', 'path', 'target',
 ] as const
 
 interface NormalizedDetail {
@@ -83,16 +77,6 @@ function argumentTextDetail(args: ToolArgs, key: string): string | undefined {
   }
 }
 
-function questionDetail(value: unknown): string {
-  if (!Array.isArray(value)) return ''
-  for (const item of value) {
-    if (item === null || typeof item !== 'object') continue
-    const detail = normalizeLiveToolDetail(Reflect.get(item, 'question'))
-    if (detail !== '') return detail
-  }
-  return ''
-}
-
 function liveReasoningDetail(nodes: readonly ChatNode[]): string {
   for (let nodeIndex = nodes.length - 1; nodeIndex >= 0; nodeIndex--) {
     const node = nodes[nodeIndex]
@@ -119,9 +103,7 @@ function liveReasoningDetail(nodes: readonly ChatNode[]): string {
 function liveToolDetail(name: string, args: ToolArgs): string {
   for (const key of LIVE_TOOL_DETAIL_KEYS) {
     if (!args.has(key)) continue
-    const detail = key === 'questions'
-      ? questionDetail(args.value(key))
-      : argumentTextDetail(args, key) ?? normalizeLiveToolDetail(args.value(key))
+    const detail = argumentTextDetail(args, key) ?? normalizeLiveToolDetail(args.value(key))
     if (detail !== '') return detail
   }
   return args.closed() ? normalizeLiveToolDetail(name) : ''

@@ -1,9 +1,8 @@
 /** Target-neutral Conversation slot declarations and composed component props. */
 import type { ReactNode, RefObject } from 'react'
-import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { FileUploadReceiptId } from '@deepseek-ai/dsh-client-file-upload/client'
-import type { FileDragActions, ImageLightboxLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {
   MaybeSnapshotSelectorHook, ObservableSnapshot, SnapshotSelectorHook,
@@ -22,7 +21,7 @@ import type { ComposerKeyboard, DraftSnapshot, EditSelection } from './draft-edi
 import type { createConversationStore } from '../stores.ts'
 import type { BusyEnterBehavior } from './composer-submission.ts'
 import type { ConversationSnapshot } from './snapshot.ts'
-import type { ConversationFocus, ConversationViewRequest, ViewTab } from './views.ts'
+import type { ViewTab } from './views.ts'
 import type { UserTextDocumentInput, UserTextEvaluator, UserTextId, UserTextNode } from './user-text.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
@@ -102,68 +101,6 @@ export interface ComposerAttachmentsOwnerProps {
   dropLimits?: { readonly count: number; readonly size: string } | undefined
 }
 
-/**
- * One image inside a message record: a durable admitted reference, or the
- * local preview of a submission echo whose admission is still in flight.
- */
-export type MessageImageSource =
-  | {
-    readonly attachment: ImageAttachmentRef
-    /** Presentation-only name for the thumbnail and lightbox; loading uses the original reference. */
-    readonly label?: string
-  }
-  | {
-    readonly preview: {
-      /** Browser-owned preview URL (lifecycle stays with the submitter). */
-      readonly url: string
-      readonly name?: string
-      /** Intrinsic pixel width, when the intake probe has resolved it. */
-      readonly width?: number
-      /** Intrinsic pixel height, when the intake probe has resolved it. */
-      readonly height?: number
-    }
-  }
-
-/** Durable image loader with an optional synchronous cache read. */
-export type MessageImageLoader = ((attachment: ImageAttachmentRef) => Promise<string>) & {
-  peek?: (attachment: ImageAttachmentRef) => string | undefined
-}
-
-/** Message image group handed to the optional attachment presentation plugin. */
-export interface MessageImagesOwnerProps {
-  /** Durable references or submission-echo previews in source order. */
-  images: readonly MessageImageSource[]
-  /** Gateway-authorized image URL loader for the durable arm. */
-  loadImage: MessageImageLoader
-  /** Horizontal placement inside the owning record. */
-  align: 'start' | 'end'
-  /** Force every image into the compact message-attachment tile size. */
-  compact?: boolean
-  /** Fixed, uncropped thumbnail for an attachment list row. */
-  thumbnail?: boolean
-}
-
-/** Message-image strings the owner resolves from its own locale namespace. */
-export interface MessageImageLabels {
-  /** Fallback display name for an unnamed image. */
-  image: string
-  /** Thumbnail tooltip inviting the original-image preview. */
-  open: string
-  /** Accessible thumbnail label; receives the image's display name. */
-  openNamed: (label: string) => string
-  /** Loading placeholder shown until bytes resolve. */
-  loading: string
-  /** Retry-control label shown when the load fails. */
-  loadFailed: string
-  /** Lightbox strings forwarded to the opened preview. */
-  lightbox: ImageLightboxLabels
-}
-
-/** Root-scoped image gallery input with explicit reading authority and optional caller copy. */
-export interface MessageImagesContentInput extends MessageImagesOwnerProps {
-  readonly labels?: MessageImageLabels
-}
-
 /** Transform inputs and independently controlled rendering behavior. */
 export interface UserTextInput extends UserTextDocumentInput {
   /** Enable renderer-owned reference actions; omitted values keep references read-only. */
@@ -206,13 +143,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       children: {
         'conversation.user.text.node': { kind: 'keyed'; scope: 'session'; inline: true }
       }
-    }
-    /** Official reusable gallery, with explicit authorized loading and optional caller copy. */
-    'conversation.images.content': {
-      scope: 'root'
-      props: MessageImagesContentInput
-      inject: { readonly fileDrag: FileDragActions }
-      locale: 'conversation'
     }
   }
 
@@ -282,7 +212,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     /** Rows of the View tab row's More menu; the header shows More only while this list has registrations. */
     'conversation.session.header.views.actions': { kind: 'list'; scope: 'root'; owner: ConversationViewActionsOwnerProps }
     /** Registered Conversation target Views, rendered one at a time. */
-    'conversation.view': { kind: 'list'; scope: 'session'; owner: ConvViewOwnerProps }
+    'conversation.view': { kind: 'list'; scope: 'session' }
     /**
      * Selector-routed replacements for the current Session's resident composer; fixed overlays must
      * portal to the document body because the docked composer contains them.
@@ -290,14 +220,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'conversation.composer': { kind: 'chain'; scope: 'session'; owner: ComposerChainProps }
     /** Workspace picker shown by the blank-session Hero. */
     'conversation.hero.workspace': { kind: 'single'; scope: 'root'; owner: EmptyWorkspaceOwnerProps }
-    /** Layers wrapping the Conversation scroll body; `hero` reports a blank, standalone home. */
-    'conversation.hero.frame': { kind: 'hoc'; scope: 'root'; owner: HeroFrameOwnerProps }
-    /** Brand mark shown before the blank-session headline. */
-    'conversation.hero.brand.mark': { kind: 'single'; scope: 'root'; owner: HeroBrandMarkOwnerProps }
-    /** Agent-preset control staged for a New Session. */
-    'conversation.hero.agentPreset': { kind: 'single'; scope: 'session-maybe'; owner: HeroAgentPresetOwnerProps }
-    /** Compact options right-aligned in the New Session row after the workspace and preset controls; rendered only with a Session. */
-    'conversation.hero.options': { kind: 'list'; scope: 'session' }
     /**
      * Full-width entries above the composer card; fixed overlays must portal to the document body
      * because the docked composer contains them.
@@ -354,11 +276,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       owner: ComposerAttachmentsOwnerProps
     }
     /**
-     * Plan control inside the composer tool row; fixed overlays must portal to the document body
-     * because the docked composer contains them.
-     */
-    'conversation.input.plan': { kind: 'single'; scope: 'session'; owner: InputControlOwnerProps }
-    /**
      * Current-session permission control inside the composer tool row; fixed overlays must portal
      * to the document body because the docked composer contains them.
      */
@@ -382,11 +299,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
         'conversation.composer': { kind: 'chain'; scope: 'session' }
         'conversation.composer.bar': { kind: 'single'; scope: 'session-maybe' }
         'conversation.input.dock': { kind: 'list'; scope: 'session' }
-        'conversation.hero.frame': { kind: 'hoc'; scope: 'root' }
-        'conversation.hero.brand.mark': { kind: 'single'; scope: 'root' }
         'conversation.hero.workspace': { kind: 'single'; scope: 'root' }
-        'conversation.hero.agentPreset': { kind: 'single'; scope: 'session-maybe' }
-        'conversation.hero.options': { kind: 'list'; scope: 'session' }
       }
       inject: ConversationInjected
       locale: 'conversation'
@@ -421,12 +334,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
-/** Owner share of the Hero agent-preset control. */
-export interface HeroAgentPresetOwnerProps {
-  /** Marker field: the occupant owns its roster and staged selection. */
-  children?: never
-}
-
 /** Header actions derive their state from standard Session props. */
 export interface ConversationHeaderActionOwnerProps {
   /** Marker field: entries receive no owner-specific values. */
@@ -459,20 +366,6 @@ export interface ConversationHeaderLineageOwnerProps {
 export interface InputZone {
   readonly session: SessionSnapshot
   readonly input: InputState
-}
-
-/** Conversation View entries obtain their data from registered standard hooks. */
-export interface ConvViewOwnerProps {
-  /** Open a tool call's inspector when an inspection target is available. */
-  inspectCall: ((callId: string) => void) | undefined
-  /** Open one model request's inspector record when an inspection target is available. */
-  inspectRequest: ((turn: number, step: number) => void) | undefined
-  /** Focus request addressed to the selected View. */
-  viewRequest: ConversationViewRequest | null
-  /** Select a View and address one Session entity focus to it; ignored unless that View accepts the focus kind. */
-  openView: (view: string, focus: ConversationFocus) => void
-  /** Acknowledge the current one-shot focus request. */
-  completeViewRequest: () => void
 }
 
 /** Base props of one target-owned Conversation View entry. */
@@ -513,13 +406,9 @@ export interface ConversationSessionInjected {
   /** Package-owned View roster source bound only for the Conversation body. */
   readonly hooks: {
     readonly conversationViews: ObservableSnapshot<readonly ViewTab[]>
-    readonly inspectCall: ObservableSnapshot<ConvViewOwnerProps['inspectCall']>
-    readonly inspectRequest: ObservableSnapshot<ConvViewOwnerProps['inspectRequest']>
   }
   /** Bind input draft persistence to the Session-owned store instance. */
   bindDraftPersistence: (write: (draft: DraftSnapshot) => void) => () => void
-  /** Select and activate one View while addressing one Session entity focus to it; ignored unless that View accepts the focus kind. */
-  openView: (view: string, focus: ConversationFocus) => void
 }
 
 /** One customizable View tab listed in the More menu. */
@@ -665,7 +554,7 @@ export interface ComposerBarInjected {
   }
 }
 
-/** Owner share of the named plan, permission, and model controls. */
+/** Owner share of the named permission and model controls. */
 export interface InputControlOwnerProps {
   /** Whether the composer currently refuses interaction. */
   locked: boolean
@@ -683,7 +572,6 @@ const baseComposerChildren = {
   'conversation.input.overlay': { kind: 'list', scope: 'session' },
   'conversation.input.permission': { kind: 'single', scope: 'session' },
   'conversation.input.left': { kind: 'list', scope: 'session' },
-  'conversation.input.plan': { kind: 'single', scope: 'session' },
   'conversation.input.right': { kind: 'list', scope: 'session' },
   'conversation.input.model': { kind: 'single', scope: 'session' },
   'conversation.input.activity': { kind: 'single', scope: 'session' },
@@ -717,18 +605,6 @@ export interface ComposerChainProps {
   session: SessionSnapshot | undefined
   /** Effective business-owned interaction awaiting the user in this Session. */
   pendingInteraction: SessionPendingInteraction | undefined
-}
-
-/** Conversation state exposed to scroll-body frame layers. */
-export interface HeroFrameOwnerProps {
-  /** Whether the body shows the blank home of a standalone, non-embedded Conversation. */
-  hero: boolean
-}
-
-/** Brand-mark presentation selected by the blank home. */
-export interface HeroBrandMarkOwnerProps {
-  /** Requested square edge in pixels. */
-  size: number
 }
 
 /** Full props of the resident optional-Session Conversation shell. */

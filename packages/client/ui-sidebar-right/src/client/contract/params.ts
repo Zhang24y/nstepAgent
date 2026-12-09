@@ -3,9 +3,8 @@
  *
  * Two declaration-merged maps. `SidebarRightResourceParamsMap` is keyed by
  * resource type — the segment after `dsh-resource://` — and filled by the
- * package that owns that type (the `file` provider adds `file: { line?: number }`);
- * `SidebarRightTabParamsMap` is keyed by tab kind and filled by a page type that
- * takes parameters (the Browser page adds `browser: { url?: string }`). Values are JSON-shaped by
+ * package that owns that type; `SidebarRightTabParamsMap` is keyed by tab kind and
+ * filled by a page type that takes parameters. Values are JSON-shaped by
  * convention; nothing validates them at run time, because caller and body meet
  * at a typed same-process boundary. A body narrows `navigation.params` by the
  * scheme and type of `navigation.address`.

@@ -39,8 +39,7 @@ describe('ToolRow.module.css summary line', () => {
   ] as const)('%s leaves row text color to the shared disclosure header', (_name, path) => {
     // The header supplies tertiary at rest and secondary on hover; a tool sheet
     // that restates a row text color, or brightens the row text on hover, would
-    // pin one state against the shared process-row colors. The Inspect button
-    // keeps its own solid hover fill and is not row text.
+    // pin one state against the shared process-row colors.
     const sheet = readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, ' ')
     expect(sheet).not.toMatch(/\.(title|summary|summarySuffix)\s*\{[^{}]*\bcolor:/)

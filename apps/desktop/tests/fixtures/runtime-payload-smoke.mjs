@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { checkPnpm } from './pnpm-smoke.mjs'
 
@@ -20,62 +20,6 @@ assert.equal(process.arch, descriptor.arch)
 const resourcesRuntime = process.argv[3] ?? join(dirname(root), 'runtime')
 const requireRuntime = createRequire(join(root, 'package.json'))
 const scratch = mkdtempSync(join(tmpdir(), 'dsh-runtime-payload-'))
-
-/** Spawn only a fixed Node program and await the terminal's drained exit event. */
-async function checkPty() {
-  const pty = requireRuntime('node-pty')
-  const script = join(scratch, 'pty.cjs')
-  writeFileSync(script, "process.stdout.write('runtime-payload-pty-ok\\n')\n", { flag: 'wx', mode: 0o600 })
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => (
-    /^(?:path|systemroot|windir|comspec|ELECTRON_RUN_AS_NODE)$/iu.test(name)
-  )))
-  Object.assign(env, { HOME: scratch, USERPROFILE: scratch, TMP: scratch, TEMP: scratch, TMPDIR: scratch })
-  env.DSH_DESKTOP_NODE_EXECUTABLE = process.execPath
-  env.PATH = `${join(resourcesRuntime, 'bin')}${delimiter}${env.PATH ?? env.Path ?? ''}`
-  // A Windows GUI executable needs a console-owning shell when launched inside ConPTY.
-  const executable = process.platform === 'win32' ? process.env.ComSpec : process.execPath
-  const args = process.platform === 'win32' ? ['/d', '/c', 'node', script] : [script]
-  // Mirror the product's Windows allocation: the console host node-pty ships.
-  const terminal = pty.spawn(executable, args, {
-    cwd: scratch, env, cols: 80, rows: 24,
-    ...(process.platform === 'win32' ? { useConptyDll: true } : {}),
-  })
-  let output = ''
-  let exited = false
-  let timedOut = false
-  let exitSubscription
-  const exit = new Promise(resolveExit => {
-    exitSubscription = terminal.onExit(event => {
-      exited = true
-      resolveExit(event)
-    })
-  })
-  const dataSubscription = terminal.onData(data => { output += data })
-  let timer
-  try {
-    const deadline = new Promise((_, reject) => {
-      timer = setTimeout(() => {
-        timedOut = true
-        reject(new Error('Packaged PTY did not exit within 45 seconds'))
-      }, 45_000)
-    })
-    const result = await Promise.race([exit, deadline])
-    assert.equal(timedOut, false)
-    assert.ok(result.signal === undefined || result.signal === 0, 'PTY exited without a signal')
-    assert.equal(result.exitCode, 0)
-    assert.match(output, /runtime-payload-pty-ok/u)
-  } finally {
-    clearTimeout(timer)
-    dataSubscription.dispose()
-    try {
-      // node-pty's Windows natural-exit event closes output but leaves its ConPTY worker owned by kill().
-      if (!exited || process.platform === 'win32') terminal.kill()
-      await exit
-    } finally {
-      exitSubscription.dispose()
-    }
-  }
-}
 
 /** Exercise grep and glob operations with the search tool's resolved native executable. */
 async function checkSearch() {
@@ -143,18 +87,16 @@ try {
   await checkSharp()
   console.error('runtime payload: html')
   checkHtml()
-  console.error('runtime payload: pty')
-  await checkPty()
   console.error('runtime payload: search')
   await checkSearch()
   console.error('runtime payload: checks complete; awaiting process exit')
 } finally {
-  // This private tree contains only fixture files; Windows may release handles after terminal exit.
+  // This private tree contains only fixture files; Windows may release their handles after the child processes exit.
   await rm(scratch, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 })
 }
 
-// Natural event-loop drain includes node-pty's worker and console-list helper teardown.
+// The result line prints only after the event loop drains naturally.
 process.once('beforeExit', () => {
   console.log(JSON.stringify({ node: process.versions.node, platform: process.platform, arch: process.arch,
-    koffi: true, sharp: true, html: true, pty: true, pnpm: true, grep: true, glob: true }))
+    koffi: true, sharp: true, html: true, pnpm: true, grep: true, glob: true }))
 })

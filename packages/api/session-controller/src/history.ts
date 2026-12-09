@@ -11,8 +11,6 @@ import type {
   SessionLogOffset as SessionLogOffsetType,
   SessionSeqCursor,
 } from '@deepseek-ai/dsh-session'
-import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
-import type {} from '@deepseek-ai/dsh-subagent'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   SessionAddress,
@@ -58,47 +56,23 @@ export function addressId(address: SessionAddress): SessionId {
 
 /**
  * Reject an address that does not match the observed Session.
- * @param address - ordinary Session or direct-subagent address.
+ * @param address - ordinary Session or direct-parent child address.
  * @param header - observed Session header.
- * @param inheritedEventCount - observed fork-inherited event count.
- * @param projections - observed projections; subagent addresses require them.
  */
 export function validateAddress(
   address: SessionAddress,
   header: SessionHeader,
-  inheritedEventCount: SessionLogOffsetType,
-  projections: SessionObservation['projections'],
 ): void {
   if (address.kind === 'session') {
     if (header.origin === 'subagent') {
-      throw new RemoteError('session/agent-busy', 'subagent Sessions require their durable parent address', {
-        reason: 'use subagent delivery for this child session',
+      throw new RemoteError('session/agent-busy', 'a child Session requires its durable parent address', {
+        reason: 'use the child address for this session',
       })
     }
     return
   }
   if (header.origin !== 'subagent' || header.parentSession !== address.parentSessionId) {
-    throw new RemoteError('subagent/unauthorized', 'subagent does not belong to the supplied parent', {
-      childSessionId: address.childSessionId,
-    })
-  }
-  const identity = projections?.values.subagent
-  if (identity === null) {
-    throw new RemoteError('subagent/catalog-diagnostic', 'subagent descriptor is corrupt', {
-      parentSessionId: address.parentSessionId,
-      childSessionId: address.childSessionId,
-      reason: 'corrupt',
-    })
-  }
-  if (identity === undefined || identity.seq < inheritedEventCount) {
-    throw new RemoteError('subagent/catalog-diagnostic', 'subagent descriptor is unavailable', {
-      parentSessionId: address.parentSessionId,
-      childSessionId: address.childSessionId,
-      reason: 'unsupported',
-    })
-  }
-  if (address.mode !== 'unknown' && identity.mode !== address.mode) {
-    throw new RemoteError('subagent/unauthorized', 'subagent mode does not match the supplied address', {
+    throw new RemoteError('subagent/unauthorized', 'child does not belong to the supplied parent', {
       childSessionId: address.childSessionId,
     })
   }

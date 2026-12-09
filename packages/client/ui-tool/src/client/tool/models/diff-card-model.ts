@@ -40,31 +40,11 @@ function narrowDiffs(diffs: unknown): DiffHunk[] | null {
   return out
 }
 
-type IntendedDiff = { tool: 'write' | 'edit' | 'str_replace_editor'; diff: DiffHunk }
+type IntendedDiff = { tool: 'write' | 'edit'; diff: DiffHunk }
 
 function intendedDiff(block: ToolCallBlock): IntendedDiff | null {
   const parsed = parsedToolCall(block)
   if (parsed === null) return null
-  if (parsed.name === 'str_replace_editor') {
-    const { command, path, file_text: fileText, old_str: oldText, new_str: newText } = parsed.args
-    if (typeof path !== 'string' || path.trim() === '') return null
-    if (command === 'create') {
-      if (fileText !== undefined && typeof fileText !== 'string') return null
-      return {
-        tool: 'str_replace_editor',
-        diff: { path, oldText: null, newText: fileText ?? '' },
-      }
-    }
-    if (command === 'str_replace') {
-      if (oldText !== undefined && typeof oldText !== 'string') return null
-      if (newText !== undefined && typeof newText !== 'string') return null
-      return {
-        tool: 'str_replace_editor',
-        diff: { path, oldText: oldText ?? null, newText: newText ?? '' },
-      }
-    }
-    return null
-  }
   const { file_path: path } = parsed.args
   if (typeof path !== 'string' || path.trim() === '') return null
   if (parsed.name === 'write') {
@@ -89,11 +69,9 @@ function appliedDiffs(meta: unknown): DiffHunk[] | 'empty' | null {
 }
 
 /**
- * Derive running diffs for root write/edit and `str_replace_editor`
- * create/replace calls, plus applied settled diffs for root write/edit calls.
+ * Derive running diffs for root write/edit calls, plus applied settled diffs.
  * A successful write with valid empty metadata uses its argument-derived
- * whole-file diff, matching create and identical-overwrite presentation;
- * `str_replace_editor` settles through Generic because it has no result view.
+ * whole-file diff, matching create and identical-overwrite presentation.
  * A settled call whose arguments carry no single intended diff, such as a
  * multi-file patch, shows only the applied diffs its result metadata records.
  * @param block - running or settled Tool block.
@@ -108,7 +86,6 @@ export function diffCardModel(block: ToolCallBlock): DiffCardModel | null {
     return applied === null || applied === 'empty' ? null : { card: { diffs: applied } }
   }
   if (!('kind' in block)) return { card: { diffs: [intended.diff] } }
-  if (intended.tool === 'str_replace_editor') return null
   if (block.isError) return null
   const applied = appliedDiffs(block.meta)
   if (applied === null || applied === 'empty') {

@@ -1,5 +1,5 @@
 ---
-description: "nstepAgent 的 profile 包：在浏览器应用之上挂上学习智能体、它的页面、作为默认路线的本机模型网关和它旁边的两条 GLM 直连路线、对话预设，并关掉学习者用不到的编码产品的行；给学习产品的维护者看。"
+description: "nstepAgent 的 profile 包：在共享核心和浏览器应用之上挂上学习智能体、它的页面、作为默认路线的本机模型网关和它旁边的两条 GLM 直连路线、对话预设；给学习产品的维护者看。"
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-`dsh nstep` 启动的是本仓库做的个人学习智能体 nstepAgent。这个包在三处改动浏览器应用：挂上学习服务和它的页面；加模型路线，默认走本机的模型网关；关掉编码产品里学习者用不到的行。`web` profile 仍是原来的编码产品。
+`dsh nstep` 启动的是本仓库做的个人学习智能体 nstepAgent。这个包往浏览器应用里加三样东西：挂上学习服务和它的页面；加模型路线，默认走本机的模型网关；声明学习智能体的对话预设。
 
 ## 目录
 
@@ -41,7 +41,7 @@ kind: "package-bundle"
 <details>
 <summary>实现细节——点击展开</summary>
 
-`cordis.patch.yml` 有三类条目。`insert` 挂上学习服务、它的客户端插件和提供商行：不要密钥的网关路线，和各自写明一个凭据的两条 GLM 直连路线。配置条目写学习产品需要的东西：默认模型、不带 harness 身份的人设、学习用的工作目录、预设登记处的默认项，以及输入框、侧栏、工作区的几个开关。最后是用 `disabled: true` 关掉的行，每一行都是编码产品的一个控件或服务。
+`cordis.patch.yml` 有两类条目。`insert` 挂上学习服务、它的客户端插件和提供商行：不要密钥的网关路线，和各自写明一个凭据的两条 GLM 直连路线。配置条目写学习产品需要的东西：默认模型、不带 harness 身份的人设、学习用的工作目录、预设注册表的默认项，以及输入框、侧栏、工作区的几个开关。它下面的两个组合包只带这个产品要运行的行。
 
 `presets/nstep.patch.yml` 插入四个预设：`nstep-plain`、`nstep-goal`、`nstep-learn`、`nstep-full`。学习服务给自己创建的每个智能体挂其中一个；不是学习对话的会话用登记处的默认项 `nstep-plain`。包的源码入口不带运行时接口。
 
@@ -49,7 +49,7 @@ kind: "package-bundle"
 
 | 文件 | 内容 |
 |---|---|
-| [`cordis.patch.yml`](cordis.patch.yml) | 学习用的行、配置，以及关掉的行 |
+| [`cordis.patch.yml`](cordis.patch.yml) | 学习用的行和配置 |
 | [`presets/nstep.patch.yml`](presets/nstep.patch.yml) | 学习智能体的四个对话预设 |
 | [`src/index.ts`](src/index.ts) | 包入口 |
 | [`tests/nstep-app.spec.ts`](tests/nstep-app.spec.ts) | 随包的文件、插入的行及其依赖、预设、默认模型、profile 的顺序 |
@@ -90,7 +90,6 @@ kind: "package-bundle"
 
 - **网关路线带一个固定的 `Authorization` 值** — pi-ai 的 OpenAI 兼容实现拒绝既没有密钥、也没有 `Authorization` 头的路线，而本机的网关不检查密钥。这个值顶替了密钥：换成一个检查密钥的网关，要把路线里的 `headers` 这一项删掉，改为写明一个凭据，再在「模型」页填上密钥。
 - **默认路线不做探测** — 产品因为路线列出了这个模型就报告它就绪，所以网关没运行、或者密钥被提供商拒绝时，是对话在调用时才失败。仓库里的测试没有调用过线上模型；这条路线经过一次对着网关的脚本化浏览器实跑验证。
-- **「远程连接」设置页留着** — 浏览器应用里从别的设备访问这一份安装的那一页还在设置里。
 
 <a id="dev-note"></a>
 ### 开发备注

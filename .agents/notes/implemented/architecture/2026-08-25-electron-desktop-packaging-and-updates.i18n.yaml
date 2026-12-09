@@ -2,45 +2,45 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-08-25-electron-desktop-packaging-and-updates.md
-/agent-note-package-and-update-the-electron-desktop-application:
-  en: 477aadc664db857a
-  zh: fa18c8ec5fe00746
-/agent-note-package-and-update-the-electron-desktop-application/problem:
-  en: 5a39322836f06cd9
-  zh: 7a7ab48fe38a5788
-/agent-note-package-and-update-the-electron-desktop-application/decision:
-  en: 39ba384f2df52828
-  zh: 06b9c61964a99537
-/agent-note-package-and-update-the-electron-desktop-application/ownership:
-  en: 50e16f318c5d0e1a
-  zh: 84b2ba8f1a6932b0
-/agent-note-package-and-update-the-electron-desktop-application/filesystem-layout:
+/agent-note-package-the-electron-desktop-application:
+  en: dc2e8b1d9a13a82a
+  zh: 69595827c358ac83
+/agent-note-package-the-electron-desktop-application/problem:
+  en: fd17fbd1806651e6
+  zh: 5cb47eb8f8f580f3
+/agent-note-package-the-electron-desktop-application/decision:
+  en: 1cd1a19220f64cae
+  zh: c7660d73a3b7a799
+/agent-note-package-the-electron-desktop-application/ownership:
+  en: 9273bd47e7290add
+  zh: 24520d669baa12e3
+/agent-note-package-the-electron-desktop-application/filesystem-layout:
   en: 4990a8ba137e28f0
   zh: b12f68d30a5d18fa
-/agent-note-package-and-update-the-electron-desktop-application/installation-and-resolution:
-  en: 22cae5f50a2cc3ed
-  zh: e99e7e61351e983e
-/agent-note-package-and-update-the-electron-desktop-application/updates-and-recovery:
-  en: 028b8146e5fe16f2
-  zh: 8835acb61eee8916
-/agent-note-package-and-update-the-electron-desktop-application/security-and-release-policy:
-  en: 5faaa53b58121311
-  zh: e1c3fc8d21a27d1a
-/agent-note-package-and-update-the-electron-desktop-application/implementation:
-  en: 9d435fecbb539d57
-  zh: 35e24ba36e3dfca9
-/agent-note-package-and-update-the-electron-desktop-application/alternatives-considered:
-  en: 10b1b0a8afe38def
-  zh: 0a4df988f72b8d11
-/agent-note-package-and-update-the-electron-desktop-application/consequences:
-  en: 44dc044cfcd6ec17
-  zh: 5e978dec54783b4e
-/agent-note-package-and-update-the-electron-desktop-application/review-decisions:
-  en: 54c4c2a4bcdfa834
-  zh: c280351bb3bf085f
-/agent-note-package-and-update-the-electron-desktop-application/risks:
-  en: af59c819ae700ee1
-  zh: 6c0b4b80690fc6a2
-/agent-note-package-and-update-the-electron-desktop-application/related-proposals:
-  en: b6c0cbd39966f1ec
-  zh: 5c7a919abec643ba
+/agent-note-package-the-electron-desktop-application/installation-and-resolution:
+  en: f7231cf000a52653
+  zh: 9c26e201d1bdeee8
+/agent-note-package-the-electron-desktop-application/recovery:
+  en: f4b715bf974a0eec
+  zh: b21c2f38c22e7bf3
+/agent-note-package-the-electron-desktop-application/security-and-release-policy:
+  en: 63752e5587686263
+  zh: 6cbbab3e4bd065df
+/agent-note-package-the-electron-desktop-application/implementation:
+  en: 418dd52d8d1a39ea
+  zh: c31c9a8164da361b
+/agent-note-package-the-electron-desktop-application/alternatives-considered:
+  en: fb9946a30b6da49e
+  zh: 78ca8d2b56b7f283
+/agent-note-package-the-electron-desktop-application/consequences:
+  en: 6631dc76d1ab1d9b
+  zh: 613581576018c93e
+/agent-note-package-the-electron-desktop-application/review-decisions:
+  en: 4e5948e418ae30ec
+  zh: 470174100f18117a
+/agent-note-package-the-electron-desktop-application/risks:
+  en: c07a8225ca19466d
+  zh: ee8810030f6a70b3
+/agent-note-package-the-electron-desktop-application/related-proposals:
+  en: 3e66a0214925ca0d
+  zh: 092252c8dde06761

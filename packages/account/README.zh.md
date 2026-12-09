@@ -1,5 +1,5 @@
 ---
-description: "DeepSeek 账号能力族的包映射：浏览器登录、已存账号授权，以及为每个 DeepSeek API 请求在账号登录与 API 密钥之间选择的请求鉴权。"
+description: "DeepSeek 账号能力族的包映射：为每个 DeepSeek API 请求在账号登录与 API 密钥之间选择的请求鉴权。"
 kind: "package-group"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-`account/` 组通过系统浏览器让用户登录 DeepSeek，并把账号授权保存在 [`credentials/`](../credentials/README.zh.md) 拥有的本地凭据库中。Host 消费方从不读取 token：`ctx.deepseekAuth` 向 `ctx.deepseekAccount` 索取某个请求目标的凭据，并把其请求头、用于 HTTP 401 的失效操作以及退出登录时中止的信号交给 DeepSeek 模型路由和 Web 提供方。同一个服务也为由 API 密钥计费的消费方释放密钥。客户端通过不携带凭据的 `account` Remote 命名空间获得账号状态。
+`account/` 组提供 DeepSeek 请求认证。`ctx.deepseekAuth` 按计费方式排列 API 密钥与账号登录，把每种凭据绑定到其所属部署，并释放第一个持有凭据的种类的请求头；Host 消费方自身从不读取 token。挂载的账号登录服务提供账号凭据、用于 HTTP 401 的失效操作以及退出登录时中止的信号；没有该服务时，每个请求都由 API 密钥服务。
 
 ## 目录
 
@@ -22,11 +22,10 @@ kind: "package-group"
 <a id="packages"></a>
 ## 包
 
-两个包提供账号功能和 DeepSeek 请求鉴权；它们的 README 覆盖日常使用，全部约定以子系统参考为准。
+一个包提供 DeepSeek 请求鉴权；它的 README 覆盖日常使用，全部约定以子系统参考为准。它是测试夹具：核心包的测试所用的模型适配器 `llm-deepseek` 经其 API 密钥路由 `llm-deepseek-api-key` 声明它，出厂 profile 一个都不挂载。
 
 | 包 | 角色 | ctx 键 |
 |---|---|---|
-| [`deepseek-account/`](deepseek-account/README.zh.md) | 浏览器登录、已存授权、Platform 资料、余额与通知读取，以及面向允许目标的仅限 Host 的请求凭据 | `ctx.deepseekAccount` |
 | [`deepseek-auth/`](deepseek-auth/README.zh.md) | 面向所有 DeepSeek API 消费方的请求鉴权：按计费方式排定 API 密钥与账号登录的顺序，把每一种绑定到其部署，并释放请求头 | `ctx.deepseekAuth` |
 
 -----
@@ -34,12 +33,10 @@ kind: "package-group"
 <a id="related-documentation"></a>
 ## 相关文档
 
-先从子系统参考了解账号约定，再看授权所在的凭据库。
+先从子系统参考了解凭据存储，再看本家族遵循的能力 seam 模型。
 
-- [账号子系统参考](../../docs/subsystems/account.zh.md)——登录状态、请求凭据、Platform 会话投影与生成的 Cordis 接口面。
-- [凭据子系统参考](../../docs/subsystems/credentials.zh.md)——保存授权的凭据记录。
+- [凭据子系统参考](../../docs/subsystems/credentials.zh.md)——密钥引用的存放位置与读取方式。
 - [能力 seam](../../docs/capability-seams.zh.md)——本家族遵循的 Service Definition / Service Provider / Consumer 拆分。
-- [生成配置目录](../../docs/config-catalog.zh.md#deepseek-aidsh-deepseek-account)——账号服务的每个受支持字段。
 
 <a id="dev-note"></a>
 ## 开发备注

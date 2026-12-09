@@ -24,11 +24,6 @@ export async function apply(ctx: Context): Promise<void> {
       audit()
       throw new Error('unexpected subprocess allocation after confinement refusal')
     }
-    override async spawnTerminal(): Promise<never> {
-      spawnCalls++
-      audit()
-      throw new Error('unexpected terminal allocation after confinement refusal')
-    }
   }
   class RefusingSandbox extends SandboxProvider {
     override async confine(_argv: readonly string[], policy: SandboxPolicy, signal?: AbortSignal): Promise<ConfinedArgv> {

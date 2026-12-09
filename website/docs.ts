@@ -108,7 +108,7 @@ const homeAndGuide = pairedPages([
   {
     source: 'docs/user/index.md',
     route: 'index.md',
-    label: { root: 'DeepSeek Harness', en: 'DeepSeek Harness' },
+    label: { root: 'nstepAgent', en: 'nstepAgent' },
     sidebar: { root: null, en: null },
     section: { root: '首页', en: 'Home' },
     order: 0,
@@ -146,62 +146,6 @@ const homeAndGuide = pairedPages([
     section: { root: '入门', en: 'Guide' },
     order: 4,
   },
-  {
-    source: 'docs/user/guide/desktop-uninstall-cleanup.md',
-    route: 'guide/desktop-uninstall-cleanup.md',
-    label: { root: '卸载 DSH 桌面端', en: 'Uninstall DSH Desktop' },
-    sidebar: { root: 'zh-guide', en: 'en-guide' },
-    section: { root: '入门', en: 'Guide' },
-    order: 5,
-  },
-  {
-    source: 'docs/user/guide/python-sdk.md',
-    route: 'guide/python-sdk.md',
-    label: { root: 'Python', en: 'Python' },
-    sidebar: { root: 'zh-guide', en: 'en-guide' },
-    section: { root: 'SDK', en: 'SDK' },
-    order: 1,
-  },
-  {
-    source: 'docs/user/guide/github-review.md',
-    route: 'guide/github-review.md',
-    label: { root: 'GitHub 评审会话', en: 'GitHub review sessions' },
-    sidebar: { root: 'zh-guide', en: 'en-guide' },
-    section: { root: '自动化', en: 'Automation' },
-    order: 1,
-  },
-  {
-    source: 'docs/user/guide/schedule.md',
-    route: 'guide/schedule.md',
-    label: { root: '会话内提醒', en: 'Session reminders' },
-    sidebar: { root: 'zh-guide', en: 'en-guide' },
-    section: { root: '自动化', en: 'Automation' },
-    order: 2,
-  },
-  {
-    source: 'docs/user/session-control.md',
-    route: 'guide/session-control.md',
-    label: { root: '跨会话消息', en: 'Cross-Session messages' },
-    sidebar: { root: 'zh-guide', en: 'en-guide' },
-    section: { root: '自动化', en: 'Automation' },
-    order: 3,
-  },
-  {
-    source: 'docs/user/guide/plugin-market.md',
-    route: 'guide/plugin-market.md',
-    label: { root: '插件索引', en: 'Plugin indexes' },
-    sidebar: { root: 'zh-guide', en: 'en-guide' },
-    section: { root: '集成', en: 'Integrations' },
-    order: 2,
-  },
-  {
-    source: 'docs/user/guide/mcp-memory.md',
-    route: 'guide/mcp-memory.md',
-    label: { root: '记忆 MCP', en: 'Memory MCP' },
-    sidebar: { root: 'zh-guide', en: 'en-guide' },
-    section: { root: '集成', en: 'Integrations' },
-    order: 1,
-  },
 ])
 
 const develop = pairedPages([
@@ -229,14 +173,6 @@ const develop = pairedPages([
     sidebar: { root: 'zh-develop', en: 'en-develop' },
     section: { root: '基础', en: 'Basics' },
     order: 3,
-  },
-  {
-    source: 'docs/user/develop/basic/publish.md',
-    route: 'develop/basic/publish.md',
-    label: { root: '打包与安装插件', en: 'Package and install' },
-    sidebar: { root: 'zh-develop', en: 'en-develop' },
-    section: { root: '基础', en: 'Basics' },
-    order: 4,
   },
   {
     source: 'docs/user/develop/framework/index.md',
@@ -279,14 +215,6 @@ const develop = pairedPages([
     sidebar: { root: 'zh-develop', en: 'en-develop' },
     section: { root: '实战', en: 'Practice' },
     order: 2,
-  },
-  {
-    source: 'docs/user/develop/practice/dynamic-cordis.md',
-    route: 'develop/practice/dynamic-cordis.md',
-    label: { root: '持久化 Harness 插件', en: 'Persistent Harness plugins' },
-    sidebar: { root: 'zh-develop', en: 'en-develop' },
-    section: { root: '实战', en: 'Practice' },
-    order: 3,
   },
 ])
 
@@ -341,7 +269,6 @@ const subsystemGroups = [
     ['session-projection.md', '会话投影', 'Session projections'],
     ['persistence.md', '会话持久化', 'Session persistence'],
     ['spill.md', 'Spill 存储', 'Spill storage'],
-    ['session-telemetry.md', '遥测', 'SessionTelemetryBackend'],
   ]],
   ['模型与上下文', 'Model and context', [
     ['llm-streaming.md', 'LLM 流式响应', 'LLM streaming'],
@@ -353,25 +280,16 @@ const subsystemGroups = [
     ['tools.md', '工具', 'Tools'],
     ['shell.md', 'Bash 执行', 'Bash execution'],
     ['subprocess.md', '子进程', 'Subprocesses'],
-    ['terminal.md', 'PTY 会话', 'PTY sessions'],
     ['jobs.md', '后台任务', 'Background jobs'],
     ['filesystem.md', '文件系统', 'Filesystem'],
-    ['lsp.md', 'LSP 导航', 'LSP navigation'],
     ['ptc-runtime.md', 'PTC 运行时', 'PTC runtime'],
-    ['web.md', 'Web 访问', 'Web access'],
     ['skills.md', '技能', 'Skills'],
-    ['workflow.md', '工作流', 'Workflows'],
-    ['subagent.md', '子智能体', 'Subagents'],
   ]],
   ['策略与交互', 'Policy and interaction', [
     ['approval.md', '审批', 'Approvals'],
     ['permission-presets.md', '权限预设', 'Permission presets'],
     ['sandbox.md', '沙箱', 'Sandboxing'],
-    ['plan.md', '计划模式', 'Plan mode'],
-    ['user-questions.md', '用户交互', 'User interaction'],
     ['commands.md', '命令', 'Human commands'],
-    ['goal.md', '目标', 'Goals'],
-    ['schedule.md', '定时提醒', 'Scheduled reminders'],
   ]],
   ['平台与接入', 'Platform and access', [
     ['web-server.md', 'HTTP 服务器', 'HTTP server'],
@@ -405,7 +323,7 @@ const subsystemsReference = subsystemGroups.flatMap(([rootSection, enSection, fi
 
 const reference = [
   // `docs/deepseek-llm-api-wire-extensions.md` is a repository-only provider protocol reference.
-  // Projected links intentionally resolve to its GitHub source instead of a public site route.
+  // Projected links intentionally resolve to its source file in the repository instead of a public site route.
   ...pairedPages(([
     ['docs/architecture.md', 'reference/index.md', '架构', 'Architecture', 0],
   ] as const).map(([source, route, rootLabel, enLabel, order]): PairedPage => ({
@@ -511,7 +429,7 @@ export interface DocsSection {
  */
 const sections: Record<DocsLocale, readonly DocsSection[]> = {
   root: [
-    { label: '入门' }, { label: 'SDK' }, { label: '自动化' }, { label: '集成' },
+    { label: '入门' },
     { label: '基础' }, { label: '框架能力' }, { label: '实战' }, { label: 'Cordis 框架教程' },
     { label: '概念' }, { label: '生成参考' }, { label: 'Cordis API' }, { label: '开发手册' },
     { label: '总览' },
@@ -523,7 +441,7 @@ const sections: Record<DocsLocale, readonly DocsSection[]> = {
     { label: '平台与接入', collapsed: true },
   ],
   en: [
-    { label: 'Guide' }, { label: 'SDK' }, { label: 'Automation' }, { label: 'Integrations' },
+    { label: 'Guide' },
     { label: 'Basics' }, { label: 'Framework' }, { label: 'Practice' }, { label: 'Cordis framework tutorial' },
     { label: 'Concepts' }, { label: 'Generated reference' }, { label: 'Cordis Core API' }, { label: 'Cookbook' },
     { label: 'Overview' },

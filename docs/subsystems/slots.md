@@ -6,19 +6,15 @@ Slots are the Web Client's typed React composition system. [`dsh-client-ui-slots
 
 This page documents slot ownership, component inputs, extension APIs, and the shipped hierarchy. The surrounding boot, Remote, Client model, and Conversation paths are in [Web Client architecture](web-client.md).
 
-`plugins.bundle.config` supplies bundle detail configuration, keyed by npm package name. `plugins.bundle.activation` renders optional guidance after user-requested enablement, with owner callbacks to dismiss or open that bundle’s details. `conversation.input.activity` supplies one action between the model selector and Send, with toolbar expansion released on unmount.
+`conversation.input.activity` supplies one action between the model selector and Send, with toolbar expansion released on unmount.
 
-The plugin catalog declares `plugins.add.actions`, a root-scoped list for `MenuItemButton` rows after installation in the Add plugin menu. Its owner supplies `onDismiss()` to close the menu before starting an action. The slot follows the owning Plugins page declaration lifetime.
-
-The root-scoped lists `sidebar.panellist.actions`, `conversation.session.header.views.actions`, and `sidebar.right.tab.guide.actions` supply the rows of the More menus after the panel rows, the View tabs, and the right-sidebar guide cards. A region draws its More button and menu only while its list has registrations, and passes the customizable entries with their pin state, `onOpen`, `onPinnedChange`, and `onDismiss`. Panel and View entries also carry optional `active` state for the current selection, independently of pin state. The `sidebar.panel.icon` root-scoped factory owns the `sidebar.panellist` list and renders its registered icon by `id`, `size`, and `active` for both sidebar rows and More entries. Each region keeps its own unpinned entry ids in memory; [`ui-entry-customization`](../../packages/client/ui-entry-customization/README.md) registers the shipped rows.
+The root-scoped lists `sidebar.panellist.actions`, `conversation.session.header.views.actions`, and `sidebar.right.tab.guide.actions` supply the rows of the More menus after the panel rows, the View tabs, and the right-sidebar guide cards. A region draws its More button and menu only while its list has registrations, and passes the customizable entries with their pin state, `onOpen`, `onPinnedChange`, and `onDismiss`. Panel and View entries also carry optional `active` state for the current selection, independently of pin state. The `sidebar.panel.icon` root-scoped factory owns the `sidebar.panellist` list and renders its registered icon by `id`, `size`, and `active` for both sidebar rows and More entries. Each region keeps its own unpinned entry ids in memory.
 
 [ui-workspace](../../packages/client/ui-workspace/README.md#understand-the-implementation) documents Session-row extension positions, visibility, and keyboard behavior.
 
 [ui-settings](../../packages/client/ui-settings/README.md#filling-the-settings-slots) documents the settings page and navigation-icon extension points.
 
-[ui-session-panel](../../packages/client/ui-session-panel/README.md#contribute-a-section) documents the Session panel's section, title-control, row, and toggle-indicator extension positions.
-
-General Settings declares the root-scoped list `settings.general.group`; each group entry owns its child item-list declaration. The settings base declares the six built-in grouped item keys and exports their union as `SettingsGeneralGroupItemSlot`; custom groups declaration-merge their exact `settings.general.group.<id>.item` key into `SlotMap`. The default Preferences group owns the compatible `settings.general.item` key. [ui-settings-general](../../packages/client/ui-settings-general/README.md#the-general-section) documents group labels, ordering, shared cards, and registration examples.
+General Settings declares the root-scoped list `settings.general.group`; each group entry owns its child item-list declaration. The settings base declares the four built-in grouped item keys (`display`, `interaction`, `notifications`, and `data`) and exports their union as `SettingsGeneralGroupItemSlot`; custom groups declaration-merge their exact `settings.general.group.<id>.item` key into `SlotMap`. The default Preferences group owns the compatible `settings.general.item` key. [ui-settings-general](../../packages/client/ui-settings-general/README.md#the-general-section) documents group labels, ordering, shared cards, and registration examples.
 
 ## Declaration and lifecycle
 
@@ -169,7 +165,6 @@ The shipped adapters add these standard props. They are available according to t
 | `session` | `useConversation`, `useInput`, `inputActions` | `ui-conversation` |
 | `session-maybe` | optional `useConversation`, `useInput`, `inputActions` results | `ui-conversation` |
 | `session` | `useChat` | `ui-chat` |
-| `session` | `useTrajectory` | `ui-trajectory` |
 
 `useMediaQuery(query)` answers whether a CSS media query matches in the page window and rerenders the component when the answer changes; use it when the answer selects rendered structure or behavior, and keep a style-only difference in a CSS `@media` rule. `useMobile()` answers whether the page runs on a phone or tablet and stays fixed for the page lifetime; use it only for automatic focus and soft-keyboard behavior, and select layouts with width media queries. A plugin whose components read either prop injects the `uiResponsive` service, so it starts after both props exist and unloads with them. `useTheme(selector)` selects from the current theme snapshot; a plugin whose components read it injects the `theme` service.
 
@@ -196,93 +191,86 @@ The following Conversation paths distinguish declaration owners from reusable Fa
 ```text
 root [AppFrame]
 └─ main[key=conversation] [ConversationPanel]
-   └─ main.conversation [ConversationRoot / ConversationMainPanel]
-      ├─ conversation.header [ConversationHeader]
-      │  ├─ conversation.header.leading
-      │  └─ conversation.session.header [ConversationSessionHeader]
-      │     ├─ conversation.session.header.lineage
-      │     ├─ conversation.session.header.actions
-      │     ├─ conversation.session.header.utilities
-      │     │  └─ id=session-panel [SessionPanelToggle]
-      │     │     └─ conversation.session.panel.indicator [list, inline]
-      │     ├─ conversation.session.header.views.actions
-      │     └─ conversation.session.header.corner
+   └─ main.conversation [ConversationRoot]
+      └─ conversation.header [ConversationHeader]
+         ├─ conversation.header.leading
+         └─ conversation.session.header [ConversationSessionHeader]
+            ├─ conversation.session.header.lineage
+            ├─ conversation.session.header.actions
+            ├─ conversation.session.header.utilities
+            ├─ conversation.session.header.views.actions
+            └─ conversation.session.header.corner
       └─ calls Factory: conversation.content
 
 Factory: conversation.content [ConversationContent]
-├─ conversation.session [ConversationSession / DefaultConversationViews]
+├─ conversation.session [ConversationSession]
 │  └─ conversation.view
-│     ├─ id=chat [ChatView]
-│     │  ├─ conversation.chat.text-interaction [list]
-│     │  ├─ conversation.chat.markdown.fence [hoc, keyed by fence language]
-│     │  ├─ conversation.chat.aside [SessionPanel]
-│     │  │  ├─ conversation.session.panel.section [list]
-│     │  │  │  └─ id=environment [EnvironmentSection]
-│     │  │  │     └─ conversation.session.panel.environment.row [list]
-│     │  │  └─ conversation.session.panel.section.actions [keyed]
-│     │  └─ conversation.chat.flow [ChatFlow]
-│     │     └─ conversation.chat.node [ChatNodeSeat dispatch]
-│     │        ├─ key=user [UserMessageNodeView]
-│     │        │  ├─ conversation.chat.user.before [chain]
-│     │        │  └─ calls Factory: conversation.chat.user.content
-│     │        ├─ key=steering [UserMessageNodeView]
-│     │        │  └─ calls Factory: conversation.chat.user.content
-│     │        ├─ key=assistant-step [AssistantNodeView / AssistantMarkdown]
-│     │        │  ├─ conversation.chat.message.images [MessageImages]
-│     │        │  └─ conversation.chat.reasoning.body [DefaultReasoningBody]
-│     │        │     └─ calls Factory: conversation.chat.reasoning.content
-│     │        ├─ key=tool-call [ToolCallTree]
-│     │        │  └─ tool.call.toolview
-│     │        │     └─ key=read_image [ReadImageRow / ToolRow]
-│     │        │        └─ tool.call.images [MessageImages]
-│     │        ├─ key=command-input [GoalCommandInputView]
-│     │        │  └─ calls Factory: conversation.user.text
-│     │        ├─ key=command [CommandNodeView]
-│     │        │  └─ conversation.chat.commandview
-│     │        └─ key=turn-tail [TurnTailNodeView]
-│     │           ├─ conversation.chat.turnTail
-│     │           └─ conversation.chat.assistant-actions
-│     └─ id=trajectory [TrajectoryView / TrajectoryTable]
-│        └─ conversation.trajectory.images [MessageImages]
-├─ conversation.composer
-│  ├─ conversation.approval.detail
-│  └─ conversation.plan-review.actions
+│     └─ id=chat [ChatView]
+│        ├─ conversation.chat.text-interaction [keyed]
+│        │  └─ key=quote [QuoteSelectionAction]
+│        ├─ conversation.chat.markdown.fence [hoc, keyed by fence language]
+│        │  ├─ key=math [MathFenceLayer]
+│        │  └─ key=diff, key=patch [DiffFenceLayer]
+│        ├─ conversation.chat.aside
+│        └─ conversation.chat.flow [ChatFlow]
+│           └─ conversation.chat.node [ChatNodeSeat dispatch]
+│              ├─ key=user [UserMessageNodeView]
+│              │  ├─ conversation.chat.user.before [chain]
+│              │  └─ calls Factory: conversation.chat.user.content
+│              ├─ key=steering [UserMessageNodeView]
+│              │  └─ calls Factory: conversation.chat.user.content
+│              ├─ key=assistant-step [AssistantNodeView]
+│              │  ├─ conversation.chat.message.images
+│              │  └─ conversation.chat.reasoning.body [DefaultReasoningBody]
+│              │     └─ calls Factory: conversation.chat.reasoning.content
+│              ├─ key=tool-call [ToolCallTree]
+│              │  └─ tool.call.toolview [keyed]
+│              │     └─ key=read_image [ReadImageRow]
+│              │        └─ tool.call.images
+│              ├─ key=command [CommandNodeView]
+│              │  └─ conversation.chat.commandview [keyed]
+│              ├─ key=turn-process [TurnProcessNodeView / LearningTurnProcess]
+│              └─ key=turn-tail [TurnTailNodeView]
+│                 ├─ conversation.chat.turnTail [list]
+│                 └─ conversation.chat.assistant-actions [list]
+├─ conversation.composer [chain]
+│  └─ [ApprovalPanel]
+│     └─ calls Factory: conversation.approval.card
 ├─ conversation.composer.bar [InputBar]
 │  ├─ conversation.input.attachments
-│  ├─ conversation.input.placeholder
+│  ├─ conversation.input.overlay [list]
+│  │  └─ id=slash-menu [MenuView]
 │  ├─ conversation.input.permission
-│  ├─ conversation.input.plan
-│  ├─ conversation.input.model
-│  │  └─ conversation.input.model.label
-│  ├─ conversation.input.overlay
-│  ├─ conversation.composer.dock
 │  ├─ conversation.input.left
-│  └─ conversation.input.right
+│  ├─ conversation.input.right
+│  ├─ conversation.input.model
+│  ├─ conversation.input.activity
+│  ├─ conversation.composer.dock
+│  └─ conversation.input.placeholder [LearningPlaceholder]
 ├─ conversation.input.dock
 │  └─ id=queue [QueueDock]
 │     └─ calls Factory: conversation.user.text
-├─ conversation.hero.frame [hoc]
-│  └─ id=pixel-whale [PixelWhale]
-├─ conversation.hero.brand.mark
-├─ conversation.hero.workspace
-│  └─ conversation.hero.workspace.directoryFlow
-├─ conversation.hero.agentPreset
-└─ conversation.hero.options
+└─ conversation.hero.workspace [WorkspacePicker]
+   └─ conversation.hero.workspace.directoryFlow
+      ├─ [BrowseDirectoryFlow]
+      └─ [NativeDirectoryFlow]
+
+Factory: conversation.approval.card [ApprovalCard]
+└─ conversation.approval.detail [ApprovalCommand]
 
 Factory: conversation.chat.user.content [UserContent]
-├─ conversation.chat.user.images [MessageImages]
+├─ conversation.chat.user.images
 └─ calls Factory: conversation.user.text
 
 Factory: conversation.user.text [UserText]
 └─ conversation.user.text.node [keyed, inline]
 
-Factory: conversation.images.content [MessageImagesContent / ImageGallery]
-Factory: conversation.chat.reasoning.content [ReasoningContent / MarkdownText]
+Factory: conversation.chat.reasoning.content [ReasoningContent]
 ```
 
-All four image Slots default to `MessageImages`, which calls `conversation.images.content` with the caller's image references and authorized loader. User and output image replacements are independent. The `conversation.user.text` Factory is shared by user content, Queue, and Goal; its `inline: true` keyed Slot renders span anchors and inline error placeholders rather than block wrappers.
+`conversation.chat.user.images`, `conversation.chat.message.images`, and `tool.call.images` are the `single` Slots for the images of a user message, an assistant step, and a tool call; each is occupied separately. The `conversation.user.text` Factory is shared by user content and Queue; its `inline: true` keyed Slot renders span anchors and inline error placeholders rather than block wrappers.
 
-The generated [Client inspect catalog](../../packages/extensions/cordis-client-runner/src/client/slot-catalog.ts) covers all shell branches and is the exhaustive contract for each key: cardinality, scope, owner props, standard props, current occupants, declaration owner, and replacement risk. A running dynamic package can query the live tree and an exact key with `cordis_inspect what:"client"`; the source catalog is generated from `SlotMap` declarations and `slots.register()` call sites by `pnpm run gen-client-catalog`.
+Each key's exhaustive contract — cardinality, scope, owner props, keyed props, and slot-level inject face — is its `SlotMap` declaration in the owning package's `client` entry; the registrations above are the `ctx.slots.register()` and `ctx.slots.registerFactory()` call sites of the packages named in this page.
 
 <a id="extension-rules"></a>
 

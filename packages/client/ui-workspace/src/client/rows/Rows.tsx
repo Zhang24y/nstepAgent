@@ -302,20 +302,9 @@ interface SessionStatus {
  * outranks completion reminders.
  */
 function sessionStatuses(
-  node: Pick<SessionNode, 'pendingInteraction' | 'running' | 'runningSubagentCount' | 'completed' | 'failed'>,
+  node: Pick<SessionNode, 'pendingInteraction' | 'running' | 'completed' | 'failed'>,
   t: RowTranslate,
 ): readonly [SessionStatus, ...SessionStatus[]] {
-  const subagents: SessionStatus | undefined = node.runningSubagentCount === 0
-    ? undefined
-    : {
-      state: 'ongoing',
-      label: t(
-        node.runningSubagentCount === 1
-          ? 'status.subagentsRunning.one'
-          : 'status.subagentsRunning.other',
-        { n: node.runningSubagentCount },
-      ),
-    }
   let pending: SessionStatus | undefined
   switch (node.pendingInteraction) {
     case 'approval':
@@ -323,20 +312,6 @@ function sessionStatuses(
         state: 'warning',
         label: t('status.waitingApproval'),
         trailingLabel: t('status.compact.approval'),
-      }
-      break
-    case 'plan-review':
-      pending = {
-        state: 'warning',
-        label: t('status.planReview'),
-        trailingLabel: t('status.compact.planReview'),
-      }
-      break
-    case 'question':
-      pending = {
-        state: 'warning',
-        label: t('status.waitingAnswer'),
-        trailingLabel: t('status.compact.answer'),
       }
       break
     case undefined: break
@@ -347,12 +322,11 @@ function sessionStatuses(
     ? { state: 'error', label: t('status.failed') }
     : { state: 'done', label: t('status.unread') }
   const unread: SessionStatus[] = node.completed ? [completion] : []
-  if (pending !== undefined) return subagents === undefined ? [pending, ...unread] : [pending, subagents, ...unread]
+  if (pending !== undefined) return [pending, ...unread]
   if (node.running) {
     const primary: SessionStatus = { state: 'ongoing', label: t('status.running') }
-    return subagents === undefined ? [primary, ...unread] : [primary, subagents, ...unread]
+    return [primary, ...unread]
   }
-  if (subagents !== undefined) return [subagents, ...unread]
   if (node.completed) return [completion]
   return [{ state: 'idle', label: t('status.idle') }]
 }

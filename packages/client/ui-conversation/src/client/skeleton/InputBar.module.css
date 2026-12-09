@@ -22,7 +22,7 @@
 /* The docked composer reserves one statistics row before its readings
    arrive, so the projections landing never change the composer height. The
    row height matches the readings: a 20px secondary line plus 1px block
-   padding (ui-chat StatsPills `.pill`, ContextMeter `.trigger`). A minimum,
+   padding (ContextMeter `.trigger`). A minimum,
    not a fixed height, so taller readings still size the row. */
 .root:not(.hero) > .dock {
   min-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
@@ -268,7 +268,7 @@
   line-clamp: 2;
 }
 
-/* Toolbar: attach + Plan + Read-only on the left; model + send on the right
+/* Toolbar: attach + Read-only on the left; model + send on the right
    (figma Input_Bottom chrome). */
 .row {
   display: flex;
@@ -298,8 +298,8 @@
   min-width: 0;
 }
 
-/* figma 75:8208 drew 16 between + and the mode chips and 4 between Plan /
-   Read-only; both gaps settled on 12 so the pill chips read as separate
+/* figma 75:8208 drew 16 between + and the mode chips and 4 between the
+   chips; both gaps settled on 12 so the pill chips read as separate
    controls without drifting from the + control. */
 .tools {
   gap: 12px;
@@ -355,7 +355,7 @@
   cursor: default;
 }
 
-/* Plan / Read-only / model — native <select>, chip-like closed chrome
+/* Read-only / model — native <select>, chip-like closed chrome
    (figma ToggleButton: 13/20 medium secondary, 12px chevron). */
 .select {
   max-width: 220px;

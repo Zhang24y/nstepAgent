@@ -51,7 +51,7 @@ kind: "package-reference"
 ```text
 <retained head/tail preview>
 
-(Omitted N bytes. Full formatted result stored at: /…/session-…/…-web_fetch.txt. Use read with offset/limit, or grep this path to search within it.)
+(Omitted N bytes. Full formatted result stored at: /…/session-…/…-bash.txt. Use read with offset/limit, or grep this path to search within it.)
 ```
 
 提示也会报告省略的图片数量。预算容不下预览时允许只返回提示；连提示也超出上限时保留原内容。完整结果文件保存全部已接受文字，并在每张图片的位置记录附件路径，模型可先用 `read` 读取，再用 `read_image` 查看。图片字节不复制到这个文件中。本地附件对象的持久保存独立于 spill 文件清理。
@@ -84,7 +84,7 @@ PTC 程序收到完整的规范值。含图片的子结果在转发给模型前�
 
 ### 两条分支
 
-以 prepend 注册的 `tools/post-execute` 监听器先委托，再限制已接受的内容。`tools/ptc-dispatch-log` 共用同一辅助函数。MCP 的 `projectContent` 在这些策略之前安装真实图片块；后续内容替换、值替换或阻止仍然生效。
+以 prepend 注册的 `tools/post-execute` 监听器先委托，再限制已接受的内容。`tools/ptc-dispatch-log` 共用同一辅助函数。
 
 <a id="shared-notice-ownership"></a>
 ### 共享通知的所有权

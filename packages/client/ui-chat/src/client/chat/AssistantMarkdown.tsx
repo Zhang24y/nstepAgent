@@ -1,10 +1,10 @@
-import { Fragment, memo, useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { fileMediaUrl } from '@deepseek-ai/dsh-util-workspace-path'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ReactNode } from 'react'
 import { JsonBlock, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MarkdownFileMentions, MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { ChatNodeOwnerProps, ChatViewSlotProps, UseDisclosure, UsePresentation, UseGroupAction } from '../contract/slots.ts'
+import type { ChatViewSlotProps, UseDisclosure, UsePresentation, UseGroupAction } from '../contract/slots.ts'
 import type { AssistantBlock } from '../contract/snapshot.ts'
 import { markdownLabels } from '../markdown-labels.ts'
 import { ReasoningRow } from './ReasoningRow.tsx'
@@ -28,8 +28,7 @@ export function localPathMediaUrl(base: string, value: string): string | undefin
 }
 
 export interface AssistantMarkdownProps extends
-  Pick<PropsRenderSlots<'conversation.chat.reasoning.body' | 'conversation.chat.message.images'>, 'renderSlot'>,
-  Pick<ChatNodeOwnerProps, 'loadImage'> {
+  Pick<PropsRenderSlots<'conversation.chat.reasoning.body'>, 'renderSlot'> {
   /** Render only the requested business portion, preserving original block indexes. */
   groupPart?: string | undefined
   /** Stable Hook forwarded to each independently expandable reasoning block. */
@@ -56,7 +55,7 @@ export interface AssistantMarkdownProps extends
 
 /** Renders non-blank reasoning blocks as independent disclosures alongside the response. */
 export const AssistantMarkdown = memo(function AssistantMarkdown({
-  blocks, streaming, textInteractionSource = false, interrupted, loadImage, groupPart, useDisclosure,
+  blocks, streaming, textInteractionSource = false, interrupted, groupPart, useDisclosure,
   reasoningHidden = false, usePresentation, revealProcess, mentions, renderSlot, useGroupAction, t,
 }: AssistantMarkdownProps) {
   // Stable per locale revision (t identity changes on switch): a fresh object
@@ -108,29 +107,9 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
           </ProcessReasoning>,
         )
         break
-      case 'image': {
-        // Consecutive image blocks share one gallery so several images tile
-        // into rows instead of each opening a one-image group of its own.
-        // Keyed by the group's FIRST block index: a streaming append that
-        // extends the group then only grows `images` instead of remounting
-        // the gallery under a shifted key.
-        const start = i
-        const group = [block]
-        while (i + 1 < blocks.length) {
-          const next = blocks[i + 1]
-          if (next === undefined || next.kind !== 'image') break
-          group.push(next)
-          i += 1
-        }
-        rendered.push(
-          <Fragment key={start}>
-            {renderSlot('conversation.chat.message.images', {
-              images: group.map(({ attachment }) => ({ attachment })), loadImage, align: 'start',
-            })}
-          </Fragment>,
-        )
+      // An image block has no presentation in this product.
+      case 'image':
         break
-      }
       // Grouped into tool rows by ChatView; hasVisible above skips an empty shell.
       case 'tool-call':
         break

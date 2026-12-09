@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/skill/README.md
 /:
-  en: b65db52ddcb307fe
-  zh: d599a27c5f80409f
+  en: cfe70fa6e8b393f3
+  zh: 62038b036df22b4e
 /skill-skill-capability-family:
   en: 0b439cfc74ac0737
   zh: fd4f28f03ac7c06c
 /skill-skill-capability-family/summary:
-  en: 7cbda887d3e37854
-  zh: bbbc87a2c443c47e
+  en: 8312bfd2f7e5ea6d
+  zh: fb585512c5fbc4c9
 /skill-skill-capability-family/table-of-contents:
   en: 1eb35b015a6c423f
   zh: a8a3dceee2c9e943
 /skill-skill-capability-family/packages:
-  en: 4b67afb3d4d24fbc
-  zh: e90e882d4e1f5bfd
+  en: b9b040306e629602
+  zh: 1dede48d9d8b4fe4
 /skill-skill-capability-family/related-documentation:
-  en: eb122812eb6640d5
-  zh: 18a46fd45e7994a6
+  en: 8a00baed6f31ff77
+  zh: 412bcb8ba32911f7
 /skill-skill-capability-family/dev-note:
   en: 5de1d6304e00c58f
   zh: 8d8225361cfa29e5

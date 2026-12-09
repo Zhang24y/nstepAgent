@@ -26,6 +26,8 @@ import { SessionInputShell } from '../src/client/input/facade.ts'
 import { InputBar } from '../src/client/skeleton/InputBar.tsx'
 import type { InputBarProps } from '../src/client/skeleton/InputBar.tsx'
 import { zh } from '../src/client/locales.ts'
+
+const CLAIM_HINT = '目标内容（测试词典）'
 import { createComposerFileIntake } from '../src/client/input/file-intake.ts'
 
 // Every fixture carries the resource hook the resources plugin merges into GlobalStandardProps.
@@ -99,7 +101,7 @@ function mountBar(shell: SessionInputShell, over?: { running?: boolean; disabled
     renderSlot: (() => null) as InputBarProps['renderSlot'],
     renderSlotChain: (_key, _owner, options) => options?.fallback,
     stop: vi.fn(),
-    t: makeTranslate(zh, commonZh),
+    t: makeTranslate({ ...zh, 'hint.goal': CLAIM_HINT }, commonZh),
     variant: 'composer',
     occurrence: 'main',
   }
@@ -182,8 +184,8 @@ describe('matrix row: claimed', () => {
     expect(chip?.textContent).toBe('/goal')
     expect(chip?.getAttribute('contenteditable')).toBe('false')
     expect(shell.snapshot.draft).toBe('/goal ')
-    // The zh dictionary owns a hint.goal entry, which overrides the raw claim hint (production behavior).
-    expect(textarea.style.getPropertyValue('--dsh-composer-hint')).toBe(JSON.stringify('输入目标，智能体将持续执行'))
+    // A dictionary entry for the claimed command overrides the raw claim hint.
+    expect(textarea.style.getPropertyValue('--dsh-composer-hint')).toBe(JSON.stringify(CLAIM_HINT))
     expect(textarea.getAttribute('contenteditable')).toBe('true')
     // Free editing after the chip: hint drops, claim holds.
     typeAtCaret('发布版本')

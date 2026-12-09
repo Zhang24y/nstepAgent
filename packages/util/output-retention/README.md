@@ -76,7 +76,7 @@ The library standardizes the omission clause (`Omitted 3 items.`) and joins it w
 
 ### Capping a character-budget preview
 
-`truncateWithoutSplittingSurrogatePair` caps a preview measured in UTF-16 code units. A cut that lands inside a surrogate pair drops the unpaired half instead of returning a lone high surrogate, so the kept text stays a prefix. The persistent `bash` and `pwsh` shells and `str_replace_editor` use it for their character-budget previews; each still owns its truncation notice and its `incomplete` prefix.
+`truncateWithoutSplittingSurrogatePair` caps a preview measured in UTF-16 code units. A cut that lands inside a surrogate pair drops the unpaired half instead of returning a lone high surrogate, so the kept text stays a prefix. A caller that renders a character-budget preview owns its truncation notice.
 
 ### What `truncated` means
 
@@ -88,9 +88,8 @@ The library standardizes the omission clause (`Omitted 3 items.`) and joins it w
 |---|---|---|
 | `glob` | `ItemRetainer`, `head` | Spill-file collection, path mapping, skipped candidates, `incomplete` |
 | `grep` | `ItemRetainer`, `head` | Spill-file collection, per-match preview truncation, grouping, sorting |
-| `bash` | `TextRetainer`, `tail` or `headTail` | Spill files, exit status, signal, timeout, background jobs |
-| `web_fetch` | `TextRetainer`, `head` or `headTail` | Provider and resource caps, error states |
-| `web_search` | `ItemRetainer`, `head` | The "sources capped" notice wording and provider facts |
+| `job_output` | `TextRetainer`, `tail` or `head` | Wait handling, streamed versus final output, and the status line |
+| Session-reference snapshot | `TextRetainer`, `headTail` | The omitted-bytes notice and the storage of the full text |
 
 `read` stays outside this library: its line-window pagination (`offset`/`limit`, line numbers, `totalLines`) is a file-specific renderer that a single omission count cannot represent.
 

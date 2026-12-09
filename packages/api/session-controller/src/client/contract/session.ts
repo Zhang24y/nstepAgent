@@ -157,13 +157,6 @@ export interface ISession {
    * @returns completion once covered, exhausted, superseded, or failed soft.
    */
   loadThrough(seq: SessionSeq): Promise<void>
-  /**
-   * Execute one slash-command line against this session's agent — pure
-   * admission semantics (the host executor durably logs the lifecycle).
-   * @param line - the full command line, leading slash included.
-   * @returns the admission result, or the Remote face's error branch.
-   */
-  command(line: string): Promise<RemoteResult<{ matched: boolean }>>
 }
 
 /**

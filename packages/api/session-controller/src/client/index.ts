@@ -50,7 +50,7 @@ export type {
   SubmissionHandle,
 } from './contract/session.ts'
 export type {
-  ISessions, SessionReference, SessionRetainInfo, SessionRetainOptions, SessionTarget,
+  ISessions, SessionChildAddress, SessionReference, SessionRetainInfo, SessionRetainOptions, SessionTarget,
 } from './contract/sessions.ts'
 export { MutableSessionEventSource } from './contract/events.ts'
 export type {
@@ -109,9 +109,7 @@ export const inject = [
   'fileUpload',
   'typert',
   'remote',
-  'remote.commands',
   'remote.session',
-  'remote.subagents',
 ]
 
 /**
@@ -119,7 +117,7 @@ export const inject = [
  * @param ctx - Client Cordis context.
  */
 export function apply(ctx: Context): void {
-  const remotes = ctx.remote as unknown as SessionRemotes
+  const remotes: SessionRemotes = ctx.remote
   const connection = ctx.get('connection') as ConnectionHandle
   const sessions = new ClientSessions(ctx, remotes)
   ctx.remote.$on('api-session/added', (summary) => { sessions.handleSessionAdded(summary) })

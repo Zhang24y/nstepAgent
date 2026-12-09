@@ -3,7 +3,6 @@ import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AssistantMarkdown, localPathMediaUrl } from '../src/client/chat/AssistantMarkdown.tsx'
 import { useDetailedPresentation } from './presentation-fixture.client.ts'
-import { unusedImageLoader } from './reasoning-component-fixture.tsx'
 import { useDisclosure } from '../src/client/chat/use-disclosure.ts'
 import { useSearchableHidden } from '../src/client/chat/searchable-hidden.ts'
 import type { ChatViewSlotProps } from '../src/client/contract/slots.ts'
@@ -63,7 +62,6 @@ describe('AssistantMarkdown local-path images', () => {
         usePresentation={useDetailedPresentation}
         blocks={[textBlock('See ![diagram](/tmp/graph.png) for the layout.')]}
         streaming={false}
-        loadImage={unusedImageLoader}
         t={t}
       />,
     )
@@ -81,7 +79,6 @@ describe('AssistantMarkdown local-path images', () => {
         usePresentation={useDetailedPresentation}
         blocks={[textBlock('See ![diagram](relative.png).')]}
         streaming={false}
-        loadImage={unusedImageLoader}
         t={t}
       />,
     )

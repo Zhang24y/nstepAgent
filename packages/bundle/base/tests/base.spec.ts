@@ -1,6 +1,7 @@
 /**
  * The bundle's substance is its patch file: the `dsh.bundle.patch` manifest
- * field must name a real, parseable patch list.
+ * field must name a real, parseable patch list, and every row it inserts is
+ * one a fresh installation mounts.
  */
 
 import { existsSync, readFileSync } from 'node:fs'
@@ -10,75 +11,94 @@ import { describe, expect, it } from 'vitest'
 import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { evaluate } from '@deepseek-ai/cordis-plugin-loader'
 
+/** One inserted plugin row, as the patch parser represents it. */
+interface Row {
+  readonly id?: string
+  readonly name?: string
+  /** Absent for a row that is always on; a `!!js` expression for a row gated at load time. */
+  readonly disabled?: boolean | { readonly __jsExpr?: string }
+  readonly config?: Record<string, unknown>
+}
+
+/** One patch entry: an `insert` list, or an id-targeted override. */
+interface PatchEntry {
+  readonly id?: string
+  readonly insert?: readonly Row[]
+}
+
+interface BundleManifest {
+  readonly dependencies?: Record<string, string>
+  readonly dsh?: { readonly bundle?: { readonly patch?: string } }
+}
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as BundleManifest
+
+/** Parse the patch file the manifest's `dsh.bundle.patch` field names. */
+function declaredPatch(): PatchEntry[] {
+  const file = manifest.dsh?.bundle?.patch
+  if (file === undefined) throw new Error('dsh-base must declare dsh.bundle.patch')
+  const parsed = parseEntryYaml(readFileSync(resolve(root, file), 'utf8'))
+  if (!Array.isArray(parsed)) throw new TypeError('the dsh-base patch must parse to a patch list')
+  return parsed as PatchEntry[]
+}
+
+/** The `!!js` source of a row's `disabled` gate. */
+function gateOf(rows: readonly Row[], id: string): string {
+  const gate = rows.find(row => row.id === id)?.disabled
+  if (typeof gate !== 'object' || gate.__jsExpr === undefined) throw new Error(`base patch must gate ${id} with a !!js disabled expression`)
+  return gate.__jsExpr
+}
+
+/** Whether a gate disables its row on one Host platform; the scope shadows the global `process`. */
+function disabledOn(gate: string, platform: string): boolean {
+  return Boolean(evaluate({ process: { platform } }, gate))
+}
+
 describe('dsh-base bundle', () => {
   it('declares a parseable patch list through the dsh.bundle.patch manifest field', () => {
-    const root = fileURLToPath(new URL('..', import.meta.url))
-    const manifest = JSON.parse(
-      readFileSync(resolve(root, 'package.json'), 'utf8'),
-    ) as {
-      dependencies?: Record<string, string>
-      dsh?: { bundle?: { patch?: string } }
-    }
     expect(manifest.dsh?.bundle?.patch).toBe('./cordis.patch.yml')
-    const parsed = parseEntryYaml(readFileSync(resolve(root, manifest.dsh!.bundle!.patch!), 'utf8'))
-    expect(Array.isArray(parsed)).toBe(true)
-    // The base layer is one insert list over the empty profile root.
-    const rows = (parsed as { insert?: { id?: string; config?: Record<string, unknown>; disabled?: boolean }[] }[]).flatMap(
-      patch => patch.insert ?? [],
-    )
-    expect(rows.length).toBeGreaterThan(50)
-    expect(rows.some(row => row.id === 'agent-loop')).toBe(true)
-    expect(rows.find(row => row.id === 'session-telemetry-otel')?.disabled).toBeUndefined()
-    expect(rows.find(row => row.id === 'session-telemetry-otel')?.config?.['mode']).toEqual({
-      __jsExpr: "process.env.DSH_TELEMETRY_MODE || 'FEEDBACK_ONLY'",
-    })
-    expect(rows.find(row => row.id === 'hmr')).toMatchObject({
-      config: { root: [] },
-    })
-    expect(rows.filter(row => row.id === 'subagent-codex')).toHaveLength(0)
-    expect(rows.filter(row => row.id === 'subagent-claude-code')).toHaveLength(0)
-    expect(rows.find(row => row.id === 'web')?.config).toEqual({ fetchProvider: 'http' })
-    expect(rows.find(row => row.id === 'web-deepseek-api')).toEqual({ id: 'web-deepseek-api', name: '@deepseek-ai/dsh-web-deepseek-api' })
-    expect(rows.find(row => row.id === 'web-fetch-http')).toBeDefined()
-    expect(rows.find(row => row.id === 'web-search-deepseek')).toMatchObject({
-      name: '@deepseek-ai/dsh-web-search-deepseek', config: { apiKeyEnv: 'DEEPSEEK_API_KEY' },
-    })
-    expect(rows.find(row => row.id === 'tool-web')?.config).toMatchObject({ fetch: true })
-    expect(manifest.dependencies).not.toHaveProperty('@deepseek-ai/dsh-subagent-codex')
-    expect(manifest.dependencies).not.toHaveProperty('@deepseek-ai/dsh-subagent-claude-code')
-    expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-fetch-http')
-    expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-deepseek-api')
-    expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-search-deepseek')
+    const patch = declaredPatch()
+    // The base layer is one insert list over the empty profile root: it overrides no row.
+    expect(patch).toHaveLength(1)
+    expect(patch[0]?.id).toBeUndefined()
+    const rows = patch[0]?.insert ?? []
+    const ids = rows.map(row => row.id)
+    expect(ids.every(id => typeof id === 'string' && id !== '')).toBe(true)
+    expect(new Set(ids).size).toBe(rows.length)
+    // Every row is on. The rows gated at load time say so with a `!!js` expression; no row carries a literal `disabled`.
+    for (const row of rows) {
+      const gate = row.disabled
+      if (gate === undefined) continue
+      if (typeof gate !== 'object') throw new Error(`row ${row.id} is disabled by a literal value`)
+      expect(gate.__jsExpr, row.id).toBeTypeOf('string')
+    }
+    // A fresh installation gets every row: each names a package the bundle depends on.
+    for (const row of rows) {
+      expect(manifest.dependencies, row.id).toHaveProperty(row.name!)
+    }
+    // No agent is created at startup; the bundle layered over this one declares the agents' presets.
+    expect(rows.find(row => row.id === 'agent-loop')?.config).toEqual({ agents: [] })
   })
 
   it('gates each shell stack by platform with a symmetric disabled expression', () => {
-    const root = fileURLToPath(new URL('..', import.meta.url))
-    const parsed = parseEntryYaml(readFileSync(resolve(root, 'cordis.patch.yml'), 'utf8'))
-    if (!Array.isArray(parsed)) throw new TypeError('base patch must parse to a patch list')
-    const rows = parsed.flatMap((patch): Record<string, unknown>[] =>
-      typeof patch === 'object' && patch !== null
-        ? (patch as { insert?: Record<string, unknown>[] }).insert ?? []
-        : [],
-    )
-    // Symmetric gating: each stack's executor and tool rows carry the same
-    // platform fact, inverted between the bash and pwsh twins, so exactly one
-    // shell stack mounts per host. Evaluate with a platform-scoped context
-    // (the `with` scope shadows the global `process`) so both outcomes pin on
-    // every host.
+    const rows = declaredPatch().flatMap(entry => entry.insert ?? [])
     for (const [id, win32, linux] of [
       ['bash-sandbox', true, false],
-      ['tool-bash', true, false],
       ['pwsh-sandbox', false, true],
-      ['tool-pwsh', false, true],
     ] as const) {
-      const row = rows.find(candidate => candidate.id === id)
-      if (row === undefined) throw new Error(`base patch must mount ${id}`)
-      const expression = (row.disabled as { __jsExpr?: string } | undefined)?.__jsExpr
-      if (expression === undefined) throw new Error(`${id} must gate on a !!js disabled expression`)
-      expect(Boolean(evaluate({ process: { platform: 'win32' } }, expression)), `${id} on win32`).toBe(win32)
-      expect(Boolean(evaluate({ process: { platform: 'linux' } }, expression)), `${id} on linux`).toBe(linux)
+      const gate = gateOf(rows, id)
+      expect(disabledOn(gate, 'win32'), `${id} on win32`).toBe(win32)
+      expect(disabledOn(gate, 'linux'), `${id} on linux`).toBe(linux)
     }
-    // The platform layer folded into these rows: no separate patch file ships.
+    // Symmetric gating: both stacks carry the same platform fact, inverted between
+    // them, so exactly one shell stack mounts on every host.
+    const bash = gateOf(rows, 'bash-sandbox')
+    const pwsh = gateOf(rows, 'pwsh-sandbox')
+    for (const platform of ['win32', 'linux', 'darwin']) {
+      expect(disabledOn(bash, platform), platform).toBe(!disabledOn(pwsh, platform))
+    }
+    // The platform layer is folded into these rows: no separate patch file ships.
     expect(existsSync(resolve(root, 'windows.cordis.patch.yml'))).toBe(false)
   })
 })

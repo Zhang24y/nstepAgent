@@ -55,15 +55,6 @@ const TRANSCRIPT_VIEW_SETTING_VALUES = [
 /** Default work details for non-Desktop Web clients. */
 export const DEFAULT_TRANSCRIPT_VIEW_MODE: TranscriptViewMode = 'detailed'
 
-/** Performance and usage detail levels accepted by user settings. */
-export const PERFORMANCE_USAGE_MODES = ['compact', 'detailed'] as const
-
-/** Performance and usage presentation. */
-export type PerformanceUsageMode = typeof PERFORMANCE_USAGE_MODES[number]
-
-/** Preserve detailed accounting for users without an explicit preference. */
-export const DEFAULT_PERFORMANCE_USAGE: PerformanceUsageMode = 'detailed'
-
 /** Durable Chat section shared by the Host schema and browser scope. */
 export interface ChatSettings {
   /** Work-details preference; absence uses the client default, and legacy saved values remain accepted. */
@@ -72,15 +63,12 @@ export interface ChatSettings {
   collapseTiming?: CollapseTiming
   /** Replies kept visible in a folded Turn; absence keeps every reply. */
   foldedReplies?: FoldedReplies
-  /** Detail level for composer statistics and completed-Turn usage. */
-  performanceUsage: PerformanceUsageMode
 }
 
 /** Durable Chat schema; also the wire envelope the browser scope validates against. */
 export const ChatSettingsFields = {
   [COLLAPSE_TIMING_FIELD]: z.union([...COLLAPSE_TIMINGS]).default(DEFAULT_COLLAPSE_TIMING),
   [FOLDED_REPLIES_FIELD]: z.union([...FOLDED_REPLIES]).default(DEFAULT_FOLDED_REPLIES),
-  performanceUsage: z.union([...PERFORMANCE_USAGE_MODES]).default(DEFAULT_PERFORMANCE_USAGE),
   // Missing and unrecognized modes defer to the client's default.
   [TRANSCRIPT_VIEW_FIELD]: z.union([...TRANSCRIPT_VIEW_SETTING_VALUES]).loose(),
 }

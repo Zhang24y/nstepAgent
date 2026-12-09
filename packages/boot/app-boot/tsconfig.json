@@ -33,9 +33,6 @@
       "path": "../../util/package-manifest"
     },
     {
-      "path": "../../util/atomic-write"
-    },
-    {
       "path": "../../util/native-command"
     }
   ]
