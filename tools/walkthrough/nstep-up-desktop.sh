@@ -9,8 +9,9 @@
 # dev:desktop` leaves behind, and the build the walkthrough walks (Mac only, with the command-line tools that
 # compile Swift).
 #   nstep-up-desktop.sh
-# Then, with the NSTEP_WALK_HOME this was started with and the two ports it prints:
-#   NSTEP_WALK_ATTACH=http://127.0.0.1:9322 NSTEP_WALK_MAIN=9329 node nstep-walk.mjs shots
+# Then, with the NSTEP_WALK_HOME this was started with (the walkthrough reads the shell's ports from what this
+# wrote down; NSTEP_WALK_ATTACH and NSTEP_WALK_MAIN are needed only when they are not in the environment):
+#   node nstep-walk.mjs shots
 # Environment: NSTEP_WALK_HOME (throwaway directory, used with `-desktop` appended), NSTEP_WALK_MOCK_PORT
 # (8155), NSTEP_DESKTOP_DEBUG_PORT (9322: the shell's renderer debugging port; its main process's inspector
 # is seven above, its Host's eight).
@@ -113,4 +114,6 @@ if ! node --input-type=module -e "const { evaluateInDesktopMain } = await import
   echo "nstep-up-desktop.sh: the shell on these ports could not be confirmed as the walkthrough's; it was stopped"
   exit 1
 fi
+# The walkthrough takes the shell's ports from here, so that it cannot be pointed at another desktop shell.
+printf 'NSTEP_WALK_ATTACH=http://127.0.0.1:%s\nNSTEP_WALK_MAIN=%s\n' "$DEBUG_PORT" "$((DEBUG_PORT + 7))" > "$W/ports"
 echo "walkthrough desktop shell: NSTEP_WALK_ATTACH=http://127.0.0.1:$DEBUG_PORT NSTEP_WALK_MAIN=$((DEBUG_PORT + 7)) (home $W)"

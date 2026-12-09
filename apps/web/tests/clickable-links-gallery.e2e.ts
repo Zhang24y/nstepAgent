@@ -36,7 +36,7 @@ import {
   webSnapshotMode,
   type WebScaffold,
 } from './scaffold.ts'
-import { openSettings, expandTurnProcesses, newEnglishPage, saveFailureShot } from './support.ts'
+import { expandTurnProcesses, newEnglishPage, saveFailureShot } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/clickable-links-gallery', import.meta.url))
 const UI_EXPECTED = fileURLToPath(new URL('./expected/clickable-links-gallery/ui.expected.md', import.meta.url))
@@ -530,37 +530,16 @@ describe('web e2e: clickable links gallery', () => {
     // The excluded grey affordance: tool-row file links keep their own color.
     expect(await styleOf(page.locator('button[class*="fileLink"]').first(), 'color')).not.toBe(LINK_BLUE)
 
-    // Ordinary message HTTP(S) links delegate to the right Sidebar Browser.
-    await guideLink.click()
-    const browserAddress = page.locator('[data-rightbar-col]').getByRole('textbox', { name: 'Enter an HTTP(S) address' })
-    await expect.poll(() => browserAddress.inputValue()).toBe(GUIDE_URL)
-    await markdown.locator(`a[href="${HTTP_URL}"]`).click()
-    await expect.poll(() => browserAddress.inputValue()).toBe(HTTP_URL)
-
-    await openSettings(page, 'en')
-    await page.getByRole('button', { name: 'In-App Sidebar', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Default Browser', exact: true }).click()
-    await expect.poll(() => scaffold.ctx.settings.describe().find(row => row.ns === 'ui-chat')?.value).toMatchObject({ linkOpening: 'new-tab' })
-    await page.keyboard.press('Escape')
+    // Ordinary message HTTP(S) links open in the default browser, with no handle back to this page.
     const popupPromise = page.waitForEvent('popup')
     await guideLink.click()
     const popup = await popupPromise
     try {
       await popup.waitForURL(GUIDE_URL)
       expect(await popup.evaluate(() => window.opener === null)).toBe(true)
-      expect(await browserAddress.inputValue()).toBe(HTTP_URL)
     } finally {
       await popup.close()
     }
-
-    await page.reload()
-    await openSettings(page, 'en')
-    await page.getByRole('button', { name: 'Default Browser', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'In-App Sidebar', exact: true }).click()
-    await expect.poll(() => scaffold.ctx.settings.describe().find(row => row.ns === 'ui-chat')?.value).toMatchObject({ linkOpening: 'sidebar' })
-    await page.keyboard.press('Escape')
-    await guideLink.click()
-    await expect.poll(() => browserAddress.inputValue()).toBe(GUIDE_URL)
     expect(tripwire.pageErrors).toEqual([])
   }, 90_000)
 })

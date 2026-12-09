@@ -10,8 +10,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { allowAllAccess, bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { TranscriptViewRow, type TranscriptViewRowProps } from '../src/client/settings/TranscriptViewRow.tsx'
 import { PerformanceUsageRow } from '../src/client/settings/PerformanceUsageRow.tsx'
-import type { LinkOpening, PerformanceUsageMode, TranscriptViewMode } from '../src/chat-settings.ts'
-import { LinkOpeningRow } from '../src/client/settings/LinkOpeningRow.tsx'
+import type { PerformanceUsageMode, TranscriptViewMode } from '../src/chat-settings.ts'
 import { en, zh } from '../src/client/locale.ts'
 import type { CollapseTiming, FoldedReplies } from '../src/client/presentation-policy.ts'
 
@@ -219,52 +218,6 @@ describe('TranscriptViewRow', () => {
     } finally {
       focus.mockRestore()
     }
-  })
-})
-
-
-describe('LinkOpeningRow', () => {
-  it('follows browser availability without clearing the saved destination', () => {
-    const b = mount()
-    const browserAvailable = createSnapshotStore(false)
-    const source = createSnapshotStore<LinkOpening>('new-tab')
-    render(<LinkOpeningRow
-      {...b.props}
-      useLinkOpening={bindSnapshotSelector(source)}
-      useBrowserAvailable={bindSnapshotSelector(browserAvailable)}
-      setLinkOpening={vi.fn()}
-    />)
-    expect(screen.queryByText('Open chat links in')).toBeNull()
-    act(() => { browserAvailable.set(true) })
-    expect(screen.getByRole('button', { name: 'Default Browser' })).toBeDefined()
-    act(() => { browserAvailable.set(false) })
-    expect(screen.queryByText('Open chat links in')).toBeNull()
-    expect(source.getSnapshot()).toBe('new-tab')
-  })
-
-  it.each([
-    [en, 'Open chat links in', 'Choose where to open web links', 'In-App Sidebar', 'Default Browser'],
-    [zh, '网页链接默认打开方式', '对话中网页链接的打开位置', '应用内侧边栏', '默认浏览器'],
-  ] as const)('selects either destination using localized labels (%s)', (dictionary, title, description, sidebar, newTab) => {
-    const b = mount('compact', dictionary)
-    const source = createSnapshotStore<LinkOpening>('sidebar')
-    const setLinkOpening = vi.fn((destination: LinkOpening) => { source.set(destination) })
-    render(<LinkOpeningRow
-      {...b.props}
-      useLinkOpening={bindSnapshotSelector(source)}
-      useBrowserAvailable={bindSnapshotSelector(createSnapshotStore(true))}
-      setLinkOpening={setLinkOpening}
-    />)
-    expect(screen.getByText(title)).toBeDefined()
-    expect(screen.getByText(description)).toBeDefined()
-    fireEvent.click(screen.getByRole('button', { name: sidebar }))
-    fireEvent.click(screen.getByRole('menuitem', { name: newTab }))
-    expect(setLinkOpening).toHaveBeenLastCalledWith('new-tab')
-    fireEvent.click(screen.getByRole('button', { name: newTab }))
-    fireEvent.click(screen.getByRole('menuitem', { name: sidebar }))
-    expect(setLinkOpening).toHaveBeenLastCalledWith('sidebar')
-    expect(screen.getByRole('button', { name: sidebar }).getAttribute('aria-expanded')).toBe('false')
-    expect(b.setTranscriptView).not.toHaveBeenCalled()
   })
 })
 

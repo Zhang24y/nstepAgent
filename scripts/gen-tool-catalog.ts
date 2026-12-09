@@ -76,8 +76,7 @@ import * as ToolSessionQuery from '@deepseek-ai/dsh-tool-session-query'
 import * as ToolSessionList from '@deepseek-ai/dsh-tool-session-list'
 import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
-import BrowserUseRegistry from '@deepseek-ai/dsh-browser-use'
-import * as StagehandBrowserTools from '@deepseek-ai/dsh-experimental-browser-use-stagehand-native'
+import * as BrowserEgoLite from '@deepseek-ai/dsh-browser-use-ego-lite'
 import TeamService from '@deepseek-ai/dsh-agent-team'
 import * as ToolTeam from '@deepseek-ai/dsh-tool-agent-team'
 import * as ToolTodo from '@deepseek-ai/dsh-tool-todo'
@@ -286,18 +285,17 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
   },
   {
-    pkg: '@deepseek-ai/dsh-experimental-browser-use-stagehand-native',
-    dir: 'browser-use-stagehand-native',
-    source: 'packages/experimental/browser-use-stagehand-native/src/index.ts',
-    requires: ['ctx.browserUse', 'ctx.agents', 'ctx.tools', 'ctx.systemPrompt'],
+    pkg: '@deepseek-ai/dsh-browser-use-ego-lite',
+    dir: 'browser-use-ego-lite',
+    source: 'packages/browser-use/browser-use-ego-lite/src/index.ts',
+    requires: ['ctx.tools', 'owning Agent session'],
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(BrowserUseRegistry)
       await ctx.plugin(AgentRegistry)
-      await ctx.plugin(StagehandBrowserTools, {
-        mode: 'launch', model: { modelName: 'openai/gpt-5.4-mini', apiKey: 'catalog-placeholder' },
-      })
+      await ctx.plugin(BrowserEgoLite)
     },
+    note:
+      'The browser tools run each action as a script in the learner\'s ego lite browser and read back what it reports; the browser holds no DSH state, and the task space in use is named after the conversation. Snapshots and page text are cut to the configured lengths and the answer says so.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-ask-user',

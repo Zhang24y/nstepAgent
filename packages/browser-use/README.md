@@ -1,5 +1,5 @@
 ---
-description: "Browser-use capability packages for selecting and registering one browser backend."
+description: "Browser tools for the learning agent, run in the learner's ego lite browser: the gateway to that browser and the tools that use it."
 kind: "package-group"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Browser-use providers let models inspect and operate web pages. This group owns exclusive provider registration. Experimental providers supply browser tools and manage each Session's browser resources.
+This group gives a learning agent browser tools: it opens, reads, clicks, fills, and takes screenshots in the learner's ego lite browser, the Chromium-based agent browser beside the application. Each action is one script run in that browser; DSH keeps nothing of a page.
 
 ## Table of Contents
 
@@ -22,17 +22,16 @@ Browser-use providers let models inspect and operate web pages. This group owns 
 <a id="packages"></a>
 ## Packages
 
-Choose one provider and mount the shared registration service.
-
 | Package | Role | ctx key |
 |---|---|---|
-| [`browser-use`](browser-use/README.md) | Exclusive named provider registration | `ctx.browserUse` |
+| [`ego-lite`](ego-lite/README.md) | Finds the `ego-browser` command, runs one script in ego lite, and reads back its report | — |
+| [`browser-use-ego-lite`](browser-use-ego-lite/README.md) | The agent's browser tools, each one script run through the gateway | `ctx.tools` |
 
 <a id="related-documentation"></a>
 ## Related documentation
 
-- [Browser use](../../docs/subsystems/browser-use.md) — capability ownership and provider choices.
-- [Experimental packages](../experimental/README.md) — Playwright MCP, Chrome DevTools MCP, and Stagehand providers.
+- [Browser use](../../docs/subsystems/browser-use.md) — the tools, the task space they work in, and where a link the learner opens goes.
+- [The learning agent](../learning/README.md) — the presets that mount the browser tools.
 
 <a id="dev-note"></a>
 ## Dev Note

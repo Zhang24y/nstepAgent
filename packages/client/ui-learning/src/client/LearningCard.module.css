@@ -219,6 +219,9 @@
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-2);
+  /* The editor is an elevated surface that scrolls: its thumb takes that surface's rung. */
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   color: var(--dsw-alias-label-primary);
   font: var(--dsw-font-markdown-code-block);
   line-height: 20px;
@@ -268,6 +271,9 @@
   padding: 12px;
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-2);
+  /* An elevated surface that scrolls: the thumb takes that surface's rung. */
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   color: var(--dsw-alias-label-primary);
   font: var(--dsw-font-markdown-code-block);
   white-space: pre-wrap;

@@ -10,7 +10,6 @@ import { markDocumentPlatform, syncWindowFullscreen } from './preload-platform.t
 import { syncNativeTheme } from './preload-theme.ts'
 import { syncWindowsAppearance } from './preload-windows.ts'
 import { installMandatoryUpdateOverlay } from './preload-mandatory-overlay.ts'
-import { createDesktopBrowserBridge } from './preload-browser.ts'
 import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 import { createSharedTextureClientExport } from './shared-texture/preload.ts'
 import { PRODUCT } from './product.ts'
@@ -23,7 +22,6 @@ function createProductApi(): DshDesktopProductApi {
       readClipboardImage: url => ipcRenderer.invoke(DESKTOP_IPC.clipboardImageRead, url) as
         Promise<{ bytes: Uint8Array; mediaType: string }>,
     },
-    browser: createDesktopBrowserBridge(),
     fileDrag: {
       prepare: (source, requestId) => ipcRenderer.invoke(DESKTOP_IPC.fileDragPrepare, source, requestId) as
         Promise<FileDragHandle | undefined>,
@@ -43,13 +41,8 @@ function createProductApi(): DshDesktopProductApi {
           if (input.kind === 'iframe') {
             const element = document.activeElement
             if (!(element instanceof HTMLIFrameElement) || !element.isConnected
-              || !element.matches('iframe[data-sidebar-browser-frame], iframe[data-html-preview]')) return
+              || !element.matches('iframe[data-html-preview]')) return
             if (input.frameName === '' || element.name !== input.frameName) return
-          }
-          if (input.kind === 'webview') {
-            const element = document.activeElement
-            if (element?.matches('webview[data-sidebar-browser-frame]') !== true || !element.isConnected
-              || input.frameName === '' || element.getAttribute('name') !== input.frameName) return
           }
           listener(input)
         }

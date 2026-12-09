@@ -277,8 +277,6 @@
   disabled: true
 - id: ui-sidebar-documentpreview
   disabled: true
-- id: ui-sidebar-browser
-  disabled: true
 - id: ui-sidebar-terminal
   disabled: true
 - id: ui-sidebar-files

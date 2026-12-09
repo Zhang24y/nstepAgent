@@ -57,6 +57,8 @@
         plugins:
           - id: learning-teach-tools
             name: '@deepseek-ai/dsh-learning/tools-teach'
+          - id: browser-ego-lite
+            name: '@deepseek-ai/dsh-browser-use-ego-lite'
           - id: compaction
             name: cordis:group
             group: true
@@ -78,6 +80,8 @@
         plugins:
           - id: learning-teach-tools
             name: '@deepseek-ai/dsh-learning/tools-teach'
+          - id: browser-ego-lite
+            name: '@deepseek-ai/dsh-browser-use-ego-lite'
           - id: tool-bash
             name: '@deepseek-ai/dsh-tool-bash'
             disabled: !!js process.platform === 'win32'

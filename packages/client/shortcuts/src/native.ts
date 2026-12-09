@@ -6,7 +6,7 @@ import type { ShortcutCommandId } from './binding.ts'
 export type DesktopShortcutInput = {
   readonly revision: ShortcutRevision
 } & ({ readonly kind: 'menu'; readonly commandId: ShortcutCommandId }
-  | { readonly kind: 'keyboard' | 'iframe' | 'webview'
+  | { readonly kind: 'keyboard' | 'iframe'
     readonly frameName: string
     readonly code: string
     readonly secondCode?: string

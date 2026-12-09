@@ -25,7 +25,7 @@ import { runOperationReportJob } from '../src/operation-report-job.ts'
  * @param capabilities - the flags to turn on.
  */
 /** A capability of the product definition that a test switches on; each belongs to the one test that asked for it. */
-type SwitchableCapability = Pick<Product, 'updates' | 'signIn' | 'terminalCommand' | 'translucentSidebar' | 'quitConfirmation'>
+type SwitchableCapability = Pick<Product, 'updates' | 'signIn' | 'terminalCommand' | 'translucentSidebar' | 'quitConfirmation' | 'links'>
 function productWith(capabilities: Partial<SwitchableCapability>): void {
   vi.doMock('../src/product.ts', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../src/product.ts')>()
@@ -37,6 +37,10 @@ afterEach(() => { vi.doUnmock('../src/product.ts') })
 
 type InvokeEvent = { sender?: unknown; senderFrame: { url: string } }
 type InvokeHandler = (event: InvokeEvent, ...args: unknown[]) => unknown
+
+// The browser beside the application is never started from a test: what the shell would ask of it is kept.
+const egoLite = vi.hoisted(() => ({ show: vi.fn<(url: string) => Promise<unknown>>() }))
+vi.mock('@deepseek-ai/dsh-ego-lite', () => ({ showInEgoLite: egoLite.show }))
 
 const fileDrag = vi.hoisted(() => ({ dispose: vi.fn<() => Promise<void>>(), install: vi.fn() }))
 vi.mock('../src/file-drag.ts', () => ({ installDesktopFileDrag: () => { fileDrag.install(); return fileDrag.dispose } }))
@@ -1801,24 +1805,46 @@ describe('desktop main startup', () => {
     expect(harness.menu).not.toHaveBeenCalled()
   })
 
-  it('opens message links externally while retaining same-origin application navigation', async () => {
+  it('opens message links in ego lite while retaining same-origin application navigation', async () => {
+    egoLite.show.mockResolvedValue({ kind: 'shown' })
     await readyForUpdate()
     const window = harness.windows[0]!
     const openWindow = window.webContents.setWindowOpenHandler.mock.calls[0]![0] as
       (details: { url: string }) => { action: string }
     const source = 'https://example.com/source?q=reference'
     expect(openWindow({ url: source })).toEqual({ action: 'deny' })
-    expect(harness.openExternal).toHaveBeenCalledWith(source)
-    harness.openExternal.mockClear()
+    await vi.waitFor(() => { expect(egoLite.show).toHaveBeenCalledExactlyOnceWith(source) })
+    expect(harness.openExternal).not.toHaveBeenCalled()
+    egoLite.show.mockClear()
     const external = { preventDefault: vi.fn() }
     window.webContents.emit('will-navigate', external, 'https://example.com/document')
     expect(external.preventDefault).toHaveBeenCalledOnce()
-    expect(harness.openExternal).toHaveBeenCalledWith('https://example.com/document')
+    await vi.waitFor(() => { expect(egoLite.show).toHaveBeenCalledExactlyOnceWith('https://example.com/document') })
     harness.openExternal.mockClear()
     const internal = { preventDefault: vi.fn() }
     window.webContents.emit('will-navigate', internal, 'dsh-app://app/session/task-1')
     expect(internal.preventDefault).not.toHaveBeenCalled()
     expect(harness.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('sends links to the default browser of a product that does not use ego lite', async () => {
+    productWith({ links: 'default-browser' })
+    await readyForUpdate()
+    const openWindow = harness.windows[0]!.webContents.setWindowOpenHandler.mock.calls[0]![0] as
+      (details: { url: string }) => { action: string }
+    openWindow({ url: 'https://example.com/one' })
+    await vi.waitFor(() => { expect(harness.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/one') })
+    expect(egoLite.show).not.toHaveBeenCalled()
+  })
+
+  it('sends a link to the default browser when ego lite could not open it', async () => {
+    egoLite.show.mockRejectedValueOnce(new Error('ego lite is not installed'))
+    await readyForUpdate()
+    const openWindow = harness.windows[0]!.webContents.setWindowOpenHandler.mock.calls[0]![0] as
+      (details: { url: string }) => { action: string }
+    openWindow({ url: 'https://example.com/two' })
+    await vi.waitFor(() => { expect(harness.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/two') })
+    expect(egoLite.show).toHaveBeenCalledExactlyOnceWith('https://example.com/two')
   })
 
   async function readyForUpdate() {

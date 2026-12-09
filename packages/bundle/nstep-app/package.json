@@ -43,6 +43,7 @@
   },
   "dependencies": {
     "@deepseek-ai/dsh-agent-preset": "workspace:*",
+    "@deepseek-ai/dsh-browser-use-ego-lite": "workspace:*",
     "@deepseek-ai/dsh-client-ui-learning": "workspace:*",
     "@deepseek-ai/dsh-command-compact": "workspace:*",
     "@deepseek-ai/dsh-compaction-basic": "workspace:*",

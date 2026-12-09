@@ -4838,7 +4838,6 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'settings.general.group\' (client-ui-settings-general), so it exists while that entry is mounted',
     occupants: [
-      'client-ui-chat LinkOpeningRow id \'link-opening\'',
       'client-ui-conversation EnterBehaviorRow id \'composer-enter\'',
       'client-ui-shortcuts ShortcutsRow id \'shortcuts\'',
     ],
@@ -6291,7 +6290,6 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-deliverables ReviewTab',
       'client-ui-plan PlanPreview',
       'client-ui-schedule ScheduleTaskTab',
-      'client-ui-sidebar-browser BrowserBody',
       'client-ui-sidebar-documentpreview TextPreview',
       'client-ui-sidebar-documentpreview SummaryPreview',
       'client-ui-sidebar-files FilesBody',
@@ -6356,7 +6354,6 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-ui-plan PlanTitle',
       'client-ui-schedule ScheduleTaskTabTitle',
-      'client-ui-sidebar-browser BrowserTitle',
       'client-ui-sidebar-documentpreview TextTitle',
       'client-ui-sidebar-documentpreview SummaryTitle',
       'client-ui-sidebar-files FilesTitle',

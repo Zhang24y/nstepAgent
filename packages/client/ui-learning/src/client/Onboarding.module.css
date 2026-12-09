@@ -1,5 +1,6 @@
 /* The welcome questionnaire: the cards over a centred stage, and the three actions under it.
-   Tokens only; the cards lift on hover and the chosen one keeps the brand outline. */
+   Tokens only; the cards lift on hover and the chosen one keeps the brand outline. The elevation carries
+   the card's hairline, so no card draws a border beside it. */
 
 .page {
   box-sizing: border-box;
@@ -69,10 +70,10 @@
   cursor: pointer;
   color: inherit;
   background: var(--dsw-alias-bg-layer-1);
-  border: 0.5px solid var(--dsw-alias-border-l2);
+  border: 0;
   border-radius: var(--dsw-radius-lg);
   box-shadow: var(--dsw-elevation-soft);
-  transition: border-color 0.15s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
 }
 
 /* The first card of every step is the generous one; the rest fill in around it. */
@@ -86,20 +87,21 @@
 .card:nth-child(4) { grid-column: span 2; }
 .card:nth-child(5) { grid-column: span 2; }
 
-.card:hover:not(:disabled) {
-  border-color: var(--dsw-alias-border-l3);
-  box-shadow: var(--dsw-elevation-panel);
-  transform: translateY(-2px);
+@media (hover: hover) {
+  .card:hover:not(:disabled) {
+    box-shadow: var(--dsw-elevation-panel);
+    transform: translateY(-2px);
+  }
 }
 
 .card:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
 }
 
+/* The chosen card: a brand ring two pixels wide, outside the elevation's own stroke. */
 .card[aria-pressed='true'] {
-  border-color: var(--dsw-alias-brand-primary);
-  box-shadow: var(--dsw-elevation-panel), 0 0 0 1px var(--dsw-alias-brand-primary);
+  box-shadow: var(--dsw-elevation-panel), 0 0 0 2px var(--dsw-alias-brand-primary);
 }
 
 .card:disabled {
@@ -125,27 +127,29 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* The chosen card's check, in the brand colour: the only place an answer is marked. */
+/* The chosen card's check, in the brand colour: the only place an answer is marked. It sits in the corner
+   above the first line of text, so no label is narrowed for it. */
 .tick {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: 5px;
+  right: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   color: var(--dsw-alias-brand-primary-invert);
   background: var(--dsw-alias-brand-primary);
   border-radius: 50%;
+  corner-shape: round;
   opacity: 0;
   transform: scale(0.6);
   transition: opacity 0.15s ease, transform 0.2s ease;
 }
 
 .tick svg {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 
 .card[aria-pressed='true'] .tick {

@@ -24,9 +24,9 @@ describe('webApp (the real web profile)', () => {
     const dangling = webApp.rows.flatMap(row => row.inject.filter(target => !known.has(target)).map(target => `${row.name} -> ${target}`))
     expect(dangling).toEqual([])
     expect(bundleRoster(WEB_PROFILE_BUNDLES, undefined, profileScope('web')).rows).toEqual(webApp.rows)
-    expect(names).not.toContain('@deepseek-ai/dsh-client-ui-sidebar-browser')
+    // No profile carries an in-app browser: links and pages go to the ego lite browser beside the application.
     expect(bundleRoster(WEB_PROFILE_BUNDLES, undefined, profileScope('desktop')).rows.map(row => row.name))
-      .toContain('@deepseek-ai/dsh-client-ui-sidebar-browser')
+      .not.toContain('@deepseek-ai/dsh-client-ui-sidebar-browser')
   })
 
   it('keeps browser rows with their declarations and drops Host-only, disabled, and subpath rows', () => {
@@ -60,7 +60,7 @@ describe('nstepApp (the learning product over the web profile)', () => {
     const names = nstepApp.rows.map(row => row.name)
     for (const dropped of [
       '@deepseek-ai/dsh-client-ui-schedule', '@deepseek-ai/dsh-client-ui-trajectory', '@deepseek-ai/dsh-client-ui-attachment',
-      '@deepseek-ai/dsh-client-ui-settings-account', '@deepseek-ai/dsh-client-ui-account-notifications', '@deepseek-ai/dsh-client-ui-sidebar-browser',
+      '@deepseek-ai/dsh-client-ui-settings-account', '@deepseek-ai/dsh-client-ui-account-notifications',
     ]) {
       expect(names).not.toContain(dropped)
     }

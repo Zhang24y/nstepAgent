@@ -2,27 +2,29 @@
 //   node nstep-walk.mjs <outDir> [fromStep]
 // Run nstep-up.sh first: the page URL (with its access token) is read from the server's log and is
 // never printed. Screenshots go to <outDir>; the last line is WALK_OK or WALK_FAILED.
-// The same steps in the window of a desktop shell, started by nstep-up-desktop.sh instead: NSTEP_WALK_ATTACH
-// is that shell's renderer debugging port and NSTEP_WALK_MAIN its main process's inspector port, and the
-// walkthrough runs with the NSTEP_WALK_HOME that shell was started with.
+// The same steps in the window of a desktop shell, started by nstep-up-desktop.sh instead: the walkthrough
+// runs with the NSTEP_WALK_HOME that shell was started with and takes the shell's ports from what the launcher
+// wrote down (NSTEP_WALK_ATTACH and NSTEP_WALK_MAIN are then not given; given, they must be the same ones).
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { answerQuestionnaire, browserFrame, desktopFrame } from './lib.mjs'
+import { answerQuestionnaire, browserFrame, desktopFrame, desktopPorts } from './lib.mjs'
 
 const [, , outArg = 'walk-shots', fromArg = '0'] = process.argv
 // Absolute: a desktop shell writes a download from its own working directory, not this one's.
 const outDir = resolve(outArg)
 mkdirSync(outDir, { recursive: true })
 const fromStep = Number(fromArg)
-if (process.env.NSTEP_WALK_ATTACH !== undefined && process.env.NSTEP_WALK_MAIN === undefined) {
-  console.log('WALK_FAILED: NSTEP_WALK_MAIN is the port of the desktop shell\'s main-process inspector')
-  process.exit(1)
-}
 let frame
 try {
-  frame = process.env.NSTEP_WALK_ATTACH === undefined
-    ? await browserFrame()
-    : await desktopFrame(process.env.NSTEP_WALK_ATTACH, process.env.NSTEP_WALK_MAIN, outDir)
+  // A desktop shell of this walkthrough that is up takes the place of a browser, on the ports its launcher
+  // wrote down. Without one, ports given by hand name a desktop shell.
+  const shell = desktopPorts()
+  const attach = process.env.NSTEP_WALK_ATTACH
+  const main = process.env.NSTEP_WALK_MAIN
+  if (shell === undefined && attach !== undefined && main === undefined) throw new Error('NSTEP_WALK_MAIN is the port of the desktop shell\'s main-process inspector')
+  frame = shell !== undefined
+    ? await desktopFrame(shell.attach, shell.main, outDir)
+    : attach === undefined ? await browserFrame() : await desktopFrame(attach, main, outDir)
 } catch (error) {
   console.log(`WALK_FAILED: ${String(error?.message ?? error).split('\n')[0]}`)
   process.exit(1)

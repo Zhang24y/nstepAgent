@@ -117,6 +117,33 @@ export async function launch() {
 }
 
 /**
+ * The debugging ports of the walkthrough's desktop shell, as its launcher wrote them down when it started the
+ * shell. Ports given by hand are refused when they differ from those: another desktop shell may be listening
+ * on them, and a shell a person has open is never driven.
+ * @param given - `NSTEP_WALK_ATTACH` and `NSTEP_WALK_MAIN` as given on the environment, either possibly undefined.
+ * @returns the renderer debugging address and the inspector port of the main process, or undefined when no
+ *   launcher of this walkthrough's shell wrote them down.
+ * @throws {Error} when ports were given by hand and are not the ones the shell was started on.
+ */
+export function desktopPorts(given = { attach: process.env.NSTEP_WALK_ATTACH, main: process.env.NSTEP_WALK_MAIN }) {
+  let written = ''
+  try {
+    written = readFileSync(join(DESKTOP_HOME, 'ports'), 'utf8')
+  } catch (error) {
+    // No shell of this walkthrough was started, or its launcher wrote no ports down.
+  }
+  const values = Object.fromEntries(written.split('\n').filter(line => line.includes('=')).map(line => {
+    const at = line.indexOf('=')
+    return [line.slice(0, at), line.slice(at + 1)]
+  }))
+  if (values.NSTEP_WALK_ATTACH === undefined || values.NSTEP_WALK_MAIN === undefined) return undefined
+  if ((given.attach !== undefined && given.attach !== values.NSTEP_WALK_ATTACH) || (given.main !== undefined && given.main !== values.NSTEP_WALK_MAIN)) {
+    throw new Error(`the ports given by hand (${String(given.attach ?? '')} and ${String(given.main ?? '')}) are not the ones the walkthrough's shell was started on (${values.NSTEP_WALK_ATTACH} and ${values.NSTEP_WALK_MAIN})`)
+  }
+  return { attach: values.NSTEP_WALK_ATTACH, main: values.NSTEP_WALK_MAIN }
+}
+
+/**
  * Attach to the product window of a desktop shell that is already running, over its renderer debugging port.
  * The shell is started with `dev:desktop`, which opens that port.
  * @param cdpUrl - `http://127.0.0.1:<port>` of the shell's renderer debugging port.

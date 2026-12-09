@@ -87,8 +87,8 @@ NSTEP_WALK_HOME=/tmp/runs/sc-piano ./nstep-reset.sh --real
 
 ```sh
 cd tools/walkthrough
-./nstep-reset.sh --desktop && ./nstep-up-desktop.sh     # 最后打出走查要带的两个端口
-NSTEP_WALK_ATTACH=http://127.0.0.1:9322 NSTEP_WALK_MAIN=9329 node nstep-walk.mjs shots
+./nstep-reset.sh --desktop && ./nstep-up-desktop.sh     # 起走查用的外壳，把它的两个调试口写进数据目录的 ports
+node nstep-walk.mjs shots                              # 带上启动时的 NSTEP_WALK_HOME；端口从 ports 里读
 ./nstep-reset.sh --desktop
 ```
 
@@ -114,7 +114,7 @@ NSTEP_DESKTOP_CDP=http://127.0.0.1:9222 node nstep-scenario.mjs scenarios/python
 ## 它碰什么、不碰什么
 
 - 数据目录是 `${TMPDIR}/nstep-walk`（`NSTEP_WALK_HOME` 可改）；真实模型那一份是旁边的 `nstep-walk-real`，桌面外壳那一份是旁边的 `nstep-walk-desktop`。都不是 `~/.nstep-agent`，更不是日常在用的 `~/.dsh`。
-- 端口是 3099 和 8055（`NSTEP_WALK_PORT`、`NSTEP_WALK_MOCK_PORT`）；真实模型那一份用 3098（`NSTEP_REAL_PORT`）；桌面外壳那一份用 8155 和 9322（`NSTEP_WALK_MOCK_PORT`、`NSTEP_DESKTOP_DEBUG_PORT`），它的主进程调试口是 9329、Host 的调试口是 9330。
+- 端口是 3099 和 8055（`NSTEP_WALK_PORT`、`NSTEP_WALK_MOCK_PORT`）；真实模型那一份用 3098（`NSTEP_REAL_PORT`）；桌面外壳那一份用 8155 和 9322（`NSTEP_WALK_MOCK_PORT`、`NSTEP_DESKTOP_DEBUG_PORT`），它的主进程调试口是 9329、Host 的调试口是 9330。端口被占用时启动脚本什么都不启动。给张岩开的客户端占着 9222、9229、9230，走查不碰它们：外壳起来以后，启动脚本把走查要带的两个端口写进数据目录的 `ports`，`nstep-walk.mjs` 从那里读；用 `NSTEP_WALK_ATTACH`、`NSTEP_WALK_MAIN` 手工带的端口和它对不上时，走查直接拒绝，不连任何外壳。外壳起着的时候走查不带端口就连到它的窗口上（那一次的数据目录已经走过一遍，会停在第 0 步）；要在浏览器里走，先 `nstep-reset.sh --desktop` 把外壳收掉。
 - `nstep-reset.sh` 只停自己启动的进程（按记下的进程号），只删带自己标记的目录。
 - 服务日志里有访问令牌：网页版是 `server.log`，桌面外壳那一份是 `shell.log`。启动脚本打印时打码，脚本从日志里读地址、不往外打印；别把日志原文贴到别处。截图里只有页面内容。
 - 桌面外壳那一份运行时，它的看门狗（`desktop-watch`）是外壳的子进程，随外壳退出；`nstep-reset.sh --desktop` 收尾时也按命令行里的路径清掉它可能留下的那一个。
@@ -122,7 +122,7 @@ NSTEP_DESKTOP_CDP=http://127.0.0.1:9222 node nstep-scenario.mjs scenarios/python
 ## 脚本化模型怎么工作
 
 - `mock-llm.mjs` 是一个 OpenAI 兼容的聊天接口，看请求里带了哪些工具、对话说到哪一步，决定回什么。它照提示词要求的做法出卡片：目标对话先用一张带快捷回应的卡片问一句，学习者点了，再提交对目标的理解。带学时每一轮以卡片收尾：先出讲解卡；标准都有证据之后出一张只有一句话的收尾卡（不带快捷回应，完成这一步是页面自己的按钮）；学习者说「写一段代码」它出一张代码卡片，交上来的代码它也记成证据；点「继续」或「来一道练习」出选择题（正确答案总在第一项）；答对了调一次 `record_evidence`，按提示词里的完成标准逐条记，然后出下一个要点的卡片；答错了先换说法再出一次题。验证的题目是一张填空卡，学习者提交之后才调 `submit_verification`。定下一步时，带行动的决定都交三种步子（同一步的小步、标准、整段，标题相同，要做的事和标准各按步子写）。另外：听到「循环我不懂」就报告前置缺口；定下一步时按触发原因给出写好的几步，原因里带「这周很忙」时改为建议先暂停。
-- `mock-llm.patch.yml` 在产品之上叠一层提供商 `nstep-mock`，经 `--patch` 传给启动命令。
+- `mock-llm.patch.yml` 在产品之上叠一层提供商 `nstep-mock`。它的地址写的是默认端口 8055，所以启动脚本按这一次的 `NSTEP_WALK_MOCK_PORT` 改写一份，放在数据目录里，经 `--patch` 传给启动命令。
 - 默认模型写在一次性的数据目录里（网页版是 `profiles/nstep/cordis.patch.yml`，桌面外壳那一份是 `profiles/desktop/cordis.patch.yml`，外壳用的是它自己拼出来的那个 profile）。它不能写进 `--patch` 的那一层：设置的「模型」页写配置时，会拒绝被命令行补丁盖住的条目。
 
 ## 26 步走了什么

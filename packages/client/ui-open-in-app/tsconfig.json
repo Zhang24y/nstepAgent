@@ -75,9 +75,6 @@
       "path": "../../api/workspace-files/tsconfig.client.json"
     },
     {
-      "path": "../ui-sidebar-browser/tsconfig.client.json"
-    },
-    {
       "path": "../ui-workspace/tsconfig.client.json"
     }
   ]

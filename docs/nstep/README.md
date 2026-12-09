@@ -8,7 +8,7 @@ V1 做完了（2026-12-05）。模型默认走本机的喜鹊网关，不用密�
 
 ## 一个仓库
 
-项目根目录就是 DeepSeek Harness 的源码，学习产品在它的结构上二开，需要改哪就改哪。学习产品是一个 profile：`nstep`（`dsh-base` + `dsh-web-app` + `dsh-nstep-app`）；上游的 `web` profile 没有动。
+项目根目录就是 DeepSeek Harness 的源码，学习产品在它的结构上二开，需要改哪就改哪。学习产品是一个 profile：`nstep`（`dsh-base` + `dsh-web-app` + `dsh-nstep-app`）；上游的 `web` profile 还在，浏览器那一部分跟着学习产品改了（见 `docs/nstep/实施记录.md` 1.16）。
 
 2026-12-07 之前这里是两层：外层一个仓库放文档和走查工具，`dsh/` 是另一个仓库。张岩定的原话：「我想要的是把所有代码放到项目目录下，dsh不要再单独存放，我就是要基于dsh的结构二开，需要改哪就改哪，我要的客户端是跟dsh一样的app形态」。现在只有一个仓库，没有远端，没有推送。
 

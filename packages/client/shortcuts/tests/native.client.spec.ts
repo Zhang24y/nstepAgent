@@ -117,51 +117,38 @@ it.each(['macos', 'windows'] as const)('runs a custom %s chord across text field
       code: 'KeyA', secondCode: 'KeyB', control: false, alt: false, shift: false, meta: false, repeat: false }
     deliver(input); deliver({ ...input, repeat: true })
     expect(run).toHaveBeenCalledOnce()
-    const frame = document.createElement('iframe'); frame.name = 'browser'; frame.setAttribute('data-sidebar-browser-frame', '')
+    const frame = document.createElement('iframe'); frame.name = 'preview'; frame.setAttribute('data-html-preview', '')
     document.body.append(frame); frame.focus()
-    deliver({ ...input, kind: 'iframe', frameName: 'browser' })
+    deliver({ ...input, kind: 'iframe', frameName: 'preview' })
     expect(run).toHaveBeenCalledTimes(2)
     deliver({ ...input, kind: 'iframe', frameName: 'old' })
     expect(run).toHaveBeenCalledTimes(2)
   } finally { off() }
 })
 
-it('checks the focused browser guest lease before dispatch and retains its embedding context across shadow focus', () => {
+it('dispatches to the element focused inside an open shadow root', () => {
   const registry = new ShortcutRegistry('desktop', 'macos')
   const run = vi.fn()
   const resolve = vi.fn(() => ({ status: 'handled' as const, run }))
-  registry.register({ id: 'browser.new' as ShortcutCommandId, label: () => 'Browser', aliases: [],
-    defaults: { 'desktop:macos': { code: 'KeyT', modifiers: ['primary'] } }, regions: ['page'], modals: [], resolve })
+  registry.register({ id: 'browser.new' as ShortcutCommandId, label: () => 'New', aliases: [],
+    defaults: { 'desktop:macos': { code: 'KeyT', modifiers: ['primary'] } }, regions: ['page', 'editable'], modals: [], resolve })
   let deliver: (input: DesktopShortcutInput) => void = () => {}
   const off = installNativeKeyboard(window, { subscribe: (listener) => { deliver = listener; return () => {} }, closeWindow: vi.fn() },
     registry, () => registry.config.getSnapshot())
-  const input: DesktopShortcutInput = { kind: 'webview', frameName: 'guest', revision: registry.config.getSnapshot().revision,
+  const input: DesktopShortcutInput = { kind: 'keyboard', frameName: '', revision: registry.config.getSnapshot().revision,
     code: 'KeyT', control: false, alt: false, shift: false, meta: true, repeat: false }
-  const frame = document.createElement('webview')
-  frame.tabIndex = 0
-  frame.setAttribute('name', 'guest')
-  document.body.append(frame)
-  frame.focus()
-  const shadow = document.createElement('div').attachShadow({ mode: 'open' })
-  Object.defineProperty(shadow, 'activeElement', { value: document.createElement('input') })
-  const shadowRoot = vi.spyOn(frame, 'shadowRoot', 'get').mockReturnValue(shadow)
+  // The page sees the host as its focused element; the focused field is one level inside.
+  const host = document.createElement('div')
+  host.tabIndex = 0
+  document.body.append(host)
+  const inner = document.createElement('input')
+  host.attachShadow({ mode: 'open' }).append(inner)
+  host.focus()
+  inner.focus()
   try {
-    deliver(input)
-    expect(run).not.toHaveBeenCalled()
-    frame.setAttribute('data-sidebar-browser-frame', 'webview')
-    deliver({ ...input, frameName: '' })
-    deliver({ ...input, frameName: 'old' })
-    deliver({ ...input, revision: 'old' as typeof input.revision })
-    expect(run).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(host)
     deliver(input)
     expect(run).toHaveBeenCalledOnce()
-    expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ source: 'webview', target: frame }))
-    deliver({ ...input, repeat: true })
-    frame.remove()
-    deliver(input)
-    expect(run).toHaveBeenCalledOnce()
-  } finally {
-    shadowRoot.mockRestore()
-    off()
-  }
+    expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ target: inner, region: 'editable' }))
+  } finally { off(); host.remove() }
 })

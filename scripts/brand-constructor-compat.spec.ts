@@ -4,7 +4,6 @@
  */
 import { describe, expect, it } from 'vitest'
 import { AttachmentId, ImageVariantId } from '../packages/attachment/attachment/src/brand.ts'
-import { BrowserUseProviderName } from '../packages/browser-use/browser-use/src/brand.ts'
 import { RpcId } from '../packages/client/connection/src/rpc.ts'
 import { CompactionId } from '../packages/compaction/compaction/src/brand.ts'
 import { ComputerUseProviderName } from '../packages/computer-use/computer-use/src/brand.ts'
@@ -47,7 +46,6 @@ describe('External compatibility API: retained string constructors', () => {
   it.each<[string, (value: string) => string]>([
     ['attachment.AttachmentId', AttachmentId],
     ['attachment.ImageVariantId', ImageVariantId],
-    ['browser-use.BrowserUseProviderName', BrowserUseProviderName],
     ['client-connection.RpcId', RpcId],
     ['compaction.CompactionId', CompactionId],
     ['computer-use.ComputerUseProviderName', ComputerUseProviderName],

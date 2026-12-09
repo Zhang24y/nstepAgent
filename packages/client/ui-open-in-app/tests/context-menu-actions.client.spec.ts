@@ -49,7 +49,6 @@ async function boot() {
   const fileActions = { save, copyImage, canSaveAs: true }
   const sessions = createSnapshotStore({ byId: { [sessionId]: { cwd: '/workspace' } }, projectionsBySession: {} })
   const sidebar = { openResourceIn: vi.fn(), openTabIn: vi.fn() }
-  const browserTab = vi.fn(() => ({}))
   const directoryFetch = vi.fn(async () => new Response(JSON.stringify({ apps: ['vscode', 'finder'] })))
   const directories = new OpenInAppController(directoryFetch)
   const paths = new OpenInAppPathController(remote)
@@ -58,7 +57,6 @@ async function boot() {
   ctx.provide('sessions', { list: sessions } as never)
   ctx.provide('fileActions', fileActions as never)
   ctx.provide('sidebarRight', sidebar as never)
-  ctx.provide('sidebarRightTabs', { get: browserTab } as never)
   const fiber = ctx.plugin({ apply: (plugin: Context) => {
     registerContextMenus(plugin, paths, key => key, directories, report)
     registerFileMenus(plugin, ctx.fileActions, key => key)
@@ -81,7 +79,7 @@ async function boot() {
     return action
   }
   return { registry, resolve, choose, remote, fileActions, paths, directories, directoryFetch, sessions,
-    sidebar, browserTab, notify, failure, writeText, report }
+    sidebar, notify, failure, writeText, report }
 }
 
 it('routes file actions through an explicit host, the line, native association and original bytes', async () => {
@@ -313,19 +311,15 @@ it('keeps copy-path available on failed metadata and reports native action failu
   expect(h.remote.session.workspacePathApplications).toHaveBeenCalledTimes(queried)
 })
 
-it('opens links in the registered browser, externally, and on the clipboard', async () => {
+it('opens links externally and on the clipboard', async () => {
   const h = await boot()
   const target = { kind: 'url', value: { sessionId, url: 'https://example.com/page' } } as const
-  expect((await h.resolve(target)).source.getSnapshot().find(item => item.id === 'open-in-app.url/sidebar')?.label).toBe('menu.openInSidebar')
-  await h.choose(target, 'open-in-app.url/sidebar')
-  expect(h.sidebar.openTabIn).toHaveBeenCalledWith(sessionId, 'browser', { params: { url: target.value.url } })
+  expect((await h.resolve(target)).source.getSnapshot().map(item => item.id)).toEqual(['open-in-app.url/external', 'open-in-app.url/copy'])
   const external = vi.spyOn(window, 'open').mockReturnValue(null)
   await h.choose(target, 'open-in-app.url/external')
   expect(external).toHaveBeenCalledWith(target.value.url, '_blank', 'noopener,noreferrer')
   await h.choose(target, 'open-in-app.url/copy')
   expect(h.writeText).toHaveBeenCalledWith(target.value.url)
-  h.browserTab.mockReturnValueOnce(undefined as never)
-  expect((await h.resolve(target)).source.getSnapshot()[0]?.disabled).toBe(true)
 })
 
 it('distinguishes completed, requested and cancelled saves and surfaces rejected saves', async () => {

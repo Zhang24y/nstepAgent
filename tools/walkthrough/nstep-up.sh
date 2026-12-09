@@ -16,6 +16,11 @@ DSH=${DSH_ROOT:-$HERE/../..}
 PORT=${NSTEP_WALK_PORT:-3099}
 MOCK_PORT=${NSTEP_WALK_MOCK_PORT:-8055}
 if [ -n "$REAL" ]; then W=$W-real; PORT=${NSTEP_REAL_PORT:-3098}; fi
+if [ -z "$REAL" ]; then
+  for port in $PORT $MOCK_PORT; do
+    lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1 && { echo "nstep-up.sh: port $port is taken; nothing was started"; exit 1 }
+  done
+fi
 # Node 24 through fnm where it is installed.
 export PATH="$HOME/.local/bin:$PATH"
 command -v fnm >/dev/null 2>&1 && { eval "$(fnm env)" >/dev/null 2>&1; cd "$DSH" && fnm use >/dev/null 2>&1; }
@@ -35,7 +40,9 @@ if [ -z "$REAL" ]; then
 YAML
   NSTEP_MOCK_FULL=1 NSTEP_MOCK_DUMP="$W/requests" node "$HERE/mock-llm.mjs" "$MOCK_PORT" > "$W/mock.log" 2>&1 &
   echo $! > "$W/mock.pid"
-  overlay=(--patch "$HERE/mock-llm.patch.yml")
+  # The overlay names the scripted model's address, so it is written for the port of this run.
+  sed "s#127.0.0.1:8055/v1#127.0.0.1:$MOCK_PORT/v1#" "$HERE/mock-llm.patch.yml" > "$W/mock-llm.patch.yml"
+  overlay=(--patch "$W/mock-llm.patch.yml")
   # The scripted route names a credential like a real one; its key is this fixed value.
   mock_key=(NSTEP_MOCK_API_KEY=mock-key)
 fi

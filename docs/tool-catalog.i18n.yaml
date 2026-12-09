@@ -9,8 +9,8 @@
   en: 066f9812e4654a0e
   zh: 856d14e1884d4efe
 /tool-schema-catalog/tool-package-map:
-  en: 33ed054fe77b85bf
-  zh: 0f5b6c52ea523466
+  en: a4655fa15356c288
+  zh: e626ef11ca069c47
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -66,29 +66,26 @@
   en: bf4236607199d61e
   zh: 82f4f749dcabc89f
 /tool-schema-catalog/deepseek-ai-dsh-mcp-resources/read-mcp-resource:
-  en: 5d92c07fa062734f
-  zh: 2d6f0cb8116cf567
-/tool-schema-catalog/deepseek-ai-dsh-experimental-browser-use-stagehand-native:
-  en: 19e7df8d692b4375
-  zh: 19e7df8d692b4375
-/tool-schema-catalog/deepseek-ai-dsh-experimental-browser-use-stagehand-native/stagehand-act:
-  en: c4b27bf62c534dcc
-  zh: 70c53824ed57ac23
-/tool-schema-catalog/deepseek-ai-dsh-experimental-browser-use-stagehand-native/stagehand-extract:
-  en: ec7462ab99848155
-  zh: 632fe0249040708e
-/tool-schema-catalog/deepseek-ai-dsh-experimental-browser-use-stagehand-native/stagehand-navigate:
-  en: ef97f063a037a006
-  zh: 27727ccc908e007f
-/tool-schema-catalog/deepseek-ai-dsh-experimental-browser-use-stagehand-native/stagehand-observe:
-  en: 2068f1baa0a59e1b
-  zh: 5743c7b33e2c5ccb
-/tool-schema-catalog/deepseek-ai-dsh-experimental-browser-use-stagehand-native/stagehand-screenshot:
-  en: 4910ab327694ee97
-  zh: 17e79e4366cb636d
-/tool-schema-catalog/deepseek-ai-dsh-experimental-browser-use-stagehand-native/stagehand-tabs:
-  en: 095b18f9376e073d
-  zh: abd8785f8acaa555
+  en: 1f896e2f9be51313
+  zh: 89bfaddfdd7af302
+/tool-schema-catalog/deepseek-ai-dsh-browser-use-ego-lite:
+  en: 3f638dd94a56d9e8
+  zh: 3f638dd94a56d9e8
+/tool-schema-catalog/deepseek-ai-dsh-browser-use-ego-lite/browser-click:
+  en: e77a7d1938b7c09a
+  zh: 2d733916e5efadec
+/tool-schema-catalog/deepseek-ai-dsh-browser-use-ego-lite/browser-fill:
+  en: f123750ab52198b0
+  zh: f484f19356649138
+/tool-schema-catalog/deepseek-ai-dsh-browser-use-ego-lite/browser-open:
+  en: f2507a6d57bc16c5
+  zh: f54914beb1bc3afc
+/tool-schema-catalog/deepseek-ai-dsh-browser-use-ego-lite/browser-read:
+  en: 62b1b56bff0af8e5
+  zh: 739ef9099966ca2e
+/tool-schema-catalog/deepseek-ai-dsh-browser-use-ego-lite/browser-screenshot:
+  en: cd8676f8e8706c61
+  zh: 12038385963dd589
 /tool-schema-catalog/deepseek-ai-dsh-tool-ask-user:
   en: e713a4a11a15d13c
   zh: e713a4a11a15d13c

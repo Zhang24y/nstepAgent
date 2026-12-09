@@ -2,7 +2,7 @@
  * Pins shared client-bundle preset rules: build modes, module-edge purity,
  * source-map chaining, and physical watch dependencies hidden behind virtual CSS Modules.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -595,7 +595,8 @@ describe('client bundle purity gate', () => {
   })
 
   it('compiles both spellings of a baseline Client package to module-table requires without inlining it', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'dsh-client-subpath-bundle-'))
+    // The bundler names a module by its real path; the temporary directory may be reached through a link.
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-client-subpath-bundle-')))
     onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
     const entry = join(root, 'lib/types/client/index.js')
     mkdirSync(dirname(entry), { recursive: true })

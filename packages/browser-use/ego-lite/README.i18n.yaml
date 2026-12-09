@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/browser-use/ego-lite/README.md
+/:
+  en: 227da8d74a4c11cf
+  zh: b1367fa24730c00f
+/deepseek-ai-dsh-ego-lite:
+  en: 7d6291d02394b723
+  zh: e6c85189e7403a37
+/deepseek-ai-dsh-ego-lite/summary:
+  en: 18e7f4219ee0ead6
+  zh: 287aa9843221587f
+/deepseek-ai-dsh-ego-lite/table-of-contents:
+  en: 9a62d611ca2432e3
+  zh: f026dc1c74ee7733
+/deepseek-ai-dsh-ego-lite/use-this-package:
+  en: efefb390b9d36d6b
+  zh: 2aae0b47025d7e0f
+/deepseek-ai-dsh-ego-lite/use-this-package/the-task-space:
+  en: 5102842ff2371705
+  zh: 47d4e5f025e02440
+/deepseek-ai-dsh-ego-lite/the-script:
+  en: 8339e11b70f9bc8e
+  zh: 8573cbd8c248431a
+/deepseek-ai-dsh-ego-lite/failures:
+  en: f6a82d20ff3394b5
+  zh: 63310888480ecdc8
+/deepseek-ai-dsh-ego-lite/known-limitations-and-deferred-work:
+  en: f8b88b0d2bacce62
+  zh: f95d2357c2fee9f6
+/deepseek-ai-dsh-ego-lite/known-limitations-and-deferred-work/dev-note:
+  en: 4d231b985c84f3fa
+  zh: dd22f2fda422a8bf

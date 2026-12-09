@@ -30,7 +30,6 @@ import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { createChatStore } from '../src/client/stores.ts'
 import { CHAT_SETTINGS_NAMESPACE, type ChatSettings } from '../src/chat-settings.ts'
-import type { LinkOpeningRowInjected } from '../src/client/settings/LinkOpeningRow.tsx'
 import type { TranscriptViewRowInjected } from '../src/client/settings/TranscriptViewRow.tsx'
 
 usePinnedBrowserLanguages('zh-CN')
@@ -61,7 +60,7 @@ function sessionFakeFor() {
   } satisfies SessionBehaviorOverrides
 }
 
-async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true, withProcessGroups = true) {
+async function bench(initialSettings?: ChatSettings, withProcessGroups = true) {
   const runtime = await SlotTestRuntime.create()
   const chatSettings = stubConfigForm<ChatSettings>()
   if (initialSettings !== undefined) chatSettings.publish({ value: initialSettings })
@@ -79,13 +78,6 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
     openTab: vi.fn<(kind: string, options?: unknown) => void>(),
   }
   runtime.ctx.provide('sidebarRight', sidebarRight as never)
-  const browserAvailable = createSnapshotStore(true)
-  const sidebarRightTabs = {
-    get: vi.fn<(kind: string) => object | undefined>(() => browserAvailable.getSnapshot() ? {} : undefined),
-    subscribe: (listener: () => void) => browserAvailable.subscribe(listener),
-    register: vi.fn(() => () => {}),
-  }
-  if (withBrowserRegistry) runtime.ctx.provide('sidebarRightTabs', sidebarRightTabs as never)
   runtime.ctx.provide('resources', { register: vi.fn(() => () => {}) } as never)
   const openWorkspacePath = vi.fn<ClientRemote['session']['openWorkspacePath']>(
     () => Promise.resolve({ ok: true, value: { opened: true } }),
@@ -153,13 +145,8 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
       const inject = entry.inject as NonNullable<typeof entry.inject> & ((id: SessionId) => CompactionRowInjected)
       return inject(ROOT)
     },
-    get linkPreference() {
-      const row = runtime.slots.entries('settings.general.group.interaction.item').find(entry => entry.options.id === 'link-opening')!
-      const preference: object = row.inject!()
-      return preference as LinkOpeningRowInjected
-    },
-    events, runtime, chat, chatSettings, browserAvailable,
-    layout, openWorkspacePath, sidebarRight, sidebarRightTabs, session, chatViewApi, chatFlowApi, rootReference, openSession,
+    events, runtime, chat, chatSettings,
+    layout, openWorkspacePath, sidebarRight, session, chatViewApi, chatFlowApi, rootReference, openSession,
   }
 }
 
@@ -221,7 +208,7 @@ describe('Chat inject API', () => {
       setCollapseTiming('next-input')
       expect(presentation.getSnapshot()).toMatchObject({ mode: 'detailed', collapseTiming: 'next-input' })
       expect(b.chatSettings.set).toHaveBeenCalledWith('collapseTiming', 'next-input')
-      b.chatSettings.publish({ status: 'ready', value: { linkOpening: 'sidebar', transcriptView: 'standard', performanceUsage: 'detailed', collapseTiming: 'next-input' }, revision: 1, writable: true })
+      b.chatSettings.publish({ status: 'ready', value: { transcriptView: 'standard', performanceUsage: 'detailed', collapseTiming: 'next-input' }, revision: 1, writable: true })
       expect(presentation.getSnapshot()).toMatchObject({ mode: 'standard', collapseTiming: 'next-input' })
       setCollapseTiming('completion')
       expect(presentation.getSnapshot()).toMatchObject({ mode: 'standard', collapseTiming: 'completion' })
@@ -239,7 +226,7 @@ describe('Chat inject API', () => {
   })
 
   it('resolves keyed Group sources across registration, activation, and removal', async () => {
-    const b = await bench(undefined, true, false)
+    const b = await bench(undefined, false)
     try {
       const { injected } = b.chatFlowApi(b.rootReference)
       const key = 'injected-group' as GroupKey
@@ -368,105 +355,20 @@ describe('Chat inject API', () => {
     await b.runtime.dispose()
   })
 
-  it('opens message HTTP(S) links in Sidebar Browser tabs', async () => {
-    const b = await bench()
-    const { injected } = b.chatViewApi(b.rootReference)
-    injected.openExternalLink('http://example.test/path')
-    injected.openExternalLink('https://example.test/path')
-    expect(b.sidebarRight.openTab.mock.calls).toEqual([
-      ['browser', { params: { url: 'http://example.test/path' } }],
-      ['browser', { params: { url: 'https://example.test/path' } }],
-    ])
-    await b.runtime.dispose()
-  })
-
-  it('opens message HTTP(S) links in the system browser when no Sidebar Browser is registered', async () => {
+  it('opens message HTTP(S) links in a new tab of the browser', async () => {
     const b = await bench()
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     try {
-      b.sidebarRightTabs.get.mockReturnValue(undefined)
       const { injected } = b.chatViewApi(b.rootReference)
+      injected.openExternalLink('http://example.test/path')
       injected.openExternalLink('https://example.test/path')
+      expect(open.mock.calls).toEqual([
+        ['http://example.test/path', '_blank', 'noopener,noreferrer'],
+        ['https://example.test/path', '_blank', 'noopener,noreferrer'],
+      ])
       expect(b.sidebarRight.openTab).not.toHaveBeenCalled()
-      expect(open).toHaveBeenCalledWith('https://example.test/path', '_blank', 'noopener,noreferrer')
     } finally {
       open.mockRestore()
-      await b.runtime.dispose()
-    }
-  })
-
-  it('applies restored and live link destinations without remounting the Chat view', async () => {
-    const settings: ChatSettings = { transcriptView: 'compact', performanceUsage: 'detailed', linkOpening: 'new-tab' }
-    const b = await bench(settings)
-    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
-    try {
-      const { injected } = b.chatViewApi(b.rootReference)
-      const source = b.linkPreference.hooks.linkOpening
-      expect(source.getSnapshot()).toBe('new-tab')
-      injected.openExternalLink('https://example.test/restored')
-      expect(open).toHaveBeenLastCalledWith('https://example.test/restored', '_blank', 'noopener,noreferrer')
-      expect(b.sidebarRight.openTab).not.toHaveBeenCalled()
-
-      b.chatSettings.publish({ value: { ...settings, linkOpening: 'sidebar' } })
-      expect(source.getSnapshot()).toBe('sidebar')
-      injected.openExternalLink('http://example.test/live')
-      expect(b.sidebarRight.openTab).toHaveBeenLastCalledWith('browser', { params: { url: 'http://example.test/live' } })
-
-      b.linkPreference.setLinkOpening('new-tab')
-      expect(b.chatSettings.set).toHaveBeenCalledWith('linkOpening', 'new-tab')
-      injected.openExternalLink('http://example.test/selected')
-      expect(open).toHaveBeenLastCalledWith('http://example.test/selected', '_blank', 'noopener,noreferrer')
-
-      await b.chat.dispose()
-      expect(b.runtime.slots.entries('settings.general.group.interaction.item').some(row => row.options.id === 'link-opening')).toBe(false)
-      b.chatSettings.publish({ value: { ...settings, linkOpening: 'sidebar' } })
-      expect(source.getSnapshot()).toBe('new-tab')
-    } finally {
-      open.mockRestore()
-      await b.runtime.dispose()
-    }
-  })
-
-  it('follows browser registration and routes absent browsers externally', async () => {
-    const b = await bench()
-    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
-    const available = b.linkPreference.hooks.browserAvailable
-    const changed = vi.fn()
-    const unsubscribe = available.subscribe(changed)
-    try {
-      const { injected } = b.chatViewApi(b.rootReference)
-      expect(available.getSnapshot()).toBe(true)
-      b.browserAvailable.set(false)
-      expect(available.getSnapshot()).toBe(false)
-      expect(changed).toHaveBeenCalledOnce()
-      injected.openExternalLink('https://example.test/disabled')
-      expect(open).toHaveBeenCalledWith('https://example.test/disabled', '_blank', 'noopener,noreferrer')
-      b.browserAvailable.set(true)
-      injected.openExternalLink('https://example.test/enabled')
-      expect(b.sidebarRight.openTab).toHaveBeenCalledWith('browser', { params: { url: 'https://example.test/enabled' } })
-      expect(b.linkPreference.hooks.linkOpening.getSnapshot()).toBe('sidebar')
-    } finally {
-      unsubscribe()
-      open.mockRestore()
-      await b.runtime.dispose()
-    }
-  })
-
-  it('keeps Chat available while the optional tab registry appears and leaves', async () => {
-    const b = await bench(undefined, false)
-    try {
-      expect(b.runtime.slots.entries('conversation.view')).toHaveLength(1)
-      expect(b.runtime.slots.entries('settings.general.group.interaction.item').some(row => row.options.id === 'link-opening')).toBe(false)
-      const registry = await b.runtime.mount({
-        apply(ctx) { ctx.provide('sidebarRightTabs', b.sidebarRightTabs as never) },
-      })
-      await vi.waitFor(() => {
-        expect(b.runtime.slots.entries('settings.general.group.interaction.item').some(row => row.options.id === 'link-opening')).toBe(true)
-      })
-      await registry.dispose()
-      expect(b.runtime.slots.entries('settings.general.group.interaction.item').some(row => row.options.id === 'link-opening')).toBe(false)
-      expect(b.runtime.slots.entries('conversation.view')).toHaveLength(1)
-    } finally {
       await b.runtime.dispose()
     }
   })
@@ -530,30 +432,6 @@ describe('Chat inject API', () => {
       expect(await row.openCompaction(42, pending.signal)).toBeNull()
       expect(b.sidebarRight.openContent).not.toHaveBeenCalled()
     } finally { await b.runtime.dispose() }
-  })
-
-  it('keeps local link choices usable when settings cannot persist', async () => {
-    const b = await bench()
-    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
-    try {
-      const { injected } = b.chatViewApi(b.rootReference)
-      b.chatSettings.publish({ status: 'unavailable' })
-      b.chatSettings.set.mockResolvedValueOnce(false)
-      b.linkPreference.setLinkOpening('new-tab')
-      b.chatSettings.publish({ value: undefined })
-      injected.openExternalLink('https://example.test/local')
-      expect(open).toHaveBeenCalledWith('https://example.test/local', '_blank', 'noopener,noreferrer')
-      expect(b.sidebarRight.openTab).not.toHaveBeenCalled()
-
-      b.chatSettings.set.mockRejectedValueOnce(new Error('settings unavailable'))
-      b.linkPreference.setLinkOpening('sidebar')
-      await Promise.resolve()
-      injected.openExternalLink('https://example.test/local-sidebar')
-      expect(b.sidebarRight.openTab).toHaveBeenCalledWith('browser', { params: { url: 'https://example.test/local-sidebar' } })
-    } finally {
-      open.mockRestore()
-      await b.runtime.dispose()
-    }
   })
 
   it('leaves skill preview injection to the skill reference owner', async () => {

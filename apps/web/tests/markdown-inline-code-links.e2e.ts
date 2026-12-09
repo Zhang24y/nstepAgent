@@ -92,9 +92,7 @@ describe('web e2e: Markdown inline-code links', () => {
   let tripwire: ReturnType<typeof watchConsole>
 
   beforeAll(async () => {
-    scaffold = await launchWebScaffold({
-      extraOverlayPath: fileURLToPath(new URL('./sidebar-browser.overlay.yml', import.meta.url)),
-    })
+    scaffold = await launchWebScaffold()
     await seedSession(scaffold, markdownFixture(LINK_URL), SEED_ID, undefined, { createdAt: WEB_FIXTURE_TIME })
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
@@ -131,10 +129,11 @@ describe('web e2e: Markdown inline-code links', () => {
     await inlineCodeLink.focus()
     expect(await inlineCodeLink.evaluate(element => document.activeElement === element)).toBe(true)
 
+    // The link opens a page of its own in the browser; nothing of it opens inside the application.
+    const opened = page.context().waitForEvent('page')
     await inlineCodeLink.click()
-    const browserAddress = page.locator('[data-rightbar-col]')
-      .getByRole('textbox', { name: 'Enter an HTTP(S) address' })
-    await expect.poll(() => browserAddress.inputValue()).toBe(LINK_URL)
+    expect((await opened).url()).toBe(LINK_URL)
+    expect(await page.locator('[data-rightbar-col]').count()).toBe(0)
 
     expect(await page.getByText(`curl ${LINK_URL}`, { exact: true }).locator('a').count()).toBe(0)
     expect(await page.getByText('javascript:alert(1)', { exact: true }).locator('a').count()).toBe(0)

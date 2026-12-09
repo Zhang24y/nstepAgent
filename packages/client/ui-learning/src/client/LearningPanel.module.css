@@ -128,6 +128,9 @@
   border-left: 3px solid var(--dsw-alias-brand-primary);
   border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-2);
+  /* The elevated surface of this sheet: whatever scrolls in it takes the l2 pair (ui-theme scrollbar.css). */
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
 .label {

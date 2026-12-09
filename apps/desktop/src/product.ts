@@ -25,6 +25,8 @@ export interface Product {
   readonly translucentSidebar: boolean
   /** Whether quitting asks for confirmation while the Host reports work that quitting would interrupt. */
   readonly quitConfirmation: boolean
+  /** Where a web link the learner opens goes: `ego-lite`, or the system's default browser. */
+  readonly links: 'ego-lite' | 'default-browser'
 }
 
 /**
@@ -52,4 +54,7 @@ export const PRODUCT: Product = {
   // The learning product quits without asking, even while a reply is being written. Its owner removed the
   // confirmation for this stage of the product and will reconsider it once the product is complete.
   quitConfirmation: false,
+  // The learning product has no browser of its own: a link the learner opens goes to ego lite, and to the
+  // default browser only when ego lite is not installed.
+  links: 'ego-lite',
 }
