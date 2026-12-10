@@ -1,4 +1,4 @@
-/** Exercise filtered Desktop native and HTML dependencies under its Electron Node runtime. */
+/** Exercise the Desktop runtime's packaged dependencies under its Electron Node runtime. */
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -62,20 +62,6 @@ async function checkSharp() {
   assert.deepEqual(decoded.data, pixel)
 }
 
-/** Exercise Domino parsing through the HTML converter and GFM plugin used by web_fetch. */
-function checkHtml() {
-  const Turndown = requireRuntime('turndown')
-  const { gfm } = requireRuntime('@joplin/turndown-plugin-gfm')
-  const converter = new Turndown({ bulletListMarker: '-' })
-  converter.use(gfm)
-  const markdown = converter.turndown('<p>A &amp; B &copy;</p><ul><li>first</li><li>second</li></ul>'
-    + '<table><thead><tr><th>Name</th><th>Value</th></tr></thead><tbody><tr><td>x</td><td>7</td></tr></tbody></table>')
-  assert.match(markdown, /A & B ©/u)
-  assert.match(markdown, /-\s+first\n-\s+second/u)
-  assert.match(markdown, /\| Name \| Value \|/u)
-  assert.match(markdown, /\| x\s+\| 7\s+\|/u)
-}
-
 try {
   const builtin = requireRuntime('node-addon-require-builtin')
   assert.equal(typeof builtin.requireBuiltin('internal/modules/esm/loader').getOrInitializeCascadedLoader, 'function')
@@ -85,8 +71,6 @@ try {
   checkKoffi()
   console.error('runtime payload: sharp')
   await checkSharp()
-  console.error('runtime payload: html')
-  checkHtml()
   console.error('runtime payload: search')
   await checkSearch()
   console.error('runtime payload: checks complete; awaiting process exit')

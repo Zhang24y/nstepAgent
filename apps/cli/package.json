@@ -19,7 +19,8 @@
     "lib/*.js.map",
     "lib/types/*.d.ts",
     "lib/types/*.d.ts.map",
-    "docs"
+    "docs",
+    "src"
   ],
   "scripts": {
     "prepack": "tsx ../../scripts/stage-dsh-docs.ts",
