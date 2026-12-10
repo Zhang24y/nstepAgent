@@ -10,7 +10,7 @@ Status: implemented
 
 ## 决策
 
-客户端样式表默认全局生效。要为某个动态加载的客户端插件测试隔离，无论内置还是外部插件，操作者都可以在 `cordis.yml` 中该插件的 [Loader 配置项](../../../../packages/client/modules/README.zh.md#script-isolated-packages)上设置 `__unstable_enable_client_isolation`。`style` 和 `scriptandstyle` 只限制该包自己的编译样式表，不影响依赖包的样式表；`script` 只选择 JavaScript Realm。
+客户端样式表默认全局生效。要为某个动态加载的客户端插件测试隔离，无论内置还是外部插件，操作者都可以在 `cordis.yml` 中该插件的 [Loader 配置项](../../../../packages/client/modules/README.zh.md#style-isolation)上设置 `__unstable_enable_client_isolation`。它只限制该包自己的编译样式表，不影响依赖包的样式表。
 
 每个模块记录携带所属包加载时的隔离声明。[样式安装器](../../../../packages/client/ui-renderer/src/client/styles/document-styles.ts)按记录选择是否包装 CSS。[已有的 Slot 根元素](../../../../docs/subsystems/slots.zh.md#slot-style-ownership)只用 `data-plugin` 标明实际供应包，而非显示名称或 CSS 设置。未知提供方或框架错误使用空包名；共享列表出口不标包名。
 

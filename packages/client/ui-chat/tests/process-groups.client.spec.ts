@@ -37,7 +37,7 @@ function tool(key: string, seq: number, name = 'bash', owner = turn): ChatNode<'
   return {
     key, id: key, kind: 'tool-call', target: 'chat', anchorSeq: seq,
     location: { kind: 'turn', turn: owner }, visibility: 'visible',
-    data: { root: { phase: 'start' as const, args: PartialArguments.fromText('{"command":"pwd"}'), callId: key, name, argsRaw: '{"command":"pwd"}', turn: owner.turn, step: 1, time: seq, subCalls: [] } },
+    data: { root: { phase: 'start' as const, args: PartialArguments.fromText('{"command":"pwd"}'), callId: key, name, argsRaw: '{"command":"pwd"}', turn: owner.turn, step: 1, time: seq } },
   }
 }
 
@@ -109,7 +109,7 @@ describe('Definition-owned Chat process groups', () => {
     const args = PartialArguments.fromText(argsRaw)
     const node: ChatNode<'tool-call'> = {
       ...tool('call', 2),
-      data: { root: { phase: 'start', argsRaw, args, callId: 'call', name: 'bash', turn: 1, step: 1, time: 2, subCalls: [] } },
+      data: { root: { phase: 'start', argsRaw, args, callId: 'call', name: 'bash', turn: 1, step: 1, time: 2 } },
     }
     const prefix = vi.spyOn(args, 'textPrefix')
     const text = vi.spyOn(args, 'text')
@@ -129,7 +129,7 @@ describe('Definition-owned Chat process groups', () => {
     args.append(`{"command":"${command.slice(0, 511)}${escaped ? '\\ud83d' : command[511]}`)
     const node: ChatNode<'tool-call'> = {
       ...tool('call', 2),
-      data: { root: { phase: 'preparing', args, callId: 'call', name: 'bash', turn: 1, step: 1, time: 2, subCalls: [] } },
+      data: { root: { phase: 'preparing', args, callId: 'call', name: 'bash', turn: 1, step: 1, time: 2 } },
     }
     expect(processActivity([node]).runningDetail).toBe(command.slice(0, 511))
     args.append(escaped ? '\\udcbb' : command[512]!)
@@ -146,7 +146,7 @@ describe('Definition-owned Chat process groups', () => {
     args.append(`{"command":"${command}`)
     const node: ChatNode<'tool-call'> = {
       ...tool('call', 2),
-      data: { root: { phase: 'preparing', args, callId: 'call', name: 'bash', turn: 1, step: 1, time: 2, subCalls: [] } },
+      data: { root: { phase: 'preparing', args, callId: 'call', name: 'bash', turn: 1, step: 1, time: 2 } },
     }
     expect(processActivity([node]).runningDetail).toBe(command.slice(0, -1))
     args.append(ending)
@@ -159,7 +159,7 @@ describe('Definition-owned Chat process groups', () => {
     args.append(`{"command":"${'x'.repeat(1024)}`)
     const node: ChatNode<'tool-call'> = {
       ...tool('call', 2),
-      data: { root: { phase: 'preparing', args, callId: 'call', name: 'bash', turn: 1, step: 1, time: 2, subCalls: [] } },
+      data: { root: { phase: 'preparing', args, callId: 'call', name: 'bash', turn: 1, step: 1, time: 2 } },
     }
     const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
     const segment = segmenter.segment.bind(segmenter)
@@ -194,7 +194,7 @@ describe('Definition-owned Chat process groups', () => {
   it('clears preparation from a closed group while retaining its recorded activity', () => {
     const preparing: ChatNode<'tool-call'> = {
       ...tool('call', 2, 'write'),
-      data: { root: { phase: 'preparing', args: PartialArguments.EMPTY, callId: 'call', name: 'write', turn: 1, step: 1, time: 2, subCalls: [] } },
+      data: { root: { phase: 'preparing', args: PartialArguments.EMPTY, callId: 'call', name: 'write', turn: 1, step: 1, time: 2 } },
     }
     const h = harness([preparing])
     const group = h.store.entries[0]!
@@ -211,14 +211,13 @@ describe('Definition-owned Chat process groups', () => {
 
   it.each([
     ['read', 'read'], ['read_image', 'readImage'], ['write', 'write'], ['edit', 'edit'], ['apply_patch', 'edit'],
-    ['run_code', 'code'],
     ['browser_screenshot', 'tools'], ['show_card', 'tools'], ['submit_verification', 'tools'],
   ] as const)('%s keeps its activity category through preparation, dispatch, and result', (name, kind) => {
     const started = tool('call', 2, name)
     const args = new PartialArguments()
     const preparing: ChatNode<'tool-call'> = {
       ...started,
-      data: { root: { phase: 'preparing', args, callId: 'call', name, turn: 1, step: 1, time: 2, subCalls: [] } },
+      data: { root: { phase: 'preparing', args, callId: 'call', name, turn: 1, step: 1, time: 2 } },
     }
     const h = harness([preparing])
     const group = h.store.entries[0]!
@@ -239,7 +238,7 @@ describe('Definition-owned Chat process groups', () => {
       data: { root: {
         kind: 'tool-result', callId: 'call', seq: 3, time: 3, callTime: 2,
         name, args: PartialArguments.fromText('{"command":"pwd"}'),
-        call: { name, argsRaw: '{"command":"pwd"}' }, content: [], isError: false, subCalls: [],
+        call: { name, argsRaw: '{"command":"pwd"}' }, content: [], isError: false,
       } },
     }
     h.builder.apply({ upserts: [settled], timeline })

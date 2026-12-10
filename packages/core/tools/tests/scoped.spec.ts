@@ -199,7 +199,6 @@ describe('restrict()', () => {
     expect(() => scope.ctx.tools.restrict({ allow: ['local'] })).toThrow(/unknown inherited tool "local"/)
     expect(() => scope.ctx.tools.restrict({ allow: ['reall'] })).toThrow(/unknown inherited tool "reall".*known inherited tools: real/s)
     expect(() => scope.ctx.tools.restrict({ allow: ['ghost', 'wraith'] })).toThrow(/unknown inherited tools "ghost", "wraith"/)
-    expect(() => scope.ctx.tools.restrict({ deny: ['run_code'] })).toThrow(/reserved PTC program entry/)
 
     const emptyCtx = await mount()
     const { scope: emptyScope } = await mintAgentScope(emptyCtx, 'empty')
@@ -487,20 +486,11 @@ describe('scoped execution dispatch', () => {
       policyCalls += 1
       return next()
     })
-    let parent!: ToolExecutionToken
-    ctx.tools.register(tool('parent'))
-    const stopCapture = ctx.on('tools/pre-execute', (exec, next) => {
-      if (exec.name === 'parent') parent = exec.token
-      return next()
-    })
-    await executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('parent'), name: 'parent', arguments: {} })
-    stopCapture()
-    policyCalls = 0
     const signal = new AbortController().signal
     scope.ctx.on('tools/result', (exec, result) => {
       scopedObserved += 1
       expect(exec.arguments).toBeUndefined()
-      expect(exec.parent).toBe(parent)
+      expect(exec.callId).toBe(brandString<ToolCallId>('non-cloneable'))
       expect(exec.signal).toBe(signal)
       expect(Object.isFrozen(exec)).toBe(true)
       expect(result.isError).toBe(true)
@@ -513,7 +503,6 @@ describe('scoped execution dispatch', () => {
       name: 't',
       arguments: callerArguments,
       agent: key,
-      parent,
       signal,
     })
     const subjectlessResult = await executeToolFixture(ctx, {
@@ -535,68 +524,19 @@ describe('scoped execution dispatch', () => {
     expect(callerArguments.invalid).toBeTypeOf('function')
   })
 
-  it('reads a stateful parent accessor once before policy, dispatch, and result observation', async () => {
-    const ctx = await mount()
-    const observed: (ToolExecutionToken | undefined)[] = []
-    ctx.tools.register({
-      ...tool('t'),
-      execute: (_args, exec) => {
-        observed.push(exec.parent)
-        return Promise.resolve('ran:t')
-      },
-    })
-    ctx.on('tools/pre-execute', (exec, next) => {
-      observed.push(exec.parent)
-      return next()
-    })
-    ctx.on('tools/execute', (exec, next) => {
-      observed.push(exec.parent)
-      return next()
-    })
-    ctx.on('tools/result', (exec) => { observed.push(exec.parent) })
-    const forged = { fake: true } as unknown as ToolExecutionToken
-    let parentReads = 0
-    const input = {
-      callId: brandString<ToolCallId>('stateful-parent'),
-      name: 't',
-      arguments: {},
-      signal: testToolSignal,
-      get parent(): ToolExecutionToken | undefined {
-        parentReads += 1
-        return parentReads === 1 ? undefined : forged
-      },
-    } as ToolExecutionInput
-
-    const result = await executeToolFixture(ctx, input)
-
-    expect(result.isError).toBe(false)
-    expect(parentReads).toBe(1)
-    expect(observed).toEqual([undefined, undefined, undefined, undefined])
-  })
-
   it('uses one input snapshot for the normalized error shell', async () => {
     const ctx = await mount()
     const { scope, key } = await mintAgentScope(ctx, 'accepted')
     const driftAgent = { id: 'drift' as SessionId } as Agent
-    ctx.tools.register(tool('parent'))
     ctx.tools.register(tool('t'))
-    let parent!: ToolExecutionToken
-    const stopCapture = ctx.on('tools/pre-execute', (exec, next) => {
-      if (exec.name === 'parent') parent = exec.token
-      return next()
-    })
-    await executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('parent'), name: 'parent', arguments: {} })
-    stopCapture()
     const acceptedSignal = new AbortController().signal
     const driftSignal = new AbortController().signal
-    const forged = { fake: true } as unknown as ToolExecutionToken
-    const reads = { callId: 0, name: 0, arguments: 0, agent: 0, parent: 0, signal: 0 }
+    const reads = { callId: 0, name: 0, arguments: 0, agent: 0, signal: 0 }
     const input = {
       get callId() { reads.callId += 1; return brandString<ToolCallId>('unstable-error') },
       get name() { reads.name += 1; return 't' },
       get arguments(): unknown { reads.arguments += 1; return { invalid: () => undefined } },
       get agent() { reads.agent += 1; return reads.agent === 1 ? key : driftAgent },
-      get parent() { reads.parent += 1; return reads.parent <= 2 ? parent : forged },
       get signal() { reads.signal += 1; return reads.signal === 1 ? acceptedSignal : driftSignal },
     } as ToolExecutionInput
     let observed: Readonly<ToolExecution> | undefined
@@ -607,13 +547,12 @@ describe('scoped execution dispatch', () => {
     const result = await executeToolFixture(ctx, input)
 
     expect(result.isError).toBe(true)
-    expect(reads).toEqual({ callId: 1, name: 1, arguments: 1, agent: 1, parent: 1, signal: 1 })
+    expect(reads).toEqual({ callId: 1, name: 1, arguments: 1, agent: 1, signal: 1 })
     expect(scopedObserved).toBe(1)
     expect(observed).toMatchObject({
       callId: brandString<ToolCallId>('unstable-error'),
       name: 't',
       agent: key,
-      parent,
       signal: acceptedSignal,
     })
     expect(Object.isFrozen(observed)).toBe(true)

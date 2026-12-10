@@ -7,11 +7,9 @@ import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
@@ -1205,38 +1203,3 @@ describe('filesystem guidance registered with its tools', () => {
 function withPersona(...sections: string[]): string {
   return ['You are an AI agent powered by DeepSeek Harness.', ...sections].join('\n\n')
 }
-
-/** Schema assembly only: these cases never execute user code. */
-class GuidancePtcRuntime extends PtcRuntime {
-  resolve(request: import('@deepseek-ai/dsh-ptc-runtime').PtcRunRequest): import('@deepseek-ai/dsh-ptc-runtime').PtcRunSpec { return { ...request, cwd: request.cwd ?? process.cwd(), timeoutMs: request.timeoutMs ?? 120_000 } }
-
-  readonly language = 'typescript'
-  readonly isolation = 'fake'
-  run() { return Promise.resolve({ output: [] }) }
-}
-
-describe('filesystem guidance under a PTC root', () => {
-  it('renders the guidance of the tools programs can call', async () => {
-    const ctx = new Context()
-    provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(GuidancePtcRuntime)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(PtcToolRegistry)
-    await ctx.plugin(FakeFs)
-    await ctx.plugin(ToolFs)
-    const { key, scope } = await guidanceScope(ctx)
-    const guidance = async () => (await ctx.systemPrompt.assemble({ scope: key })).sections
-      .filter(section => ['tool:read', 'tool:write', 'tool:edit'].includes(section.name) && section.text !== '')
-      .map(section => section.text)
-    try {
-      expect((await ctx.systemPrompt.assemble({ scope: key })).tools.map(tool => tool.name)).toEqual(['run_code'])
-      expect(await guidance()).toEqual([originalGuidance.read, originalGuidance.write, originalGuidance.edit])
-      scope.ctx.tools.restrict({ allow: ['read'] })
-      expect(await guidance()).toEqual([originalGuidance.read])
-    } finally {
-      await scope.dispose()
-    }
-  })
-})

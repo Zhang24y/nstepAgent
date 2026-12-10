@@ -282,7 +282,6 @@ const subsystemGroups = [
     ['subprocess.md', '子进程', 'Subprocesses'],
     ['jobs.md', '后台任务', 'Background jobs'],
     ['filesystem.md', '文件系统', 'Filesystem'],
-    ['ptc-runtime.md', 'PTC 运行时', 'PTC runtime'],
     ['skills.md', '技能', 'Skills'],
   ]],
   ['策略与交互', 'Policy and interaction', [
@@ -351,7 +350,6 @@ const reference = [
     ['docs/config-catalog.md', 'reference/config-catalog.md', '插件配置', 'Plugin configuration'],
     ['docs/tool-catalog.md', 'reference/tool-catalog.md', 'Tool Schema', 'Tool schemas'],
     ['docs/persistence-catalog.md', 'reference/persistence-catalog.md', '持久化事件', 'Persistence events', 'deep'],
-    ['docs/experimental-persistence-catalog.md', 'reference/experimental-persistence-catalog.md', '实验性持久化记录', 'Experimental persistence'],
   ] as const).map(([source, route, rootLabel, enLabel, outline], order): PairedPage => ({
     source,
     route,

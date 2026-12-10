@@ -52,7 +52,7 @@ const PICK: LearningCard = {
 
 /** The call while its arguments stream in. */
 const preparing = (callId = CALL): PreparingToolCall => ({
-  phase: 'preparing', callId, name: 'show_card', turn: 1, step: 1, time: Date.parse(TIME), subCalls: [], args: PartialArguments.fromText(''),
+  phase: 'preparing', callId, name: 'show_card', turn: 1, step: 1, time: Date.parse(TIME), args: PartialArguments.fromText(''),
 })
 
 /** The call once its arguments are complete and its result has not arrived. */

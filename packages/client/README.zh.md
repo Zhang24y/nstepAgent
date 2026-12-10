@@ -39,7 +39,6 @@ kind: "package-group"
 | [`test-runtime/`](../test-support/client-runtime/README.zh.md) | client 功能包共享的仓库测试支持 | — |
 | [`ui-renderer/`](ui-renderer/README.zh.md) | 把 slot 数据绑定到 React 并挂载组装后的应用 | `ctx.uiRenderer` |
 | [`ui-slots/`](ui-slots/README.zh.md) | 定义带类型的扩展 slot 与可复用组件工厂 | — |
-| [`script-realm/`](script-realm/README.zh.md) | 注册具名的脚本环境提供方，并创建调用方自有的 Realm 实例 | `ctx.scriptRealms` |
 | [`ui-session/`](ui-session/README.zh.md) | 把 Session Controller 的状态适配为标准的 slot 源与 hook | — |
 | [`ui-session-status/`](ui-session-status/README.zh.md) | 在宿主内存中保留阅读提醒，并把运行状态、生效中的待处理交互与共享提醒合成到 `useSessionStatus` 背后的 Session 状态表 | `ctx.sessionStatus` / `ctx.uiSession.sessionStatus` |
 | [`ui-theme/`](ui-theme/README.zh.md) | 应用选中的配色主题 | — |

@@ -32,6 +32,7 @@ V1 做完了（2026-12-05）。模型默认走本机的喜鹊网关，不用密�
 | `docs/nstep/reference/` | 参考资料：原 Nextstep 的 PRD、技术规格、页面规格，两版原型页面 | 只读；和章程冲突时以章程为准 |
 | `docs/nstep/assets/` | 走查截图 | 界面变了就换图 |
 | `tools/walkthrough/` | 浏览器走查：不花模型钱的 26 步和浅深两套的对比度检查，和对着真实模型、目标各异的场景跑测（`scenarios/`，学习者也由一个模型扮演） | 见那里的 README |
+| `tools/desktop/` | 桌面版的辅助脚本：给外壳自带运行环境填下载缓存（`pnpm run clean` 之后要跑） | 见那里的 README |
 | `AGENTS.md` | 给智能体看的约定，最前面一节是本项目的 | 定了新规矩写进去 |
 | `.ai-memory.toml` | 本项目在 ai-memory 里的作用域 | 不用动 |
 
@@ -59,7 +60,7 @@ pnpm run nstep                              # http://127.0.0.1:3090，数据在 
   `cd apps/desktop && ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ node node_modules/electron/install.js`
   打安装包时它还会另下一份打包用的 Electron 压缩包（130MB，不在这份缓存里），所以要带上同一个镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`。不带的话它不报错，只是停在 `prepare:runtime` 一直等；带上之后约 260KB/s，要 8 分钟，下过一次就进缓存 `apps/desktop/.desktop-build/downloads/`。
 - **打包工具自己的工具包**（做安装镜像用的 `dmgbuild`，22MB，在 GitHub 上）：加 `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`。不带的话应用本体已经打出来，停在 `building target=DMG`，十分钟后报 `Timeout awaiting 'request' for 600000ms`。它自己核对校验和，下过一次进 `~/Library/Caches/electron-builder/`。
-- **外壳自带的运行环境**（`pnpm --dir apps/desktop run prepare:primary-runtime`）：它按锁文件里的校验和下载 Node、Python 和一批 Python 库。Node 从 nodejs.org 能下下来；Python 包在 GitHub，要自己从 `https://registry.npmmirror.com/-/binary/python-build-standalone/<发布号>/` 下同一个文件，Python 库从清华镜像（`https://pypi.tuna.tsinghua.edu.cn/<pythonhosted 的路径>`，有 1.8MB/s），**逐个核对校验和**后放进它的下载缓存 `apps/desktop/.desktop-build/downloads/<sha256>`，文件名就是锁文件里的 sha256。校验不对它不会用。锁文件在 `scripts/primary-runtime/lock.json`。
+- **外壳自带的运行环境**（`pnpm --dir apps/desktop run prepare:primary-runtime`）：它按锁文件里的校验和下载 Node、Python 和一批 Python 库。Node 从 nodejs.org 能下下来；Python 包在 GitHub，要自己从镜像下：`node tools/desktop/fill-primary-runtime-cache.mjs`（解释器从 `registry.npmmirror.com`，Python 库从清华镜像 `pypi.tuna.tsinghua.edu.cn`），它**逐个核对校验和**后放进下载缓存 `apps/desktop/.desktop-build/downloads/<sha256>`，文件名就是锁文件里的 sha256，校验不对不会用。`pnpm run clean` 会把这个缓存连同整个 `apps/desktop/.desktop-build` 删掉（2026-12-10 删过一次，从源码起外壳时停在下载上、最后报超时），删过以后要重跑一次。锁文件在 `scripts/primary-runtime/lock.json`。
 - **打安装包时的生产依赖**：`registry.npmjs.org` 连不上，加 `DSH_DESKTOP_NPM_REGISTRY=https://registry.npmmirror.com`。
 
 三个镜像一起带上，这台机器上的打包命令是（缓存都热了之后全程约 5 分钟；第一次要二十分钟上下）：

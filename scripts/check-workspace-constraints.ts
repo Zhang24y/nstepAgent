@@ -9,19 +9,9 @@ import { existsSync, globSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { load as loadYaml } from 'js-yaml'
-import {
-  isPublicExperimentalPackageDirectory,
-  isExperimentalPackageName,
-  hasExperimentalPackageReference,
-  EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS,
-  EXPERIMENTAL_PACKAGE_NAME_PREFIX,
-  LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES,
-  PRIVATE_EXPERIMENTAL_PACKAGE_DIRECTORIES,
-} from './experimental-package-policy.ts'
 import { hasTypertRemoteNavigation } from './publication-payload.ts'
 import type { DshBundleManifest } from '../packages/util/package-manifest/src/types.ts'
 import { bundlePatchFiles } from '../packages/boot/app-boot/src/profile.ts'
-import { OPTIONAL_BUNDLES } from '../packages/util/official-bundles/src/bundles.ts'
 import {
   PACKAGE_ASSET_EXPORT,
   PACKAGE_ASSET_EXPORT_TARGET,
@@ -56,13 +46,11 @@ const publicNativePackages = new Set([
 ])
 /** Public source home recorded in maintained package manifests. */
 const publishedRepositoryUrl = 'git+https://github.com/deepseek-ai/deepseek-harness.git'
-/** Packages that participate in the experimental policy. */
-const experimentalPackageDirectory = /^packages\/experimental\/[^/]+$/
 /**
  * Ordinary directories whose packages this repository publishes: one release member each.
  */
 const standardReleaseMemberDirectory = new RegExp(
-  '^(?:packages/(?!experimental/)[^/]+/[^/]+|apps/(?!desktop(?:-host)?$)[^/]+|vendor/[^/]+)$',
+  '^(?:packages/[^/]+/[^/]+|apps/(?!desktop(?:-host)?$)[^/]+|vendor/[^/]+)$',
   'u',
 )
 /** Installable application assembled by electron-builder rather than published to npm. */
@@ -184,8 +172,6 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@deepseek-ai/dsh-client-ui-theme': ['lib/styles'],
   // The physical-key protocol is a public entry usable without the browser service.
   '@deepseek-ai/dsh-client-shortcuts': ['lib/protocol.js'],
-  // Node profile configuration and process bootstraps have separate bundles.
-  '@deepseek-ai/dsh-ptc-runtime-node': ['lib/configuration.js', 'lib/process.js', 'lib/persistent-process.js'],
   // Creator's composition guidance travels with the declaration package.
   '@deepseek-ai/dsh-agent-preset': ['skills'],
   // A provider row is a separate Loader entry of the adapter package.
@@ -376,58 +362,8 @@ function usesEmittedTreeDefaults(manifest: PackageManifest): boolean {
     exportDefault(manifest, subpath)?.startsWith('./lib/types/') === true)
 }
 
-/** Experimental manifest requirements, including explicit private exceptions. */
-export function checkExperimentalManifest(
-  { dir, manifest }: WorkspaceManifest,
-  privateDirectories: readonly string[] = PRIVATE_EXPERIMENTAL_PACKAGE_DIRECTORIES,
-): string[] {
-  if (!experimentalPackageDirectory.test(dir)) return []
-  const label = manifest.name ?? dir
-  const errors: string[] = []
-  if (manifest.name === undefined) {
-    errors.push(`${label}: experimental package must declare a name`)
-  } else if (manifest.name.startsWith(EXPERIMENTAL_PACKAGE_NAME_PREFIX)) {
-    if (!LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES.includes(dir)) {
-      errors.push(`${label}: new experimental packages must not use the ${JSON.stringify(EXPERIMENTAL_PACKAGE_NAME_PREFIX)} prefix; name it @deepseek-ai/dsh-<name> and declare it in EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS (scripts/experimental-package-policy.ts)`)
-    }
-  } else if (manifest.name !== EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS[dir]) {
-    errors.push(`${label}: experimental package name must be declared for this directory in EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS (scripts/experimental-package-policy.ts)`)
-  }
-  if (isPublicExperimentalPackageDirectory(dir, privateDirectories)) {
-    if (manifest.private === true) errors.push(`${label}: public experimental package must not set "private": true`)
-    if (manifest.publishConfig?.access !== 'public') {
-      errors.push(`${label}: public experimental package must set publishConfig.access to "public"`)
-    }
-  } else {
-    if (manifest.private !== true) errors.push(`${label}: experimental package must set "private": true`)
-    if (manifest.publishConfig !== undefined) errors.push(`${label}: experimental package must omit publishConfig`)
-  }
-  return errors
-}
-
-/**
- * Reject missing, renamed, moved, or duplicated unprefixed-name declarations and stale legacy prefixed directories.
- * @param manifests - every workspace manifest, with repository-relative directories.
- * @returns Violations of the exact directory/name ownership declarations.
- */
-export function checkExperimentalNameExceptions(manifests: readonly WorkspaceManifest[]): string[] {
-  const errors: string[] = []
-  for (const [dir, name] of Object.entries(EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS)) {
-    const owners = manifests.filter(entry => entry.manifest.name === name)
-    if (owners.length !== 1 || owners[0]?.dir !== dir) {
-      errors.push(`${dir}: unprefixed experimental name ${name} must have exactly one workspace owner at this directory`)
-    }
-  }
-  for (const dir of LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES) {
-    if (!manifests.some(entry => entry.dir === dir && entry.manifest.name?.startsWith(EXPERIMENTAL_PACKAGE_NAME_PREFIX) === true)) {
-      errors.push(`${dir}: remove this directory from LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES; no package with the legacy prefix lives here`)
-    }
-  }
-  return errors
-}
-
 function isReleaseMemberDirectory(dir: string): boolean {
-  return standardReleaseMemberDirectory.test(dir) || isPublicExperimentalPackageDirectory(dir)
+  return standardReleaseMemberDirectory.test(dir)
 }
 
 /**
@@ -458,7 +394,7 @@ export function checkDshFamilyVersion(manifest: PackageManifest, expected: strin
  * @returns path-qualified policy violations.
  */
 export function checkWorkspaceManifest({ dir, manifest }: WorkspaceManifest): string[] {
-  const errors = checkExperimentalManifest({ dir, manifest })
+  const errors: string[] = []
   const label = manifest.name ?? dir
   const familyVersionError = checkDshFamilyVersion(manifest, repositoryVersion)
   if (familyVersionError !== undefined) errors.push(familyVersionError)
@@ -501,7 +437,7 @@ export function checkWorkspaceManifest({ dir, manifest }: WorkspaceManifest): st
       || manifest.repository.directory !== dir) {
       errors.push(`${label}: release member repository must use ${publishedRepositoryUrl} with directory ${dir}`)
     }
-  } else if (!experimentalPackageDirectory.test(dir) && manifest.private !== true) {
+  } else if (manifest.private !== true) {
     errors.push(`${label}: package.json must set "private": true`)
   }
 
@@ -611,41 +547,6 @@ function checkRepositoryVersion(): string[] {
 
 /** Dependency sections whose ranges reach a published tarball or a local install. */
 const dependencySections = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const
-/** Dependency sections present in an installed runtime. */
-const runtimeDependencySections = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const
-
-/**
- * Prevent an official runtime from requiring an experimental package. The dsh installation's `dependencies`
- * may hold the bundles the launcher's `OPTIONAL_BUNDLES` names: shipped switched off, they are not a requirement
- * ([rationale](../.agents/notes/implemented/process/2026-09-15-shipped-optional-bundles.md)).
- * @param manifests - release, private experimental, and deployment-root manifests.
- * @param optionalBundles - the bundles the installation ships switched off; the launcher's list by default.
- * @returns One error for each forbidden runtime dependency.
- */
-export function checkExperimentalDependencyIsolation(
-  manifests: readonly WorkspaceManifest[], optionalBundles: readonly string[] = OPTIONAL_BUNDLES,
-): string[] {
-  const experimentalNames = new Set(manifests
-    .filter(entry => experimentalPackageDirectory.test(entry.dir))
-    .map(entry => entry.manifest.name)
-    .filter(name => name !== undefined))
-  const errors: string[] = []
-  for (const { dir, manifest } of manifests) {
-    if (!standardReleaseMemberDirectory.test(dir)) continue
-    const offered = manifest.name === '@deepseek-ai/dsh' ? new Set(optionalBundles) : new Set<string>()
-    for (const section of runtimeDependencySections) {
-      for (const [name, range] of Object.entries(manifest[section] ?? {})) {
-        const experimental = experimentalNames.has(name) || isExperimentalPackageName(name)
-          || /^(?:npm:|workspace:)/.test(range) && hasExperimentalPackageReference(range)
-        if (!experimental) continue
-        if (section === 'dependencies' && offered.has(name)) continue
-        errors.push(`${manifest.name ?? dir}: ${section}.${name} must not reference an experimental package`)
-      }
-    }
-  }
-  return errors
-}
-
 /**
  * Require exact DSH ranges, tilde vendor/native ranges, and the workspace protocol elsewhere.
  *
@@ -684,8 +585,6 @@ export function main(): void {
     ...checkRepositoryVersion(),
     ...workspaceManifests().flatMap(checkWorkspaceManifest),
     ...checkWorkspaceProtocol(manifests),
-    ...checkExperimentalNameExceptions(manifests),
-    ...checkExperimentalDependencyIsolation(manifests),
     ...checkHierarchyShape(),
     ...collectProjectReferenceFaceViolations(root),
   ]

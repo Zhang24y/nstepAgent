@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh-tools` to expose typed capabilities to models, validate calls, enforce allow/deny/ask policy, and return finalized results without ending a turn on ordinary tool failures. Mount a native or PTC root registry to choose whether models call tools directly or through programs. Tool authors use `defineTool` to declare typed parameters and outputs, cooperative timeouts, parallel-safety, and optional UI presentation. Models see each permitted tool's declared name, description, and parameter schema; per-agent restrictions can narrow that visible set.
+Use `dsh-tools` to expose typed capabilities to models, validate calls, enforce allow/deny/ask policy, and return finalized results without ending a turn on ordinary tool failures. Mount the native root registry so models call tools directly. Tool authors use `defineTool` to declare typed parameters and outputs, cooperative timeouts, parallel-safety, and optional UI presentation. Models see each permitted tool's declared name, description, and parameter schema; per-agent restrictions can narrow that visible set.
 
 ## Table of Contents
 
@@ -27,7 +27,7 @@ Use `dsh-tools` to expose typed capabilities to models, validate calls, enforce 
 
 `ctx.tools.execute()` runs a complete raw call batch against the entries of the Agent's selected root registry; every call record carries the `definition` it resolved. `agent` is absent for standalone service calls; `log` is absent for programmatic calls outside a model step, including initialization hooks. An Agent without `log` still supplies tool scope but does not produce root call/result events.
 
-Mount `dsh-tools` and one root registry wherever agents call tools: `ctx.tools` routes every registration to the root the scope selects. Registering a tool is enough to make it visible: the root declares it to the model directly or binds it in programs. Describe a tool to the model in its description and parameter descriptions.
+Mount `dsh-tools` and one root registry wherever agents call tools: `ctx.tools` routes every registration to the root the scope selects. Registering a tool is enough to make it visible: the root declares it to the model directly. Describe a tool to the model in its description and parameter descriptions.
 
 <a id="register-a-tool"></a>
 ### Register a tool
@@ -62,14 +62,14 @@ ctx.tools.register(defineTool({
 }))
 ```
 
-A definition's `guidance` is a system prompt section that existing tools show only while the tool is available: `ctx.tools.register()` registers it in the same effect as the tool and renders it, literally, only while the viewing scope's registrations resolve that definition, which under the shipped Native and PTC roots means while the scope can call the tool directly or in programs, so a restriction or a nearer same-name definition hides it. Tools that name the same `section` share one section, whose text receives the names of the tools the scope resolves; they must declare the same guidance, because the latest registration in the nearest registering scope decides it. Adding new guidance is discouraged ([rationale](../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.md)); guidance may mention another plugin's tool without checking for it.
+A definition's `guidance` is a system prompt section that existing tools show only while the tool is available: `ctx.tools.register()` registers it in the same effect as the tool and renders it, literally, only while the viewing scope's registrations resolve that definition, which under the native root means while the scope can call the tool, so a restriction or a nearer same-name definition hides it. Tools that name the same `section` share one section, whose text receives the names of the tools the scope resolves; they must declare the same guidance, because the latest registration in the nearest registering scope decides it. Adding new guidance is discouraged ([rationale](../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.md)); guidance may mention another plugin's tool without checking for it.
 
-The unified schema DSL supports `string`, `number`, `integer`, `boolean`, `null`, `array`, `object`, author-only `json`, and exact-one `oneOf`; `InferValue` preserves exact types through 16 container levels before widening to `JsonValue`. A raw JSON Schema (`JsonSchemaNode`) is the wire-level counterpart the PTC tool registry reads.
+The unified schema DSL supports `string`, `number`, `integer`, `boolean`, `null`, `array`, `object`, author-only `json`, and exact-one `oneOf`; `InferValue` preserves exact types through 16 container levels before widening to `JsonValue`. A raw JSON Schema (`JsonSchemaNode`) is the wire-level counterpart of the DSL.
 
 <a id="compose-registries"></a>
 ### Compose registries
 
-`ctx.tools` and every root registry implement `ToolRegistry`: `register(tool)`, `include(registry)`, `get(name, scope?)`, and `getAll(scope?)`. `include()` reads another registry's entries at every query and returns its disposer; the source keeps ownership of its definitions. A source's `getAll()` can list several definitions under one name, so a registry that includes it resolves each name through `get()` or treats a repeated name as a conflict. A registration or inclusion on `ctx.tools` reaches the root its scope selects and the roots selected below it, including roots that load later: nearer registrations and inclusions shadow farther ones, and one scope offering two different definitions under one name fails as `INVALID_TOOL_COMPOSITION`. A conflict that appears later, such as an included registry adding a second definition for an Agent, or an included registry that reads `ctx.tools`, fails the lookups that reach it; in a batch only the affected call fails, its result tells the model that the tool is misconfigured, and the deployment log records the failure's message, which names the conflicting definitions when the failure is an ambiguity. `ctx.tools.get()` and `getAll()` return the selected root's entries for the viewing scope: every visible tool under a native root, only `run_code` under a PTC root. Without an available root they throw `TOOL_REGISTRY_UNAVAILABLE`, like `execute()`.
+`ctx.tools` and every root registry implement `ToolRegistry`: `register(tool)`, `include(registry)`, `get(name, scope?)`, and `getAll(scope?)`. `include()` reads another registry's entries at every query and returns its disposer; the source keeps ownership of its definitions. A source's `getAll()` can list several definitions under one name, so a registry that includes it resolves each name through `get()` or treats a repeated name as a conflict. A registration or inclusion on `ctx.tools` reaches the root its scope selects and the roots selected below it, including roots that load later: nearer registrations and inclusions shadow farther ones, and one scope offering two different definitions under one name fails as `INVALID_TOOL_COMPOSITION`. A conflict that appears later, such as an included registry adding a second definition for an Agent, or an included registry that reads `ctx.tools`, fails the lookups that reach it; in a batch only the affected call fails, its result tells the model that the tool is misconfigured, and the deployment log records the failure's message, which names the conflicting definitions when the failure is an ambiguity. `ctx.tools.get()` and `getAll()` return the selected root's entries for the viewing scope: every visible tool under the native root. Without an available root they throw `TOOL_REGISTRY_UNAVAILABLE`, like `execute()`.
 
 `ctx.tools.setRoot(registry)` installs the calling scope's root and hands it the registrations its scopes see; an unscoped call installs the deployment default. Agents use the nearest root, and each scope allows one. A root must not include or read `ctx.tools`; such a read fails with `INVALID_TOOL_COMPOSITION`, in `setRoot()`, which then keeps the scope's earlier selection, or in the later lookup or call that reaches it. Register tools through `ctx.tools`: a tool registered directly in a root skips the scope's conflict check, so another definition registered under its name through `ctx.tools` is accepted and the next `ctx.tools.getAll()` throws. A root selected again after it unloads keeps its single inclusion of the registrations. Selecting or unloading a root emits `tools/change`; an observer that throws fails the selection, which restores the earlier selection and emits `tools/change` again. An unloaded root stays selected as unavailable, so lookups, new batches, and prompt assemblies fail with `TOOL_REGISTRY_UNAVAILABLE` until a replacement is installed; an accepted batch settles through its root. Mount one root plugin:
 
@@ -78,18 +78,18 @@ The unified schema DSL supports `string`, `number`, `integer`, `boolean`, `null`
 - name: '@deepseek-ai/dsh-tool-registry-native'
 ```
 
-The [native](../tool-registry-native/README.md) root offers every visible tool directly; the [PTC](../tool-registry-ptc/README.md) root offers `run_code` and declares the tools as a generated SDK. Agent-step concurrency uses the [agent-loop configuration](../agent-loop/README.md). A PTC root's prompt sections follow ordinary [section lifecycle rules](../system-prompt/README.md): unloading the root retires them at the next assembly.
+The [native](../tool-registry-native/README.md) root offers every visible tool directly. Agent-step concurrency uses the [agent-loop configuration](../agent-loop/README.md).
 
 <a id="per-agent-tools"></a>
 ### Offer tools to individual Agents
 
-Before each model step, AgentLoop captures `ctx.tools.getAll(agent)` as a `ToolStep`. The step's prompt declares those entries, and its batch and program calls execute only those exact definitions; a tool registered or replaced while the model responds takes effect in the next step, while calls to a declared tool that its provider removes or withdraws for the Agent fail as `UNKNOWN_TOOL`. A model-direct call to a tool the root binds only in programs fails as `UNKNOWN_TOOL` before `tools/pre-execute`, approval, guards, and execution wrappers, with a message naming the entries the step can call. A call to a name nothing registers, or to a tool a restriction or its provider withholds from the Agent, runs policy and then fails at dispatch. Dispatch runs exactly the definition captured when the call was prepared. Request retries keep the step's tools.
+Before each model step, AgentLoop captures `ctx.tools.getAll(agent)` as a `ToolStep`. The step's prompt declares those entries, and its batch executes only those exact definitions; a tool registered or replaced while the model responds takes effect in the next step, while calls to a declared tool that its provider removes or withdraws for the Agent fail as `UNKNOWN_TOOL`. A call to a name nothing registers, or to a tool a restriction or its provider withholds from the Agent, runs policy and then fails at dispatch. Dispatch runs exactly the definition captured when the call was prepared. Request retries keep the step's tools.
 
 A provider whose tool depends on Agent state includes an `AgentToolRegistry` (exported with `ToolStep` and `NativeToolRegistry` from `@deepseek-ai/dsh-tools/pipeline`), registers the tool there, and calls `set(agent, names)` when the state changes: when the Agent is created or resumed, when the plugin loads for existing Agents, when the state itself changes, and when a blank Session's preset change (`agent-preset/selected`) moves a live Agent into the provider's preset. A step uses the tools set before it starts. The unscoped view lists every registered tool, so restrictions and `toolOrder` can name it before an Agent sees it; a call without an Agent reaches the tool's body, which checks `exec.agent` when it needs one. A per-Agent provider decides its guidance for each Agent from its own registry, such as `registry.get(name, agent)`.
 
 ### Restrict tools per agent
 
-`ctx.tools.restrict(filter)` applies an allow or deny mask to the tools one agent inherits, including tools an ancestor includes from another registry; masks intersect, the scope's own registrations and inclusions stay visible, and the restriction lifts when disposed. An `allow` name must be inherited, while `deny` accepts a name nothing offers yet. Roots apply the mask to their entries and program bindings, and a restricted tool's `guidance` stops rendering for that agent. A policy that must match the definition that executed reads `exec.definition`. `projectToolSchema()` returns a definition's model-facing schema without its callbacks.
+`ctx.tools.restrict(filter)` applies an allow or deny mask to the tools one agent inherits, including tools an ancestor includes from another registry; masks intersect, the scope's own registrations and inclusions stay visible, and the restriction lifts when disposed. An `allow` name must be inherited, while `deny` accepts a name nothing offers yet. Roots apply the mask to their entries, and a restricted tool's `guidance` stops rendering for that agent. A policy that must match the definition that executed reads `exec.definition`. `projectToolSchema()` returns a definition's model-facing schema without its callbacks.
 
 ### Enforce policy on calls
 
@@ -133,11 +133,7 @@ The registry holds typed `ToolDefinition`s in scoped layers and projects them on
 
 ### Execution and cancellation
 
-Each typed invocation materializes and freezes parsed arguments, assigns an opaque correlation token, and runs policy and dispatch. A pre-execute denial may attach `ToolErrorInfo` beside its model-facing reason; the native and PTC durable projections preserve the structured name, code, and optional user-facing reason without adding that detail to model content. Cancellation is cooperative and quiescent: every tool body receives the caller-owned `exec.signal` and must observe it; cancellation before body invocation is `ABORTED_BEFORE_DISPATCH`, after invocation it replaces only a successful outcome with `ABORTED`, and a thrown signal reason or `Error` named `AbortError` without `HarnessError` identity keeps its message but carries `ABORTED`. A `tools/execute` wrapper that throws such a value after caller cancellation is classified the same way, as `ABORTED_BEFORE_DISPATCH` when the body never started. Denials, other wrapper failures, tool failures, post-policy failures, and timeout-owned `TOOL_TIMEOUT` remain more specific. Unknown and throwing tools become structured errors (`UNKNOWN_TOOL`), so a call fails without ending the turn.
-
-### PTC mode
-
-The [PTC registry](../tool-registry-ptc/README.md) owns program transport, SDK generation, nested dispatch, and image context.
+Each typed invocation materializes and freezes parsed arguments, assigns an opaque correlation token, and runs policy and dispatch. A pre-execute denial may attach `ToolErrorInfo` beside its model-facing reason; the durable `tool/result` record preserves the structured name, code, and optional user-facing reason without adding that detail to model content. Cancellation is cooperative and quiescent: every tool body receives the caller-owned `exec.signal` and must observe it; cancellation before body invocation is `ABORTED_BEFORE_DISPATCH`, after invocation it replaces only a successful outcome with `ABORTED`, and a thrown signal reason or `Error` named `AbortError` without `HarnessError` identity keeps its message but carries `ABORTED`. A `tools/execute` wrapper that throws such a value after caller cancellation is classified the same way, as `ABORTED_BEFORE_DISPATCH` when the body never started. Denials, other wrapper failures, tool failures, post-policy failures, and timeout-owned `TOOL_TIMEOUT` remain more specific. Unknown and throwing tools become structured errors (`UNKNOWN_TOOL`), so a call fails without ending the turn.
 
 <a id="extension-points"></a>
 ### Extension points
@@ -154,7 +150,7 @@ Tool plugins call `ctx.tools.register()` and their schemas flow into prompt asse
 The package-level contract is enough for most consumers; read these when you need the surrounding domain.
 
 - [Tools subsystem](../../../docs/subsystems/tools.md) — the full pipeline types, schema DSL, and generated service API.
-- [Generated tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-tool-registry-ptc) — the shipped tools' schemas the model receives.
+- [Generated tool catalog](../../../docs/tool-catalog.md) — the shipped tools' schemas the model receives.
 - [Tool execution pipeline](../../../docs/tool-execution-pipeline.md) — the pipeline visualized.
 - [Adding a tool cookbook](../../../docs/cookbook/adding-a-tool.md) — step-by-step tool authoring.
 - [Tool testkit](../../test-support/tool-testkit/README.md) — tool-definition and execution fixtures for tests and benchmarks.
@@ -166,11 +162,11 @@ The package-level contract is enough for most consumers; read these when you nee
 <a id="model-experience"></a>
 ## Model Experience
 
-### Normal tool schemas
+### Tool schemas
 
 #### What the model sees
 
-In normal mode the model sees each visible definition's exact name, description, and JSON Schema; the shipped definitions are recorded in the generated [tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-tool-registry-ptc). Agent-scoped restrictions, shadows, and extension registrations change that agent's end-tool set.
+The model sees each visible definition's exact name, description, and JSON Schema; the shipped definitions are recorded package by package in the generated [tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-tool-bash). Agent-scoped restrictions, shadows, and extension registrations change that agent's end-tool set.
 
 #### Token effect
 
@@ -184,7 +180,7 @@ Prefix-stable while visible definitions and their order are unchanged. Registrat
 
 #### What the model sees
 
-The loop retains model-emitted arguments and the registry's final content. Any thrown or denied call becomes exactly `Error: <message>`; structured user-facing failure detail is not added to that message. PTC mode renders the outer program's printed lines and return value, `(run_code completed with no output)` when both are empty, or `Error: code run failed (<kind>): <message>` followed conditionally by `Captured output:` and the captured lines. Inner dispatch events stay log-only, while a successful image-bearing sub-result is appended after the outer result as source-attributed context.
+The loop retains model-emitted arguments and the registry's final content. Any thrown or denied call becomes exactly `Error: <message>`; structured user-facing failure detail is not added to that message.
 
 #### Token effect
 

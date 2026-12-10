@@ -304,12 +304,6 @@ describe('LlmRuntime', () => {
         expected: '"/sandbox/notes.txt"',
       },
       {
-        name: 'Code Mode under workspace-write permission receives the same mapped read path',
-        attachments: { fileHostPath: () => '/host/notes.txt' },
-        fs: { processPathFromHostPath: () => '/code-sandbox/notes.txt' },
-        expected: '"/code-sandbox/notes.txt"',
-      },
-      {
         name: 'missing attachment service',
         expected: 'current execution environment cannot access a readable path',
       },

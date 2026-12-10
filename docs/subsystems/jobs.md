@@ -69,9 +69,9 @@ interface JobSettledData extends JobRegisteredData {
 A `JobSpec` declares identity, the owning session, optional pull `output` sources, and a starter. The runtime finishes preflight before calling `run()` with the job's `JobHandle` and commits without a later failable step. Producers own execution resources; the runtime owns identity, access, lifecycle state, and the output ring.
 
 ```ts type-equiv
-/** Tool dispatch that created a job; nested calls retain their root invocation. */
+/** Tool dispatch that created a job. */
 interface JobToolCall {
-  /** Exact invocation, including a PTC sub-call when applicable. */
+  /** Exact invocation of the tool call. */
   readonly callId: SessionEventMap['tool/call']['callId']
   /** Root model-requested invocation owning this execution. */
   readonly rootCallId: SessionEventMap['tool/call']['callId']

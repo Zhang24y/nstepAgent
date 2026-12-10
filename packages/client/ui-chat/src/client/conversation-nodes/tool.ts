@@ -4,59 +4,35 @@ import type {
   ToolCallBlock, ToolResultNode,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/surface'
-import type {} from '@deepseek-ai/dsh-tool-registry-ptc/client'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import type { ChatNode, ToolChatData } from '../contract/chat-nodes.ts'
 import { CHAT_SYNTHETIC_SEQ_OFFSETS, chatNode, contextLocation } from './common.ts'
 
 declare module '../contract/chat-nodes.ts' {
   interface ChatNodeDataMap {
-    /** Root Tool lifecycle with recursively nested subcalls. */
+    /** Root Tool lifecycle. */
     'tool-call': ToolChatData
   }
 }
 
-const MAX_DEPTH = 256
-
 /**
- * Fold State of one root Tool call. Dispatch updates mutate it in place and return the same object, as the
+ * Fold State of one root Tool call. A delta that extends a preparing call's arguments mutates the
+ * call's lazy argument view in place and returns the same object, as the
  * [Assembler update rule](../../../../../../.agents/notes/implemented/architecture/2026-08-09-client-conversation-node-assembly.md)
- * permits.
+ * permits; every other update replaces the root.
  */
 interface ToolState {
   /** Absent until a named delta or `tool/call` identifies the call. */
   root: ToolCallBlock | undefined
-  /** Dispatch edges accumulated by incremental updates. */
-  calls: DispatchTree
 }
 
-/**
- * Nested dispatch edges, keyed by parent then child call id and mutated in place
- * ([rationale](../../../../../../.agents/notes/implemented/bug-fix/2026-11-27-ptc-dispatch-fold-quadratic.md)).
- * Published Tool call blocks carry their own arrays and never alias this tree.
- */
-interface DispatchTree {
-  /** Children of each parent, in dispatch order. */
-  children: Map<string, Map<string, ToolCallBlock>>
-  parents: Map<string, string>
-}
-
-function emptyDispatchTree(): DispatchTree {
-  return { children: new Map(), parents: new Map() }
-}
-
-interface ProjectedBlockCache {
-  readonly children: readonly ToolCallBlock[]
+interface ProjectedRootCache {
   readonly interruptionSeq: number | undefined
   readonly interruptionTime: number | undefined
   readonly value: ToolCallBlock
 }
 
-const projectedBlocks = new WeakMap<ToolCallBlock, ProjectedBlockCache>()
-
-function jsonArguments(value: unknown): string {
-  return JSON.stringify(value)
-}
+const projectedRoots = new WeakMap<ToolCallBlock, ProjectedRootCache>()
 
 function rootCall(match: ConversationMatch, previous?: ToolCallBlock): StartedToolCall {
   if (match.event.type !== 'tool/call') throw new Error('tool-call start requires tool/call')
@@ -71,7 +47,6 @@ function rootCall(match: ConversationMatch, previous?: ToolCallBlock): StartedTo
     turn: match.event.data.turn,
     step: match.event.data.step,
     time: match.event.time,
-    subCalls: [],
   }
 }
 
@@ -100,7 +75,6 @@ function applyDelta(state: ToolState, match: ConversationMatch): ToolState {
         phase: 'preparing',
         callId: String(chunk.id), name: chunk.name,
         turn: event.data.turn, step: event.data.step, time: event.time,
-        subCalls: [],
         args,
       },
     }
@@ -133,162 +107,42 @@ function rootResult(match: ConversationMatch, previous?: StartedToolCall): ToolR
     isError: message.isError === true,
     ...match.event.data.error === undefined ? {} : { error: match.event.data.error },
     meta: match.event.data.meta,
-    subCalls: [],
   }
 }
 
-interface DispatchData {
-  readonly parentCallId: string
-  readonly subCallId: string
-  readonly name: string
-  readonly arguments: unknown
-  readonly isError?: boolean
-  readonly error?: { name: string; code: string; reason?: string }
-  readonly content?: ToolResultNode['content']
-  readonly meta?: ToolResultNode['meta']
-}
-
-function childCall(match: ConversationMatch, data: DispatchData): StartedToolCall {
-  return {
-    phase: 'start',
-    callId: data.subCallId,
-    parentCallId: data.parentCallId,
-    name: data.name,
-    argsRaw: jsonArguments(data.arguments),
-    args: PartialArguments.fromObject(data.arguments),
-    turn: locationTurn(match),
-    step: locationStep(match),
-    time: match.event.time,
-    subCalls: [],
-  }
-}
-
-function childResult(match: ConversationMatch, data: DispatchData, previous?: ToolCallBlock): ToolResultNode {
-  return {
-    kind: 'tool-result',
-    seq: match.event.seq,
-    time: match.event.time,
-    callId: data.subCallId,
-    parentCallId: data.parentCallId,
-    name: data.name,
-    args: previous !== undefined && !('kind' in previous) ? previous.args : PartialArguments.fromObject(data.arguments),
-    call: { name: data.name, argsRaw: jsonArguments(data.arguments) },
-    callTime: previous?.time ?? null,
-    content: data.content ?? [],
-    meta: data.meta,
-    isError: data.isError === true,
-    ...data.error === undefined ? {} : { error: data.error },
-    subCalls: [],
-  }
-}
-
-function locationTurn(match: ConversationMatch): number {
-  return match.location.kind === 'step' || match.location.kind === 'turn' ? match.location.turn.turn : 0
-}
-
-function locationStep(match: ConversationMatch): number {
-  return match.location.kind === 'step' ? match.location.step.step : 0
-}
-
-function acceptsEdge(state: ToolState, parent: string, child: string): boolean {
-  if (parent === child || state.calls.parents.has(child)) return false
-  let cursor: string | undefined = parent
-  let parentDepth = 0
-  const ancestors = new Set<string>()
-  while (cursor !== undefined) {
-    if (cursor === child || ancestors.has(cursor)) return false
-    ancestors.add(cursor)
-    parentDepth++
-    cursor = state.calls.parents.get(cursor)
-  }
-  const pending = [{ callId: child, depth: 1 }]
-  const descendants = new Set<string>()
-  let subtreeDepth = 0
-  for (const candidate of pending) {
-    if (descendants.has(candidate.callId)) return false
-    descendants.add(candidate.callId)
-    subtreeDepth = Math.max(subtreeDepth, candidate.depth)
-    for (const nested of state.calls.children.get(candidate.callId)?.values() ?? []) {
-      pending.push({ callId: nested.callId, depth: candidate.depth + 1 })
-    }
-  }
-  return parentDepth + subtreeDepth <= MAX_DEPTH
-}
-
-function updateDispatch(state: ToolState, match: ConversationMatch): ToolState {
-  const event = match.event
-  if (event.type !== 'tool/ptc-dispatch-start' && event.type !== 'tool/ptc-dispatch') return state
-  const data = event.data
-  const parentCallId = String(data.parentCallId)
-  const subCallId = String(data.subCallId)
-  const previous = state.calls.children.get(parentCallId)?.get(subCallId)
-  if (event.type === 'tool/ptc-dispatch-start') {
-    if (previous !== undefined || !acceptsEdge(state, parentCallId, subCallId)) return state
-    attachChild(state.calls, parentCallId, childCall(match, data))
-    return state
-  }
-  if (previous === undefined && !acceptsEdge(state, parentCallId, subCallId)) return state
-  attachChild(state.calls, parentCallId, childResult(match, data, previous))
-  return state
-}
-
-/** Record one child under its parent, keeping first-attachment order on replacement. */
-function attachChild(calls: DispatchTree, parentCallId: string, child: ToolCallBlock): void {
-  let siblings = calls.children.get(parentCallId)
-  if (siblings === undefined) {
-    siblings = new Map()
-    calls.children.set(parentCallId, siblings)
-  }
-  siblings.set(child.callId, child)
-  calls.parents.set(child.callId, parentCallId)
-}
-
-function projectBlock(
+/**
+ * The root a Node publishes. A result is published as recorded. A dispatched call whose Turn or
+ * Step closed before it settled publishes the interrupted result in its place; the same call and
+ * interruption yield the same object, so an unchanged Node keeps its identity.
+ */
+function projectRoot(
   block: ToolCallBlock,
-  state: ToolState,
   interruptedAt: { seq: number; time: number } | undefined,
-  visited = new Set<string>(),
-  depth = 1,
 ): ToolCallBlock {
   if (!('kind' in block) && block.phase === 'preparing') return block
-  if (visited.has(block.callId) || depth > MAX_DEPTH) return { ...block, subCalls: [] }
-  const nextVisited = new Set(visited)
-  nextVisited.add(block.callId)
-  const attached = state.calls.children.get(block.callId)
-  const children = (attached === undefined ? block.subCalls : [...attached.values()])
-    .map(child => projectBlock(child, state, interruptedAt, nextVisited, depth + 1))
   const interruptionSeq = 'kind' in block ? undefined : interruptedAt?.seq
   const interruptionTime = 'kind' in block ? undefined : interruptedAt?.time
-  const cached = projectedBlocks.get(block)
+  const cached = projectedRoots.get(block)
   if (cached !== undefined
     && cached.interruptionSeq === interruptionSeq
-    && cached.interruptionTime === interruptionTime
-    && sameReferences(cached.children, children)) {
+    && cached.interruptionTime === interruptionTime) {
     return cached.value
   }
-  const projected: ToolCallBlock = 'kind' in block || interruptedAt === undefined
-    ? sameReferences(block.subCalls, children) ? block : { ...block, subCalls: children }
-    : {
-      kind: 'tool-result',
-      seq: interruptedAt.seq + CHAT_SYNTHETIC_SEQ_OFFSETS.interruptedFollowup,
-      time: interruptedAt.time,
-      callId: block.callId,
-      ...block.parentCallId === undefined ? {} : { parentCallId: block.parentCallId },
-      name: block.name,
-      args: block.args,
-      call: { name: block.name, argsRaw: block.argsRaw },
-      callTime: block.time,
-      content: [],
-      isError: true,
-      error: { name: 'Interrupted', code: 'interrupted' },
-      subCalls: children,
-    }
-  projectedBlocks.set(block, { children, interruptionSeq, interruptionTime, value: projected })
+  const projected: ToolCallBlock = 'kind' in block || interruptedAt === undefined ? block : {
+    kind: 'tool-result',
+    seq: interruptedAt.seq + CHAT_SYNTHETIC_SEQ_OFFSETS.interruptedFollowup,
+    time: interruptedAt.time,
+    callId: block.callId,
+    name: block.name,
+    args: block.args,
+    call: { name: block.name, argsRaw: block.argsRaw },
+    callTime: block.time,
+    content: [],
+    isError: true,
+    error: { name: 'Interrupted', code: 'interrupted' },
+  }
+  projectedRoots.set(block, { interruptionSeq, interruptionTime, value: projected })
   return projected
-}
-
-function sameReferences<T>(left: readonly T[], right: readonly T[]): boolean {
-  return left.length === right.length && left.every((value, index) => value === right[index])
 }
 
 function interruption(context: ConversationNodeContext<ToolState>): { seq: number; time: number } | undefined {
@@ -303,10 +157,7 @@ function interruption(context: ConversationNodeContext<ToolState>): { seq: numbe
 function fallbackState(context: ConversationNodeContext<ToolState>): ToolState | undefined {
   const match = context.matches.find(candidate => candidate.event.type === 'tool/result')
   const root = match === undefined ? undefined : rootResult(match)
-  if (root === undefined) return undefined
-  let state: ToolState = { root, calls: emptyDispatchTree() }
-  for (const candidate of context.matches) state = updateDispatch(state, candidate)
-  return state
+  return root === undefined ? undefined : { root }
 }
 
 /**
@@ -328,7 +179,7 @@ function buildToolNode(
   const root = !('kind' in state.root) && state.root.phase === 'preparing'
     ? preparingBlock(state.root, current?.data.root)
     : state.root
-  const projected = projectBlock(root, state, interruptedAt)
+  const projected = projectRoot(root, interruptedAt)
   const anchor = context.start?.event.seq
     ?? ('kind' in state.root ? state.root.seq : context.matches[0]?.event.seq ?? 0)
   const preparing = !('kind' in projected) && projected.phase === 'preparing'
@@ -342,7 +193,7 @@ function buildToolNode(
   return chatNode(context, 'tool-call', anchor, data, { visibility, location, groupTree })
 }
 
-/** Root Tool preparation, dispatch, result, and nested PTC calls. */
+/** Root Tool preparation, dispatch, and result. */
 export const toolDefinition: ConversationNodeDefinition<ToolState> = {
   kind: 'tool-call',
   target: 'chat',
@@ -359,16 +210,10 @@ export const toolDefinition: ConversationNodeDefinition<ToolState> = {
     if (event.type === 'tool/result' && isAppendSurfaceEvent(event)) {
       return { id: String(event.data.message.source.callId), role: 'update' }
     }
-    if (event.type === 'tool/ptc-dispatch-start' || event.type === 'tool/ptc-dispatch') {
-      const rootCallId: unknown = event.data.rootCallId
-      return typeof rootCallId === 'string' && rootCallId !== ''
-        ? { id: rootCallId, role: 'update' }
-        : null
-    }
     return null
   },
   start: (_context, match) => {
-    const state: ToolState = { root: undefined, calls: emptyDispatchTree() }
+    const state: ToolState = { root: undefined }
     return match.event.type === 'tool/call' ? { ...state, root: rootCall(match) } : applyDelta(state, match)
   },
   update: (context, match) => {
@@ -380,7 +225,8 @@ export const toolDefinition: ConversationNodeDefinition<ToolState> = {
       const result = rootResult(match, running)
       return result === undefined ? context.state : { ...context.state, root: result }
     }
-    return updateDispatch(context.state, match)
+    // The event map is merge-extensible; an event outside the three lifecycle types changes no State.
+    return context.state
   },
   publication: match => match.event.type === 'assistant/live-chunk' ? 'animation-frame' : 'immediate',
   buildViewNode: (context) => {
@@ -389,7 +235,7 @@ export const toolDefinition: ConversationNodeDefinition<ToolState> = {
 }
 
 /**
- * Register the root Tool lifecycle and nested-subcall contribution.
+ * Register the root Tool lifecycle contribution.
  * @param ctx - owning UI Conversation context.
  * @param keptInTurn - whether a tool's call card stays in the turn instead of folding with the process.
  */
@@ -406,8 +252,6 @@ export function registerToolConversationNode(ctx: Context, keptInTurn: (toolName
       'assistant/live-chunk': match,
       'tool/call': match,
       'tool/result': match,
-      'tool/ptc-dispatch-start': match,
-      'tool/ptc-dispatch': match,
     },
   })
 }

@@ -16,7 +16,7 @@ function output(name: string, text: string, args: Record<string, unknown> = {}):
   return {
     kind: 'tool-result', seq: 10, time: 2_000, callTime: 1_000, callId: `${name}-1`,
     name, args: PartialArguments.fromText(JSON.stringify(args)),
-    call: { name, argsRaw: JSON.stringify(args) }, content: [{ type: 'text', text }], isError: false, subCalls: [],
+    call: { name, argsRaw: JSON.stringify(args) }, content: [{ type: 'text', text }], isError: false,
   }
 }
 
@@ -80,8 +80,6 @@ describe('job detail adapters', () => {
     expect(detailsCardModel({ ...block, call: { name: 'job_list', argsRaw: '{' } }, t)).toBeNull()
     expect(detailsCardModel({ ...block, content: [] }, t)).toBeNull()
     expect(detailsCardModel({ ...block, content: [...block.content, { type: 'text', text: 'Extra' }] }, t)).toBeNull()
-    expect(detailsCardModel({ phase: 'start', args: PartialArguments.fromText('{}'), callId: 'c1', name: 'job_list', argsRaw: '{}', turn: 1, step: 1, time: 1000, subCalls: [] }, t)).toBeNull()
-    // A PTC dispatch child of a job tool reads the same way.
-    expect(detailsCardModel({ ...block, parentCallId: 'parent' }, t)?.summary).toBe('0 background jobs')
+    expect(detailsCardModel({ phase: 'start', args: PartialArguments.fromText('{}'), callId: 'c1', name: 'job_list', argsRaw: '{}', turn: 1, step: 1, time: 1000 }, t)).toBeNull()
   })
 })

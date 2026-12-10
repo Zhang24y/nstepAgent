@@ -196,14 +196,14 @@ export function apply(ctx: Context, config: Config): void {
 
   /**
    * Advance the calling agent's chain for one model-direct attempt and return
-   * the reminder at a configured threshold. Nested executions neither count nor reset.
+   * the reminder at a configured threshold.
    * Counting happens here — in post-execute — because denied calls also flow
    * through this waterfall (`ToolRuntime.execute` routes a deny through the
    * same pipeline), and a model hammering a denied call is exactly the loop
    * worth breaking.
    */
   function observe(exec: ToolExecution, result: Readonly<ToolExecutionResult>): UserMessage | undefined {
-    if (!exec.agent || exec.parent !== undefined) return undefined
+    if (!exec.agent) return undefined
     if (!result.isError && restartPatterns.some(pattern => pattern.test(exec.name))) {
       chains.delete(exec.agent)
       return undefined

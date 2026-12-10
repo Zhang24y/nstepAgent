@@ -1,13 +1,11 @@
-/** The registered patch capability shares native/PTC values and preserves known partial effects. */
+/** The registered patch capability returns exact values and preserves known partial effects. */
 import { chmod, mkdir, symlink } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import { expect, it, vi } from 'vitest'
 import { FsError } from '@deepseek-ai/dsh-fs'
-import { PtcInspectableValue, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
-import { executeModelToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import type { PtcRunRequest, PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
+import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { add, move, patch, remove, setup, update } from './patch/harness.ts'
 
 const guidance = 'Prefer apply_patch over separate edit calls for changes across files or separated regions. '
@@ -144,39 +142,6 @@ it('advertises escalation only for a confining backend and throws the sandbox re
   expect(result.error?.info).toEqual({ name: 'FsError', code: 'FS_SANDBOX_DENIED' })
   expect(result.content).toEqual([{ type: 'text', text: `Error: Patch rejected before any change (1 problems):\n- operation 1 (add ${resolve(t.workspace, 'a')}, patch line 2): [sandbox: file access denied under read-only mode]\n[sandbox: escalation available — retry this exact operation once with sandbox_permissions (the narrowest wider mode that suffices) + justification; the approval prompt asks the user]` }])
   expect(result.meta).toBeUndefined()
-})
-
-class PatchPtcRuntime extends PtcRuntime {
-  readonly language = 'typescript'
-  readonly isolation = 'fixture'
-  patch = ''
-  resolve(request: PtcRunRequest): PtcRunSpec {
-    return { ...request, cwd: request.cwd ?? process.cwd(), timeoutMs: request.timeoutMs ?? 120_000 }
-  }
-  async run(request: PtcRunSpec) {
-    const resolved = await request.bindings[0]!.functions.apply_patch!({ input: this.patch })
-    const value = resolved instanceof PtcInspectableValue ? resolved.value : resolved
-    return { output: [{ type: 'text' as const, text: JSON.stringify(value) }] }
-  }
-}
-
-it('dispatches native and PTC patch calls with identical values', async () => {
-  const t = await setup()
-  const p = await setup({ toolMode: 'ptc' })
-  await p.ctx.plugin(PatchPtcRuntime)
-  const runtime = p.ctx.ptcRuntime as PatchPtcRuntime
-  runtime.patch = patch(update(resolve(t.workspace, 'a')))
-  await t.file('a', 'old\n')
-  const native = await call(t, runtime.patch)
-  if (native.isError) throw new Error('expected native success')
-  await t.file('a', 'old\n')
-  const ptc = await executeModelToolFixture(p.ctx, {
-    signal: p.exec.signal, callId: p.exec.callId, agent: { ctx: p.ctx, session: { header: { cwd: t.workspace }, append() {} } } as never,
-    name: 'run_code', arguments: { code: 'inspect(JSON.stringify(await tools.apply_patch({patch})))', description: 'Apply the fixture patch' },
-  })
-  if (ptc.isError) throw new Error(JSON.stringify(ptc))
-  expect(ptc.value).toEqual({ logs: [JSON.stringify(native.value)] })
-  expect(await t.bytes('a')).toBe('new\n')
 })
 
 it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('retains completed operations after a real write permission failure', async () => {

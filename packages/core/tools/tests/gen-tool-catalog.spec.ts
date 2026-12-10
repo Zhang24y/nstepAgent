@@ -27,7 +27,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
     const names = catalog.flatMap(entry => entry.schemas.map(s => s.name)).sort()
     expect(names).toEqual([
       'apply_patch', 'bash', 'browser_click', 'browser_fill', 'browser_open', 'browser_read', 'browser_screenshot', 'edit', 'glob',
-      'grep', 'job_kill', 'job_list', 'job_output', 'pwsh', 'read', 'read_image', 'run_code', 'write',
+      'grep', 'job_kill', 'job_list', 'job_output', 'pwsh', 'read', 'read_image', 'write',
     ])
     // Every tool carries a JSON-Schema `parameters` object (what the model sees).
     for (const entry of catalog) {
@@ -44,8 +44,6 @@ describe('gen-tool-catalog collectToolCatalog', () => {
 
   it('attributes each harvested tool with its registering plugin source', async () => {
     const catalog = await collectToolCatalog()
-    const ptc = catalog.find(entry => entry.pkg === '@deepseek-ai/dsh-tool-registry-ptc')
-    expect(ptc?.sources.run_code).toBe('packages/core/tool-registry-ptc/src/ptc.ts')
     const bash = catalog.find(entry => entry.pkg === '@deepseek-ai/dsh-tool-bash')
     expect(bash?.sources.bash).toBe('packages/shell/tool-bash/src/index.ts')
     const jobs = catalog.find(entry => entry.pkg === '@deepseek-ai/dsh-tool-jobs')

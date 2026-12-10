@@ -10,7 +10,7 @@ Package A uses the `Tree` Component Factory from B and supplies a button for `ta
 
 ## Decision
 
-Client stylesheets remain global by default. To test isolation for one dynamically loaded Client plugin, built-in or external, an operator sets `__unstable_enable_client_isolation` on its [Loader entry](../../../../packages/client/modules/README.md#script-isolated-packages) in `cordis.yml`. `style` and `scriptandstyle` restrict that package's own compiled stylesheets, not its dependencies' sheets. `script` selects only a JavaScript Realm.
+Client stylesheets remain global by default. To test isolation for one dynamically loaded Client plugin, built-in or external, an operator sets `__unstable_enable_client_isolation` on its [Loader entry](../../../../packages/client/modules/README.md#style-isolation) in `cordis.yml`. It restricts that package's own compiled stylesheets, not its dependencies' sheets.
 
 Each module record carries its owning package's isolation declaration at load. The [stylesheet installer](../../../../packages/client/ui-renderer/src/client/styles/document-styles.ts) uses that record to decide whether to wrap its CSS. On [existing Slot roots](../../../../docs/subsystems/slots.md#slot-style-ownership), `data-plugin` identifies the actual supplier, not a display name or a CSS setting. Unknown suppliers and framework errors use an empty name; a shared list outlet carries no package name.
 

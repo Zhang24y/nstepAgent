@@ -2,7 +2,7 @@
 import { memo, useCallback, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import {
   IconApiOutlineRegular, IconBrowseOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular,
-  IconCodeOutlineRegular, IconContextInjectionOutlineRegular, IconEditOutlineRegular, IconSearchOutlineRegular,
+  IconContextInjectionOutlineRegular, IconEditOutlineRegular, IconSearchOutlineRegular,
   IconSparkleRegular, IconThinkOutlineRegular, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { GroupKey, NodeReference } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -44,7 +44,6 @@ const PROCESS_ICONS: Record<ProcessTitleActivity, ReactNode> = {
   edit: <IconEditOutlineRegular size={14} />,
   write: <IconEditOutlineRegular size={14} />,
   commands: <IconApiOutlineRegular />,
-  code: <IconCodeOutlineRegular size={14} />,
   tools: <IconSparkleRegular size={14} />,
   context: <IconContextInjectionOutlineRegular size={14} />,
 }

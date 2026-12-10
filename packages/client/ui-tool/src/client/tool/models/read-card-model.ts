@@ -102,7 +102,7 @@ export function readCardModel(
   sessionCwd?: string,
   home?: string,
 ): ReadCardModel | null {
-  if (block.parentCallId !== undefined || !('kind' in block) || block.isError) return null
+  if (!('kind' in block) || block.isError) return null
   if (!validReadCall(block)) return null
   const meta = readMeta(block.meta)
   if (meta === null) return null

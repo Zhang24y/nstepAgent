@@ -14,38 +14,25 @@ import type { ToolsService } from './index.ts'
 import type { ToolStep } from './step.ts'
 import type { ToolDefinition, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'
 
-/** Registry-owned lookup and refusals for the calls one pipeline runs. */
+/** Registry-owned lookup for the calls one pipeline runs. */
 export interface ToolExecutionSource {
   /**
    * Resolve the definition one call may execute. Registries apply the call's
-   * model-step declarations here; undefined fails the call as `UNKNOWN_TOOL`.
-   * A throw fails only that call. During preparation it fails the call before
-   * policy: classification runs the call alone, and preparation settles it
-   * with the error. Dispatch repeats the lookup, so a throw first met there
-   * fails the call after `tools/pre-execute`, approval, guards, and
-   * `tools/execute` wrappers, and `tools/post-execute` sees the failure. A
-   * `ToolCompositionError` is logged with its message, and the call fails
-   * with a message that tells the model the tool is misconfigured.
+   * model-step declarations here; undefined fails the call as `UNKNOWN_TOOL`
+   * at dispatch, after policy. A throw fails only that call. During
+   * preparation it fails the call before policy: classification runs the call
+   * alone, and preparation settles it with the error. Dispatch repeats the
+   * lookup, so a throw first met there fails the call after
+   * `tools/pre-execute`, approval, guards, and `tools/execute` wrappers, and
+   * `tools/post-execute` sees the failure. A `ToolCompositionError` is logged
+   * with its message, and the call fails with a message that tells the model
+   * the tool is misconfigured.
    * @param name - called tool name.
    * @param scope - calling Agent, or undefined for a standalone call.
    * @param toolStep - model step admitting the call, or undefined outside a step.
    * @returns the definition to execute, or undefined.
    */
   get(name: string, scope: ScopeKey | undefined, toolStep: ToolStep | undefined): ToolDefinition | undefined
-  /**
-   * Refuse one call before extensible policy runs, for example a model-direct
-   * call to a tool the registry offers only inside programs. A refused call
-   * carries no definition and settles without `tools/pre-execute`, approval,
-   * guards, `tools/execute`, `tools/post-execute`, or definition callbacks;
-   * cancellation takes precedence over the refusal, and a throw refuses the
-   * call with the thrown error, a `ToolCompositionError` replaced as `get`
-   * describes. Omitted, or undefined, lets the call continue:
-   * a call whose name resolves to no definition then runs policy and fails at
-   * dispatch as `UNKNOWN_TOOL`.
-   * @param exec - the call as the caller supplied it.
-   * @returns the error the call settles with, or undefined.
-   */
-  reject?(exec: ToolExecutionInput): Error | undefined
 }
 
 /** Prepared invocation; immediate results carry their post-execute requirement. */
@@ -80,16 +67,16 @@ interface FusedToolSignal {
 }
 
 /**
- * Shared invocation stages for batch and program schedulers. Schedulers order
- * prepare and complete calls while dispatch may overlap. Use executeToolBatch
- * for complete calls, including a single-call batch.
+ * Shared invocation stages for batch schedulers. Schedulers order prepare and
+ * complete calls while dispatch may overlap. Use executeToolBatch for complete
+ * calls, including a single-call batch.
  */
 export class ToolExecutionPipeline {
   private readonly tools: ToolsService
 
   /**
    * @param ctx - registry context owning policy events and approval lookup.
-   * @param source - registry lookup and refusals for every call this pipeline runs.
+   * @param source - registry lookup for every call this pipeline runs.
    */
   constructor(private readonly ctx: Context, private readonly source: ToolExecutionSource) {
     // Accepted calls retain their event subject while the service is withdrawn during shutdown.
@@ -101,12 +88,12 @@ export class ToolExecutionPipeline {
   }
 
   /**
-   * Run one source lookup or refusal for a call being prepared or dispatched.
+   * Run one source lookup for a call being prepared or dispatched.
    * A composition failure, such as two definitions that appear under the
    * call's name during a step, is logged once with its message, and the call
    * fails with a message the model can act on.
    * @param call - name, call id, and Agent of the call the lookup serves.
-   * @param lookup - source lookup or refusal.
+   * @param lookup - source lookup.
    * @returns the lookup result.
    * @throws ToolCompositionError with the model-facing message when the lookup meets a composition failure.
    */
@@ -185,23 +172,18 @@ export class ToolExecutionPipeline {
     const rootCallId = exec.rootCallId ?? callId
     const name = exec.name
     const agent = exec.agent
-    const parent = exec.parent
     const signal = exec.signal
-    // Refused calls settle before policy; other unknown tools run policy and fail at dispatch.
-    // A lookup that throws, such as on an ambiguity that appears during a step, fails only this call, before policy.
+    // A lookup that throws, such as on an ambiguity that appears during a step, fails only this
+    // call, before policy; a name that resolves to no definition runs policy and fails at dispatch.
     let visible: ToolDefinition | undefined
-    let refusal: { readonly error: unknown } | undefined
+    let failure: { readonly error: unknown } | undefined
     try {
       // The snapshotted identity keeps the input's getters from running again.
       const call = { name, callId, ...agent !== undefined ? { agent } : {} }
       visible = this.lookup(call, () => this.source.get(name, agent, exec.toolStep))
-      const rejection = this.lookup(call, () => this.source.reject?.(exec))
-      if (rejection !== undefined) refusal = { error: rejection }
     } catch (error: unknown) {
-      refusal = { error }
+      failure = { error }
     }
-    // A refused call carries no definition, so none of its callbacks run.
-    if (refusal !== undefined) visible = undefined
     const concludingExecutions = this.concludingExecutions
     const base = {
       token,
@@ -212,8 +194,6 @@ export class ToolExecutionPipeline {
       ...agent !== undefined ? { agent } : {},
       ...exec.toolStep !== undefined ? { toolStep: exec.toolStep } : {},
       ...visible !== undefined ? { definition: visible } : {},
-      ...parent !== undefined ? { parent } : {},
-      ...exec.schema !== undefined ? { schema: exec.schema } : {},
       deferContext(context: UserMessage): void {
         deferredContexts.push(context)
       },
@@ -236,8 +216,8 @@ export class ToolExecutionPipeline {
         callerSignal: signal,
         bodyInvoked: false,
       })
-      if (refusal !== undefined) {
-        const result = signal.aborted ? toolAbortedBeforeDispatchResult() : toolErrorResult(refusal.error)
+      if (failure !== undefined) {
+        const result = signal.aborted ? toolAbortedBeforeDispatchResult() : toolErrorResult(failure.error)
         return { kind: 'final-result', exec: execution, result }
       }
       this.contentProjectors.set(execution, capturedProjector)
@@ -250,11 +230,11 @@ export class ToolExecutionPipeline {
   }
 
   /**
-   * Snapshot input, assign its correlation token, settle a call the source
-   * refuses, and run ordered pre-execute policy and guards for the others.
-   * A refused call reaches no policy, approval, guard, or execution wrapper.
-   * Cancellation skips a body that has not started and takes precedence over
-   * a refusal.
+   * Snapshot input, assign its correlation token, settle a call whose lookup
+   * failed, and run ordered pre-execute policy and guards for the others. A
+   * failed lookup settles without policy, approval, guard, or execution
+   * wrapper; cancellation takes precedence over it and skips a body that has
+   * not started.
    * @param input - the caller-supplied execution input.
    * @returns the prepared execution plus the next scheduler stage.
    */

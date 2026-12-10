@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import FsLocal from '@deepseek-ai/dsh-fs-local'
-import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { Session, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
@@ -21,36 +20,12 @@ function message(text: string) {
   return createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
 }
 
-class FixtureRuntime extends PtcRuntime {
-  readonly language = 'typescript'
-  readonly isolation = 'fixture'
-  resolve(request: PtcRunRequest): PtcRunSpec {
-    return { ...request, cwd: request.cwd ?? process.cwd(), timeoutMs: request.timeoutMs ?? 1_000 }
-  }
-  run(): Promise<PtcRunResult> {
-    return Promise.resolve({ output: [] })
-  }
-}
-
 describe('dsh-agent-loop-testkit', () => {
-  it('rejects an invalid program concurrency limit during prerequisite mounting', async () => {
+  it('mounts the native tool registry', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(FixtureRuntime)
-      await expect(mountAgentLoopTestDependencies(ctx, {
-        tools: { mode: 'ptc', maxParallelSubCalls: 0 },
-      })).rejects.toThrow('maxParallelSubCalls')
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
-  it('mounts the PTC executor with its runtime', async () => {
-    const ctx = new Context()
-    try {
-      await ctx.plugin(FixtureRuntime)
-      await mountAgentLoopTestDependencies(ctx, { tools: { mode: 'ptc' } })
-      expect((await ctx.systemPrompt.assemble()).tools.map(tool => tool.name)).toEqual(['run_code'])
+      await mountAgentLoopTestDependencies(ctx)
+      expect((await ctx.systemPrompt.assemble()).tools.map(tool => tool.name)).toEqual([])
     } finally {
       await ctx.fiber.dispose()
     }
@@ -76,7 +51,6 @@ describe('dsh-agent-loop-testkit', () => {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx, {
       systemPrompt: { personaPrefix: 'Test persona.' },
-      tools: { mode: 'native' },
     })
 
     expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain('Test persona.')

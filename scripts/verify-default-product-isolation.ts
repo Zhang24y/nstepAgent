@@ -1,7 +1,7 @@
 /**
- * Keep experimental packages outside default installations, runtime imports, and shipped compositions.
- * The one declared exception is a bundle the launcher names in `OPTIONAL_BUNDLES`: shipped for the person to
- * switch on, selected by no shipped template, its own dependency graph outside the default product's.
+ * Check the default app installations and the runtime and configuration inputs they reach. Every runtime
+ * dependency, source import, and shipped composition row names a workspace package, and every shipped bundle is
+ * complete. `OPTIONAL_BUNDLES` names bundles the launcher ships switched off; none of them is a default.
  */
 
 import { existsSync, globSync, readFileSync, statSync } from 'node:fs'
@@ -20,7 +20,6 @@ import {
   collectRuntimeSourceSpecifiers,
 } from './verify-client-packages.ts'
 
-import { isExperimentalPackageName } from './experimental-package-policy.ts'
 // The independently published entry package owns platform-engine dependencies.
 const EXTERNAL_KIT_PACKAGES = new Set(['@deepseek-ai/libreoffice-kit'])
 const PROFILE_SOURCE = 'packages/util/official-bundles/src/bundles.ts'
@@ -57,7 +56,6 @@ export interface ProductIsolationResult {
 
 /**
  * Check default app installations and their authored runtime/configuration inputs.
- * Experimental opt-in packages and separate Web preview entries are outside these roots.
  * @param root - repository root; no build outputs or installed workspace links are read.
  * @returns violations and the sizes of the checked package, source, and configuration sets.
  */
@@ -110,12 +108,8 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
   const sources = new Set<string>()
   const configs = new Set<string>()
   let webPluginCount = 0
-  const isExperimental = (pkg: Package): boolean => isExperimentalPackageName(pkg.manifest.name)
-    || display(pkg.directory).startsWith('packages/experimental/')
-  const add = (pkg: Package, origin: string): void => {
-    if (isExperimental(pkg)) {
-      failures.push(`${origin} -> ${pkg.manifest.name}: default product must not include experimental packages`)
-    } else if (!visited.has(pkg.directory)) {
+  const add = (pkg: Package): void => {
+    if (!visited.has(pkg.directory)) {
       visited.add(pkg.directory)
       queue.push(pkg)
     }
@@ -135,16 +129,12 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
       const target = name.startsWith('file://') ? fileURLToPath(name)
         : resolve(owner?.directory ?? root, name.replace(/^(?:file|link):/, ''))
       const pkg = directories.get(target) ?? ownerOf(target)
-      if (pkg !== undefined) add(pkg, origin)
+      if (pkg !== undefined) add(pkg)
       return
     }
     const packageName = barePackageName(name)
-    if (isExperimentalPackageName(packageName)) {
-      failures.push(`${origin} -> ${name}: default product must not include experimental packages`)
-      return
-    }
     const pkg = packages.get(packageName)
-    if (pkg !== undefined) add(pkg, origin)
+    if (pkg !== undefined) add(pkg)
     else if (EXTERNAL_KIT_PACKAGES.has(packageName)) return
     else if (packageName.startsWith('@deepseek-ai/')) failures.push(`${origin}: unknown workspace package ${name}`)
   }
@@ -176,8 +166,6 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
         : resolve(dirname(path), specifier.replace(/[?#].*$/, ''))
       const target = resolveSource(local)
       const resolved = target ?? local
-      const owner = directories.get(resolved) ?? ownerOf(resolved)
-      if (owner !== undefined && isExperimental(owner)) add(owner, display(path))
       if (/cordis[^/]*\.ya?ml$/.test(basename(resolved))) scanConfig(resolved)
       if (followLocal && target !== undefined) scanSource(target, true)
     }
@@ -193,7 +181,7 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
         if (entry.name.startsWith('.')) {
           const target = resolve(dirname(path), entry.name)
           const targetOwner = ownerOf(target)
-          if (targetOwner !== undefined) add(targetOwner, display(path))
+          if (targetOwner !== undefined) add(targetOwner)
         } else reference(entry.name, display(path), owner)
       }
       if (isCordisGroupEntry(entry) || entry.name === 'cordis:group' && Array.isArray(entry.config)) {
@@ -240,8 +228,7 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
   }
 
   for (const pkg of packages.values()) {
-    const path = display(pkg.directory)
-    if (path.startsWith('apps/')) add(pkg, path)
+    if (display(pkg.directory).startsWith('apps/')) add(pkg)
   }
   if (selection !== undefined) {
     for (const name of selection.packages) {
@@ -296,8 +283,6 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
     const { manifest } = pkg
     for (const section of RUNTIME_SECTIONS) {
       for (const [name, range] of Object.entries(manifest[section] ?? {})) {
-        const target = packages.get(name)
-        if (pkg === cli && section === 'dependencies' && optionalBundles.has(name) && target !== undefined && isExperimental(target)) continue
         dependency(name, range, pkg, `${manifest.name} ${section}`)
       }
     }
@@ -411,6 +396,6 @@ if (import.meta.main) {
   } else {
     console.log(`verify-default-product-isolation: ${String(result.packageCount)} packages, `
       + `${String(result.sourceCount)} runtime sources, ${String(result.configCount)} configurations, `
-      + `${String(result.webPluginCount)} composed Web plugins exclude experimental packages.`)
+      + `${String(result.webPluginCount)} composed Web plugins resolve to workspace packages.`)
   }
 }

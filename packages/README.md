@@ -35,7 +35,6 @@ Every package lives in exactly one group; new packages join existing groups, and
 | [`llm/`](llm/README.md) | LLM capability family: abstract service + provider adapters |
 | [`subprocess/`](subprocess/README.md) | Subprocess capability family: Service Definition + local process-tree provider |
 | [`shell/`](shell/README.md) | Bash capability family: executor seam, local impl, model-facing tools |
-| [`ptc-runtime/`](ptc-runtime/README.md) | PTC execution: the runtime contract and its Node provider; both are test fixtures |
 | [`browser-use/`](browser-use/README.md) | Browser tools for the learning agent, each one script run in the learner's ego lite browser |
 | [`sandbox/`](sandbox/README.md) | Process-confinement seam; bwrap/Landlock/Seatbelt backends |
 | [`fs/`](fs/README.md) | Filesystem capability family: seam, local impl, model-facing file tools, discovery tools |
@@ -43,7 +42,6 @@ Every package lives in exactly one group; new packages join existing groups, and
 | [`compaction/`](compaction/README.md) | Compaction capability family: Service Definition + basic provider + command Consumer |
 | [`context/`](context/README.md) | Model-visible request context: `@file` mentions and bounded references to other sessions |
 | [`jobs/`](jobs/README.md) | Generic background-job runtime and model-facing job control tools |
-| [`experimental/`](experimental/README.md) | Holds no package; carries the [status and support policy](experimental/README.md#status) for experimental packages |
 | [`attachment/`](attachment/README.md) | Durable attachment identity, validation, local content-addressed storage |
 | [`spill/`](spill/README.md) | Spill capability family: storage seam, local impl, tool-result spill policy |
 | [`preset/`](preset/README.md) | Per-session agent composition from preset `cordis.yml` files |
@@ -68,7 +66,7 @@ Every package lives in exactly one group; new packages join existing groups, and
 <a id="release-expectations"></a>
 ## Release expectations
 
-Product groups have maintained product roles, while their public APIs remain pre-stable. [Experimental status](experimental/README.md#status) is independent of publication, installation, and optional delivery. Nonexperimental runtime packages must have product use or an explicit [package classification](../scripts/product-package-policy.ts); build, test, fixture, web-distribution, and declaration infrastructure have separate classifications.
+Product groups have maintained product roles, while their public APIs remain pre-stable. Runtime packages must have product use or an explicit [package classification](../scripts/product-package-policy.ts); build, test, fixture, web-distribution, and declaration infrastructure have separate classifications.
 
 -----
 

@@ -1,8 +1,7 @@
-/** Token retention, recovery files, and PTC forwarding over text and image tool content. */
+/** Token retention and recovery files over text and image tool content. */
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { defineContentToolFixture, executeModelToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -23,8 +22,6 @@ import { Session, type SessionId } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import LocalSpillStore from '@deepseek-ai/dsh-spill-local'
-import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
-import type { PtcRunRequest, PtcRunSpec, PtcRunResult } from '@deepseek-ai/dsh-ptc-runtime'
 import * as SpillPolicy from '../src/index.ts'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWNgZGIGAAAOAAeCcsnOAAAAAElFTkSuQmCC', 'base64')
@@ -69,7 +66,7 @@ class VisionAdapter extends LlmAdapter {
 /** One fresh durable image per call, as a producing tool admits one. */
 type ImageProducer = () => Promise<ImageBlock>
 
-async function setup(content: (image: ImageProducer) => Promise<ContentBlock[]>, maxInlineTokens: number, mode: 'native' | 'ptc' = 'native') {
+async function setup(content: (image: ImageProducer) => Promise<ContentBlock[]>, maxInlineTokens: number) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-multimodal-spill-'))
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, root)
@@ -79,7 +76,7 @@ async function setup(content: (image: ImageProducer) => Promise<ContentBlock[]>,
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
+  await ctx.plugin(NativeToolRegistry)
   const fsFiber = await ctx.plugin(FileSystem, { cwd: root })
   await ctx.plugin(TestAttachments, root)
   await ctx.plugin(LocalSpillStore, { root: join(root, 'spill'), cleanupPeriodDays: 0 })
@@ -93,11 +90,11 @@ async function setup(content: (image: ImageProducer) => Promise<ContentBlock[]>,
   }))
   const session = Session.create(brandString<SessionId>('mixed-spill'))
   const agent = { ctx, session, options: { provider: 'vision', model: 'vision' } } as Agent
-  const execute = (name = 'inspect') => executeModelToolFixture(ctx, {
-    signal: new AbortController().signal, callId: brandString<ToolCallId>('mixed-call'), name,
-    arguments: name === 'run_code' ? { code: 'return await tools.inspect({})', description: 'Inspect a window' } : {}, agent,
+  const execute = () => executeModelToolFixture(ctx, {
+    signal: new AbortController().signal, callId: brandString<ToolCallId>('mixed-call'),
+    name: 'inspect', arguments: {}, agent,
   })
-  return { ctx, execute, session, fsFiber }
+  return { ctx, execute, fsFiber }
 }
 
 const text = (value: string): ContentBlock => ({ type: 'text', text: value })
@@ -183,47 +180,5 @@ describe('multimodal spill', () => {
     const result = await execute()
     expect(result.content.some(block => block.type === 'image')).toBe(true)
     expect(warning).toHaveBeenCalledWith(expect.stringContaining('inconsistent occurrence count'))
-  })
-
-  it.each([false, true])('forwards omitted-image recovery only for successful PTC results (failure: %s)', async (failure) => {
-    const { ctx, execute, session } = await setup(async image => [text('A'.repeat(4000)), await image(), text('C'.repeat(4000))], 200, 'ptc')
-    if (failure) {
-      const attachment = await ctx.attachments.saveImage({ data: PNG, mediaType: 'image/png' })
-      ctx.on('tools/execute', async (exec, next) => {
-        if (exec.name !== 'inspect') return next()
-        await next()
-        return { isError: true, error: { message: 'capture failed' }, content: [
-          { type: 'text', text: 'A'.repeat(4000) }, { type: 'image', attachment },
-          { type: 'text', text: 'C'.repeat(4000) },
-        ] }
-      })
-    }
-    class BindingRuntime extends PtcRuntime {
-      readonly language = 'typescript'
-      readonly isolation = 'fixture'
-      resolve(request: PtcRunRequest): PtcRunSpec { return { ...request, cwd: process.cwd(), timeoutMs: 120000 } }
-      async run(spec: PtcRunSpec): Promise<PtcRunResult> {
-        const binding = spec.bindings.find(item => item.global === 'tools')?.functions.inspect
-        if (binding === undefined) throw new Error('missing inspect binding')
-        // A failed call rejects into the program; a successful one resolves before its content is finalized.
-        if (failure) await expect(binding({})).rejects.toThrow('capture failed')
-        else await binding({})
-        return { output: [], value: 'complete' }
-      }
-    }
-    await ctx.plugin(BindingRuntime)
-    const result = await execute('run_code')
-    expect(result.isError).toBe(false)
-    if (failure) {
-      expect(result.additionalContexts).toBeUndefined()
-      return
-    }
-    expect(result.additionalContexts).toHaveLength(1)
-    const context = result.additionalContexts?.[0]
-    expect(context?.content.every(block => block.type === 'text')).toBe(true)
-    expect(JSON.stringify(context?.content)).toContain('Omitted 1 images.')
-    const logged = session.snapshotEvents().find(event => event.type === 'tool/ptc-dispatch')
-    if (logged?.type !== 'tool/ptc-dispatch') throw new Error('missing dispatch')
-    expect(logged.data.content).toEqual(context?.content)
   })
 })

@@ -14,16 +14,14 @@
  * dependency stylesheet references are emitted under
  * `lib/assets/vendor/<dependency>/`, keeping only the first `url()` source of
  * each `@font-face`. Such a package exports `./assets/*` as `./lib/assets/*`,
- * and its Node Client face rejects asset imports.
- * Non-experimental client outputs reject experimental module and stylesheet
- * inputs, including origins recorded by chained source maps.
- * A source `import()` of a package module becomes `require.async` on a split
- * `client.<name>.js` chunk. Chunks may require each other synchronously: each
- * registration lists those chunks as `deps`, each `require.async` names the
- * target's remaining chunk group in a `{ deps }` prefetch hint, and the chunks
- * the entry requires move into `client.js` ahead of the entry's registration,
- * without source mappings for their lines; a dynamic import of one of those
- * chunks stays a synchronous `require` because no file is left to download.
+ * and its Node Client face rejects asset imports. A source `import()` of a
+ * package module becomes `require.async` on a split `client.<name>.js` chunk.
+ * Chunks may require each other synchronously: each registration lists those
+ * chunks as `deps`, each `require.async` names the target's remaining chunk
+ * group in a `{ deps }` prefetch hint, and the chunks the entry requires move
+ * into `client.js` ahead of the entry's registration, without source mappings
+ * for their lines; a dynamic import of one of those chunks stays a synchronous
+ * `require` because no file is left to download.
  */
 import { randomBytes } from 'node:crypto'
 import { readFile, readdir, rm, rmdir, stat, utimes } from 'node:fs/promises'
@@ -47,8 +45,6 @@ import { CLIENT_CHUNK_FILE } from './modules/src/chunks.ts'
 import { optionalStringArray, stripClientSuffix } from './modules/src/client/manifest.ts'
 import { PLATFORM_MODULES, PRELOADED_CLIENT_EXTERNALS, STATIC_MODULE_MANIFEST_EXPORT } from './web/src/platform.ts'
 import { clientBuildEnvironmentDefines, clientBuildValueDefines } from '../../scripts/client-build-environment.ts'
-import { isExperimentalPackageName } from '../../scripts/experimental-package-policy.ts'
-import { BundleInputIsolation, physicalBundleInput } from '../../scripts/bundle-input-isolation.ts'
 
 /**
  * Virtual-id wrapper keeping module CSS away from tsdown's own css pipeline
@@ -329,7 +325,6 @@ function staticLinkedConfig(
   id: string, entry: string, outputName = basename(entry, '.js'),
 ): UserConfig {
   const emitted = new Set<string>()
-  const isolation = clientInputIsolation(id)
   return {
     name: id,
     entry: { [outputName]: entry },
@@ -347,7 +342,6 @@ function staticLinkedConfig(
     sourcemap: true,
     outputOptions: {
       sourcemapExcludeSources: false,
-      sourcemapPathTransform: isolation.sourcePath,
     },
     plugins: [{
       // Resolve before tsdown's dependency plugin so the shell retains bare
@@ -362,7 +356,7 @@ function staticLinkedConfig(
           return isBareSpecifier(source) ? { id: source, external: true } : null
         },
       },
-    }, tscSourceMapPlugin(), isolation.plugin, {
+    }, tscSourceMapPlugin(), {
       // Preserve stylesheet imports for the shell's final CSS build.
       name: 'dsh-css-asset',
       async resolveId(this: AssetEmitter, source: string, importer: string | undefined) {
@@ -753,7 +747,7 @@ function asyncChunkRequirePlugin(entryFileName: string): TsdownPlugin {
       return transformed.hasChanged() ? transformed : null
     },
     generateBundle: {
-      // After every other check, so input isolation still reads each chunk's own modules and imports.
+      // After every other generateBundle hook, which still sees each chunk's own modules and code.
       order: 'post',
       handler(_options, bundle) {
         const entry = bundle[entryFileName]
@@ -1123,18 +1117,16 @@ function browserOnlyAssets(id: string): TsdownPlugin {
 
 /** Bundle the Client entry for plain Node independently of the Host entry and browser factory. */
 function nodeClientConfig(manifest: PackageManifest, entry: string): UserConfig {
-  const isolation = clientInputIsolation(manifest.name)
   return clientLibraryConfig(manifest, [entry], {
     name: `${manifest.name}/client-node`,
     entry: { 'client.node': entry },
     sourcemap: true,
     inputOptions: { resolve: { conditionNames: ['node', 'import', 'module', 'default'] } },
-    plugins: [browserOnlyAssets(manifest.name), tscSourceMapPlugin(), isolation.plugin],
+    plugins: [browserOnlyAssets(manifest.name), tscSourceMapPlugin()],
     outputOptions: {
       entryFileNames: 'client.node.js',
       chunkFileNames: 'client.node.[name].js',
       sourcemapExcludeSources: false,
-      sourcemapPathTransform: isolation.sourcePath,
     },
   })
 }
@@ -1149,7 +1141,6 @@ function clientConfig(
   const id = manifest.name
   let requested: ReadonlySet<string> | undefined
   const isRequested = (specifier: string): boolean => coversRequest(requested ??= clientExternals(manifest), specifier)
-  const isolation = clientInputIsolation(id)
   const assets = packageAssets(manifest, packageDir)
   const styles = new Map<string, CompiledClientStyle>()
   const packageRequire = createRequire(resolvePath(packageDir, 'package.json'))
@@ -1255,7 +1246,7 @@ function clientConfig(
           + '(type-only imports are erased and never reach this gate)',
         )
       },
-    }, tscSourceMapPlugin(), asyncChunkRequirePlugin(entryFileName), isolation.plugin, {
+    }, tscSourceMapPlugin(), asyncChunkRequirePlugin(entryFileName), {
       name: 'dsh-client-style-factory',
       renderChunk(code, chunk) {
         const marker = code.indexOf(styleMarker)
@@ -1333,10 +1324,7 @@ function clientConfig(
       // browser resolves its local sources back into URLs that mirror the
       // /packages/<group>/<package>/src directories; sourcesContent keeps them usable
       // without exposing that tree as an HTTP route.
-      sourcemapPathTransform(source, mapPath) {
-        isolation.sourcePath(source, mapPath)
-        return browserSourcePath(source, mapPath)
-      },
+      sourcemapPathTransform: browserSourcePath,
       banner: (chunk) => {
         const deps = localImports(chunk).map(file => `./${file}`)
         return `window.__ModuleLoader__.load({ id: ${JSON.stringify(id)}, ${chunk.isEntry ? '' : `chunk: ${JSON.stringify(chunk.fileName)}, `}`
@@ -1350,60 +1338,6 @@ function clientConfig(
       intro: 'var module = { exports: {} }; var exports = module.exports;',
     },
   }
-}
-
-/** Check browser bundle inputs before their original package identity is folded into an artifact. */
-function clientInputIsolation(id: string): {
-  plugin: TsdownPlugin
-  sourcePath: (source: string, mapPath: string) => string
-} {
-  const experimental = isExperimentalPackageName(id)
-  const inputs = new BundleInputIsolation(REPOSITORY_ROOT, `client bundle isolation (${id})`)
-  return {
-    plugin: {
-      name: 'dsh-client-input-isolation',
-      buildStart() { inputs.reset() },
-      generateBundle(_options, bundle) {
-        if (experimental) return
-        for (const output of Object.values(bundle)) {
-          if (output.type === 'chunk') {
-            for (const module of Object.keys(output.modules)) {
-              inputs.assertInput(clientInputFile(module))
-              const info = this.getModuleInfo(module)
-              if (info === null) {
-                // Rolldown's runtime helper is compiler-generated and has no source module record.
-                if (module === '\0rolldown/runtime.js') continue
-                throw new Error(`client bundle isolation (${id}): module ${module} has no bundler module record`)
-              }
-              for (const dependency of [...info.importedIds, ...info.dynamicallyImportedIds]) {
-                inputs.assertInput(clientInputFile(dependency))
-              }
-            }
-            for (const external of [...output.imports, ...output.dynamicImports]) {
-              if (!(external in bundle)) inputs.assertInput(external)
-            }
-          } else {
-            for (const original of output.originalFileNames) inputs.assertInput(original)
-          }
-        }
-      },
-    },
-    sourcePath(source, mapPath) {
-      if (!experimental) {
-        const decoded = clientInputFile(source)
-        const file = physicalBundleInput(decoded) ?? resolvePath(dirname(mapPath), decoded)
-        inputs.assertSourceMapInput(file)
-      }
-      return source
-    },
-  }
-}
-
-/** CSS loader ids append a JavaScript suffix to the physical stylesheet path. */
-function clientInputFile(id: string): string {
-  const prefix = [CSS_VIRTUAL_PREFIX, GLOBAL_CSS_VIRTUAL_PREFIX, INLINE_CSS_VIRTUAL_PREFIX]
-    .find(prefix => id.startsWith(prefix))
-  return prefix === undefined ? id : id.slice(prefix.length, -CSS_VIRTUAL_SUFFIX.length)
 }
 
 /** Chain tsc's emitted maps into any Client bundle that consumes `lib/types`. */

@@ -64,7 +64,7 @@ describe('menu contribution lifecycle', () => {
   })
 
   it('waits for a pending answer created in another realm', async () => {
-    // A script-isolated provider returns its own window's Promise.
+    // A provider built in another script realm returns that realm's Promise.
     const ForeignPromise = runInNewContext('Promise') as PromiseConstructor
     expect(ForeignPromise).not.toBe(Promise)
     const failure = vi.fn()

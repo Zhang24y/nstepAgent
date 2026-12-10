@@ -5,7 +5,7 @@
  * theme package's token sheets as `--shiki-*` custom properties (light and
  * dark blocks), never here — the repo's tokens-only styling rule.
  *
- * Only the three markdown-fence and `run_code` grammars (TypeScript, shell,
+ * Only the three markdown-fence grammars (TypeScript, shell,
  * JSON) load into the singleton at boot — the set every session renders. Every
  * other language in the shared extension table
  * (`@deepseek-ai/dsh-util-code-language`: python, rust, yaml, markup, …) is

@@ -64,9 +64,9 @@ export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSe
   const open = expanded && expandable
   const body = useMemo(
     () => open && genericBody && model.bodyRaw !== null
-      ? formatToolBody(model.variant, model.bodyRaw)
+      ? formatToolBody(model.bodyRaw)
       : null,
-    [genericBody, model.bodyRaw, model.variant, open],
+    [genericBody, model.bodyRaw, open],
   )
   const normalSummary = terminal?.description ?? model.summary
   const exitLabel = terminalExitLabel(terminal, t)

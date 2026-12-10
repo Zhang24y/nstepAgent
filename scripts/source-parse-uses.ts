@@ -43,9 +43,10 @@ export function packageNameOf(specifier: string): string | undefined {
 }
 
 /**
- * Read package manifests used for scope discovery and workspace-name checks.
- * @param root - Repository containing the workspace manifests.
- * @returns Every workspace package, the non-experimental release packages, and the packages the policy covers.
+ * Record one source path that uses a package name.
+ * @param target - Map from package name to the source paths that use it.
+ * @param name - Package name the source uses.
+ * @param path - Source path that uses the package.
  */
 export function addUse(target: Map<string, string[]>, name: string, path: string): void {
   const paths = target.get(name) ?? []

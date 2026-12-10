@@ -35,7 +35,6 @@ harness 由 `packages/` 下的 npm 包组装而成，按能力系列分组：会
 | [`llm/`](llm/README.zh.md) | LLM（大语言模型）能力系列：抽象服务 + 提供方适配器 |
 | [`subprocess/`](subprocess/README.zh.md) | 子进程能力系列：Service Definition + 本地进程树提供方 |
 | [`shell/`](shell/README.zh.md) | Bash 能力系列：执行器 seam、本地实现、面向模型的工具 |
-| [`ptc-runtime/`](ptc-runtime/README.zh.md) | PTC 执行：运行时约定及其 Node 提供方；两者都是测试夹具 |
 | [`browser-use/`](browser-use/README.zh.md) | 学习 agent 的浏览器工具，每个工具都是在学习者的 ego lite 浏览器中运行的一段脚本 |
 | [`sandbox/`](sandbox/README.zh.md) | 进程限制 seam；bwrap、Landlock、Seatbelt 后端 |
 | [`fs/`](fs/README.zh.md) | 文件系统能力系列：seam、本地实现、面向模型的文件工具、发现工具 |
@@ -43,7 +42,6 @@ harness 由 `packages/` 下的 npm 包组装而成，按能力系列分组：会
 | [`compaction/`](compaction/README.zh.md) | 压缩（compaction）能力系列：Service Definition + 基础提供方 + 命令 Consumer |
 | [`context/`](context/README.zh.md) | 模型可见请求上下文：`@file` 提及与对其他会话的有界引用 |
 | [`jobs/`](jobs/README.zh.md) | 通用后台任务运行时和面向模型的作业控制工具 |
-| [`experimental/`](experimental/README.zh.md) | 不含任何包；承载实验性包的[状态与支持策略](experimental/README.zh.md#status) |
 | [`attachment/`](attachment/README.zh.md) | 持久附件标识、校验、本地内容寻址存储 |
 | [`spill/`](spill/README.zh.md) | spill 能力系列：存储 seam、本地实现、工具结果 spill 策略 |
 | [`preset/`](preset/README.zh.md) | 由 preset `cordis.yml` 按会话组装 agent |
@@ -68,7 +66,7 @@ harness 由 `packages/` 下的 npm 包组装而成，按能力系列分组：会
 <a id="release-expectations"></a>
 ## 发布预期
 
-产品组承担维护职责，但其公开 API 仍处于预稳定阶段。[实验性状态](experimental/README.zh.md#status)独立于发布、安装和可选交付。非实验运行时包必须被产品使用或在[包分类策略](../scripts/product-package-policy.ts)中明确列出；构建、测试、夹具、Web 发行与声明基础设施分别分类。
+产品组承担维护职责，但其公开 API 仍处于预稳定阶段。运行时包必须被产品使用或在[包分类策略](../scripts/product-package-policy.ts)中明确列出；构建、测试、夹具、Web 发行与声明基础设施分别分类。
 
 -----
 

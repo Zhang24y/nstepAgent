@@ -45,7 +45,7 @@ import { CLIENT_CHUNK_FILE } from './chunks.ts'
 import { exactPackageSpecifier, parseClientIsolation, parseDshClient, stripClientSuffix } from './client/manifest.ts'
 import { SyncedConfigPublisher } from './config-sync.ts'
 import type {
-  ClientIsolation, ClientIsolationFlags, WebBootBatch, WebBootBatchPhase, WebBootEntry, WebBootGraph, WebBootRelease,
+  ClientIsolation, WebBootBatch, WebBootBatchPhase, WebBootEntry, WebBootGraph, WebBootRelease,
 } from './client/manifest.ts'
 
 export { stripClientSuffix } from './client/manifest.ts'
@@ -63,9 +63,9 @@ declare module '@deepseek-ai/cordis' {
 declare module '@deepseek-ai/cordis-plugin-loader' {
   interface EntryOptions {
     /**
-     * Test this Client package with script isolation in an iframe (`script`), scoped stylesheets (`style`),
-     * or both (`scriptandstyle`). Omission or null requests neither. Unknown modes and script isolation of
-     * a stage-one (`immediately`) row fail composition. Loaded module records retain their package’s stylesheet choice.
+     * Test this Client package with scoped stylesheets (`style`). Omission or null requests no isolation.
+     * `script` and `scriptandstyle` request script isolation, which is not available and fails composition;
+     * so does an unknown mode. Loaded module records retain their package’s stylesheet choice.
      */
     __unstable_enable_client_isolation?: ClientIsolation | null
   }
@@ -109,7 +109,6 @@ interface ClientPackageSource extends ResolvedPkgMeta {
   loaderName: string
   /** Validated Loader spelling published in the boot graph. */
   isolationMode: ClientIsolation | undefined
-  isolation: ClientIsolationFlags
   /** Resolution base of the config tree that owns the row. */
   baseUrl: string
   /** Stable source identity and contribution key. */
@@ -160,7 +159,6 @@ class ClientPackageCompositionError extends AggregateError {
 /** One composed table row: the wire entry plus the resolved package metadata behind it. */
 interface WebPluginRecord {
   entry: WebBootEntry
-  isolation: ClientIsolationFlags
   /** Loader specifier whose active row contributes this browser module. */
   loaderName: string
   /** Loader resolution input that selected this package instance. */
@@ -863,10 +861,9 @@ export class ClientModuleRegistry extends Service {
       .map(id => this.table.get(id))
       .filter((record): record is WebPluginRecord => record !== undefined)
     const bootstrapIds = new Set(bootstrap.map(record => record.entry.id))
-    // A script-isolated row executes in its own Realm, never inside a Main Realm batch.
     const application = entries
       .map(entry => this.table.get(entry.id))
-      .filter((record): record is WebPluginRecord => record !== undefined && !bootstrapIds.has(record.entry.id) && !record.isolation.script)
+      .filter((record): record is WebPluginRecord => record !== undefined && !bootstrapIds.has(record.entry.id))
     const artifacts: BatchArtifact[] = []
     for (const records of partitionComboRecords(bootstrap)) {
       artifacts.push(buildBatch('bootstrap', records, this.readSourceMap))
@@ -1119,15 +1116,12 @@ export class ClientModuleRegistry extends Service {
     const resolved = this.resolveMeta(loaderName, baseUrl)
     if (resolved === null) return undefined
     const isolationMode = entry.options.__unstable_enable_client_isolation ?? undefined
-    const isolation = parseClientIsolation(
+    parseClientIsolation(
       `loader entry ${JSON.stringify(entry.options.id)} (${resolved.packageName})`,
       '__unstable_enable_client_isolation',
       isolationMode,
     )
-    if (isolation.script && resolved.meta.immediately) {
-      throw new Error(`client-modules: ${resolved.packageName} is a stage-one (immediately) row and cannot isolate its scripts`)
-    }
-    return { ...resolved, loaderName, isolationMode, isolation, baseUrl, sourceKey: this.sourceKey(loaderName, baseUrl) }
+    return { ...resolved, loaderName, isolationMode, baseUrl, sourceKey: this.sourceKey(loaderName, baseUrl) }
   }
 
   private reconcilePackage(packageName: string): boolean {
@@ -1156,7 +1150,6 @@ export class ClientModuleRegistry extends Service {
     if (unchanged) return false
     this.table.set(packageName, {
       entry,
-      isolation: source.isolation,
       loaderName: source.loaderName,
       sourceKey: source.sourceKey,
       meta: source.meta,

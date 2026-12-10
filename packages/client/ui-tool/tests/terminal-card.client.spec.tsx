@@ -50,7 +50,7 @@ const running = (over?: Partial<StartedToolCall>): StartedToolCall => {
   const argsRaw = over?.argsRaw ?? ARGS
   return {
     phase: 'start' as const, args: PartialArguments.fromText(argsRaw), callId: 'c1', name: 'bash', argsRaw,
-    turn: 1, step: 1, time: 1_000, subCalls: [], ...over,
+    turn: 1, step: 1, time: 1_000, ...over,
   }
 }
 
@@ -61,8 +61,7 @@ const settled = (over?: Partial<ToolResultNode>): ToolResultNode => {
     name: call?.name ?? '', args: call === null ? PartialArguments.EMPTY : PartialArguments.fromText(call.argsRaw),
     call,
     callTime: 1_000,
-    content: [{ type: 'text', text: 'a.ts  b.ts\nc.ts  d.ts\n' }], isError: false,
-    subCalls: [], ...over,
+    content: [{ type: 'text', text: 'a.ts  b.ts\nc.ts  d.ts\n' }], isError: false, ...over,
   }
 }
 
@@ -193,13 +192,10 @@ describe('terminalCardModel', () => {
       const block = settled({ call: { name, argsRaw: shellArgs({ workdir: 'nested' }) }, meta: { cwd: '/b/nested' } })
       expect(terminalCardModel(block, '/a')?.card.cwd).toBe('/b/nested')
       expect(terminalCardModel(block, '/c')?.card.cwd).toBe('/b/nested')
-      expect(terminalCardModel({ ...block, parentCallId: 'outer' }, '/a')?.card.cwd).toBe('/b/nested')
-      expect(terminalCardModel({ ...block, parentCallId: 'outer' }, '/c')?.card.cwd).toBe('/b/nested')
       expect(terminalCardModel(settled({ ...block, meta: { cwd: 'relative' } }), '/a')?.card.cwd).toBe('/a/nested')
       expect(terminalCardModel(settled({ ...block, meta: { cwd: 'C:\\b\\nested' } }), '/a')?.card.cwd).toBe('C:\\b\\nested')
     }
     expect(terminalCardModel(running({ argsRaw: shellArgs({ workdir: 'nested' }) }), '/a')?.card.cwd).toBeUndefined()
-    expect(terminalCardModel(settled({ parentCallId: 'outer' }), '/a')?.card.cwd).toBeUndefined()
     expect(terminalCardModel(running({ argsRaw: shellArgs({ workdir: '/absolute' }) }), '/a')?.card.cwd).toBe('/absolute')
   })
 
@@ -226,21 +222,13 @@ describe('terminalCardModel', () => {
     expect(terminalCardModel(settled({ call: null }))).toBeNull()
   })
 
-  it('derives the same terminal card for root calls and PTC dispatch children', () => {
-    expect(terminalCardModel(settled({ parentCallId: 'parent' }))).toEqual(terminalCardModel(settled()))
-    expect(terminalCardModel(running({ parentCallId: 'parent' }))).toEqual(terminalCardModel(running()))
-  })
-
   it.each(['bash', 'pwsh'])('does not infer %s exit status from a spilled preview', (name) => {
     const notice = '(Omitted 50000 bytes. Full formatted result stored at: /spill/output.txt. Read the file.)'
-    for (const parentCallId of [undefined, 'parent']) {
-      for (const preview of ['failed\n[exit code: 7]', 'killed\n[killed by signal: SIGTERM]', 'partial', '']) {
-        expect(terminalCardModel(settled({
-          ...parentCallId === undefined ? {} : { parentCallId },
-          call: { name, argsRaw: ARGS },
-          content: [{ type: 'text', text: preview === '' ? notice : `${preview}\n\n${notice}` }],
-        }))).toBeNull()
-      }
+    for (const preview of ['failed\n[exit code: 7]', 'killed\n[killed by signal: SIGTERM]', 'partial', '']) {
+      expect(terminalCardModel(settled({
+        call: { name, argsRaw: ARGS },
+        content: [{ type: 'text', text: preview === '' ? notice : `${preview}\n\n${notice}` }],
+      }))).toBeNull()
     }
     expect(terminalCardModel(settled({
       call: { name, argsRaw: ARGS },
@@ -250,23 +238,20 @@ describe('terminalCardModel', () => {
 
   it.each(['bash', 'pwsh'])('derives %s background launch commands without treating acknowledgement as output', (name) => {
     const argsRaw = shellArgs({ run_in_background: true, workdir: '/requested' })
-    for (const parentCallId of [undefined, 'parent']) {
-      const parent = parentCallId === undefined ? {} : { parentCallId }
-      expect(terminalCardModel(running({ name, argsRaw, ...parent }))).toEqual({
+    expect(terminalCardModel(running({ name, argsRaw }))).toEqual({
+      description: 'List files',
+      card: { command: 'ls -la', cwd: '/requested', running: true, background: true, output: undefined, exitCode: undefined, signal: undefined },
+    })
+    for (const content of [[], [{ type: 'text' as const, text: 'started background job bash-1\n[exit code: 7]' }]]) {
+      const block = settled({ call: { name, argsRaw }, meta: { cwd: '/recorded' }, content })
+      const model = terminalCardModel(block)!
+      expect(model).toEqual({
         description: 'List files',
-        card: { command: 'ls -la', cwd: '/requested', running: true, background: true, output: undefined, exitCode: undefined, signal: undefined },
+        card: { command: 'ls -la', cwd: '/recorded', running: false, background: true },
       })
-      for (const content of [[], [{ type: 'text' as const, text: 'started background job bash-1\n[exit code: 7]' }]]) {
-        const block = settled({ call: { name, argsRaw }, ...parent, meta: { cwd: '/recorded' }, content })
-        const model = terminalCardModel(block)!
-        expect(model).toEqual({
-          description: 'List files',
-          card: { command: 'ls -la', cwd: '/recorded', running: false, background: true },
-        })
-        expect(terminalFailed(model)).toBe(false)
-        expect(terminalCardModel({ ...block, isError: true })).toBeNull()
-        expect(block.content).toBe(content)
-      }
+      expect(terminalFailed(model)).toBe(false)
+      expect(terminalCardModel({ ...block, isError: true })).toBeNull()
+      expect(block.content).toBe(content)
     }
   })
 
@@ -481,10 +466,10 @@ describe('BashRow terminal card', () => {
     expect(view.queryByText('List files')).toBeNull()
   })
 
-  it('expands a spilled child result without a successful terminal indicator', () => {
+  it('expands a spilled result without a successful terminal indicator', () => {
     const output = 'failed\n[exit code: 7]\n\n(Omitted 50000 bytes. Full formatted result stored at: /spill/output.txt. Read the file.)'
     const view = render(<BashRow {...rowProps(settled({
-      parentCallId: 'parent', content: [{ type: 'text', text: output }],
+      content: [{ type: 'text', text: output }],
     }))} />)
     const row = view.container.querySelector('[data-sample="bash"]')!
     expect(row.getAttribute('role')).toBe('button')
@@ -493,14 +478,11 @@ describe('BashRow terminal card', () => {
     expect(view.container.querySelectorAll('[class*="_ioText_"]')[1]?.textContent).toBe(output)
   })
 
-  it.each([
-    ['bash', undefined], ['bash', 'dispatch-parent'], ['pwsh', undefined], ['pwsh', 'dispatch-parent'],
-  ] as const)('keeps the %s background command open after launch without reporting job status (parent: %s)', (name, parentCallId) => {
+  it.each(['bash', 'pwsh'] as const)('keeps the %s background command open after launch without reporting job status', (name) => {
     const command = `  node worker.mjs --trace=${'background-worker-'.repeat(24)}\n\tprintf "done"\n`
     const argsRaw = shellArgs({ command, description: 'Wait', workdir: '/workspace/app', run_in_background: true })
-    const parent = parentCallId === undefined ? {} : { parentCallId }
     const renderRow = (block: StartedToolCall | ToolResultNode) => renderShellRow(name, block)
-    const view = render(renderRow(running({ name, argsRaw, ...parent })))
+    const view = render(renderRow(running({ name, argsRaw })))
     const row = view.getByRole('button')
     expect(view.getByText('Wait')).toBeTruthy()
     expect(row.getAttribute('aria-expanded')).toBe('false')
@@ -517,7 +499,7 @@ describe('BashRow terminal card', () => {
     expect(view.queryByRole('button', { name: '复制' })).toBeNull()
 
     const acknowledgement = 'started background job job-1'
-    const result = settled({ call: { name, argsRaw }, ...parent, meta: { cwd: '/workspace/app' },
+    const result = settled({ call: { name, argsRaw }, meta: { cwd: '/workspace/app' },
       content: [{ type: 'text', text: acknowledgement }] })
     view.rerender(renderRow(result))
     expect(row.getAttribute('aria-expanded')).toBe('true')

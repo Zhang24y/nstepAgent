@@ -400,7 +400,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Scoped tool registry and root selection',
     mode: 'core',
     consumers: ['agent-loop', 'tool-bash', 'tool-fs'],
-    note: 'Registers capabilities and hands each scope\'s selected root registry the registrations it sees. Native and PTC roots supply the model entries; `ctx.tools.execute()` runs raw call batches through the shared pipeline that handles tool policy and dispatch.',
+    note: 'Registers capabilities and hands each scope\'s selected root registry the registrations it sees. The native root supplies the model entries; `ctx.tools.execute()` runs raw call batches through the shared pipeline that handles tool policy and dispatch.',
   },
   {
     key: 'agentPresets',
@@ -470,8 +470,8 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Subprocess seam',
     mode: 'seam',
     implementations: ['subprocess-local'],
-    consumers: ['bash-local', 'bash-sandbox', 'pwsh-local', 'tool-fs-search', 'ptc-runtime-node'],
-    note: 'The bash and pwsh executors, the search tools (ripgrep), and the PTC runtime spawn through ctx.subprocess; the service owns executable lookup, managed process ranges, stdio dispositions, and kill escalation.',
+    consumers: ['bash-local', 'bash-sandbox', 'pwsh-local', 'tool-fs-search'],
+    note: 'The bash and pwsh executors and the search tools (ripgrep) spawn through ctx.subprocess; the service owns executable lookup, managed process ranges, stdio dispositions, and kill escalation.',
   },
   {
     key: 'shell',
@@ -521,15 +521,6 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Permission presets',
     mode: 'core',
     note: 'User-facing preset table (`workspace-write`/`danger-full-access`) bundling the sandbox-mode and approval-policy knobs; a switch writes one `permission/preset` event through to both knob events.',
-  },
-  {
-    key: 'ptcRuntime',
-    pkg: 'ptc-runtime',
-    title: 'PTC execution seam',
-    mode: 'seam',
-    implementations: ['ptc-runtime-node'],
-    consumers: ['tool-registry-ptc'],
-    note: 'Runs programs against host-provided async bindings; tool-registry-ptc owns PTC presentation.',
   },
   {
     key: 'fs',
@@ -1351,7 +1342,7 @@ function renderToolPipeline(): string {
     `  around["${mermaidCode('tools/execute')} waterfall<br/>timeout, retry, metrics (around dispatch)"]`,
     '  toolBody["Registered tool execute() body"]',
     `  fsGate["${mermaidCode('fs/write-intent')} or ${mermaidCode('fs/edit-intent')}<br/>tool-fs mutations only"]`,
-    `  owned["Tool-owned session events<br/>${mermaidCode('todo/write')}, ${mermaidCode('fs/observed')}, ${mermaidCode('hook/invoked')}, ${mermaidCode('hook/result')}, ${mermaidCode('tool/ptc-dispatch')}"]`,
+    `  owned["Session events beside tool/call and tool/result<br/>${mermaidCode('job/registered')}, ${mermaidCode('job/settled')}"]`,
     '  project["ToolDefinition.projectContent<br/>execution-prepared text and images"]',
     `  post["${mermaidCode('tools/post-execute')} waterfall<br/>accept, block, replace, add context"]`,
     '  normalized["Invocation pipeline normalization<br/>pipeline/result snapshot throws become isError"]',
@@ -1395,7 +1386,7 @@ function renderToolPipeline(): string {
     '  allResults --> context',
     '```',
     '',
-    'Filesystem read-before-edit checks stay below `tool-fs` on `fs/*` events. Generic pre/post waterfalls host hooks and approval policy; `ctx.approval` resolves asks before monotonic guards, and owner policy that must not be reordered remains a registered guard. Around-dispatch concerns such as timeouts wrap `tools/execute`. The pipeline losslessly snapshots the candidate result and normalizes a snapshot failure before the visible definition\'s snapshotted `finalizeContent` callback enforces its synchronous content-only invariant. `tools/result` then observes the immutable, lossless-JSON outcome. This lets hooks span tool families without coupling the tools to one policy service. PTC mode sends both the reserved `run_code` transport and its ordered sub-calls through the pipeline; sub-calls carry the parent token, log `tool/ptc-dispatch`, return denials as binding rejections, and omit `additionalContexts` to preserve call/result adjacency.',
+    'Filesystem read-before-edit checks stay below `tool-fs` on `fs/*` events. Generic pre/post waterfalls host hooks and approval policy; `ctx.approval` resolves asks before monotonic guards, and owner policy that must not be reordered remains a registered guard. Around-dispatch concerns such as timeouts wrap `tools/execute`. The pipeline losslessly snapshots the candidate result and normalizes a snapshot failure before the visible definition\'s snapshotted `finalizeContent` callback enforces its synchronous content-only invariant. `tools/result` then observes the immutable, lossless-JSON outcome. This lets hooks span tool families without coupling the tools to one policy service.',
     '',
     ...maintenanceFooter(maintenance),
   ].join('\n')

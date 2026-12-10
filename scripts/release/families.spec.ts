@@ -51,22 +51,22 @@ describe('release families', () => {
     expect(releaseFamily('dsh').members(root).map(entry => entry.name)).toEqual(['@deepseek-ai/dsh-public'])
   })
 
-  it('publishes unlisted experimental packages while retaining private exclusions', () => {
-    const root = mkdtempSync(join(tmpdir(), 'dsh-release-experimental-'))
+  it('publishes packages that declare public access and excludes private ones', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-release-packages-'))
     roots.push(root)
-    write(join(root, 'packages/experimental/prototype/package.json'), JSON.stringify({
-      name: '@deepseek-ai/dsh-experimental-prototype',
+    write(join(root, 'packages/core/prototype/package.json'), JSON.stringify({
+      name: '@deepseek-ai/dsh-prototype',
       version: '0.0.1',
       publishConfig: { access: 'public' },
     }))
-    write(join(root, 'packages/experimental/inspector/package.json'), JSON.stringify({
-      name: '@deepseek-ai/dsh-experimental-inspector',
+    write(join(root, 'packages/core/inspector/package.json'), JSON.stringify({
+      name: '@deepseek-ai/dsh-inspector',
       version: '0.0.1',
       private: true,
     }))
 
     expect(releaseFamily('dsh').members(root).map(entry => entry.name)).toEqual([
-      '@deepseek-ai/dsh-experimental-prototype',
+      '@deepseek-ai/dsh-prototype',
     ])
   })
 

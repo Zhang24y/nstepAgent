@@ -26,7 +26,7 @@ function preparation(name: string, args = new PartialArguments()): Extract<Props
     getFileTriggerProps: () => ({}),
     useContextMenu: contextMenuHook(), resolveFilePath: path => path,
     phase: 'preparing', callId: 'call', toolName: name,
-    block: { phase: 'preparing', args, callId: 'call', name, turn: 1, step: 1, time: 1, subCalls: [] },
+    block: { phase: 'preparing', args, callId: 'call', name, turn: 1, step: 1, time: 1 },
     cwd: '/workspace', t: makeTranslate(en, common), useDisclosure, openFile: vi.fn(),
   } as Extract<Props, { phase: 'preparing' }>
 }
@@ -42,7 +42,7 @@ describe('tool preparation', () => {
   it.each([
     ['read', ReadRow], ['read_image', ReadImageRow], ['write', FileMutationRow], ['edit', FileMutationRow], ['apply_patch', FileMutationRow],
     ['grep', SearchRow], ['glob', SearchRow], ['job_list', DetailsRow],
-    ['run_code', GenericToolCard], ['custom_tool', GenericToolCard],
+    ['custom_tool', GenericToolCard],
   ] as const)('%s has a tool-owned prefix without arguments or disclosure', (name, Component) => {
     const props = preparation(name)
     const view = render(<Component {...props} />)
@@ -85,7 +85,7 @@ describe('tool preparation', () => {
     expect(view.getByText('List the running jobs')).toBeTruthy()
     const settled: ToolResultNode = {
       kind: 'tool-result', seq: 3, time: 3, callId: 'call', callTime: 2, name: 'job_list',
-      args: started.args, call: { name: 'job_list', argsRaw }, isError: false, subCalls: [],
+      args: started.args, call: { name: 'job_list', argsRaw }, isError: false,
       content: [{ type: 'text', text: 'j1 [bash] running — Build' }],
     }
     view.rerender(<DetailsRow {...props} phase="result" block={settled} />)
@@ -131,7 +131,7 @@ describe('tool preparation', () => {
     fireEvent.click(view.getByText('hello.txt'))
     expect(props.openFile).not.toHaveBeenCalled()
     const started: StartedToolCall = {
-      phase: 'start', args: PartialArguments.fromText('{"file_path":"hello.txt","content":"hello"}'), callId: 'call', name: 'write', turn: 1, step: 1, time: 2, subCalls: [],
+      phase: 'start', args: PartialArguments.fromText('{"file_path":"hello.txt","content":"hello"}'), callId: 'call', name: 'write', turn: 1, step: 1, time: 2,
       argsRaw: '{"file_path":"hello.txt","content":"hello"}',
     }
     view.rerender(<FileMutationRow {...props} phase="start" block={started} />)
@@ -146,7 +146,7 @@ describe('tool preparation', () => {
     const result: ToolResultNode = {
       kind: 'tool-result', seq: 3, time: 3, callId: 'call', callTime: 2,
       name: 'write', args: PartialArguments.fromText(started.argsRaw),
-      call: { name: 'write', argsRaw: started.argsRaw }, content: [], isError: false, subCalls: [],
+      call: { name: 'write', argsRaw: started.argsRaw }, content: [], isError: false,
       meta: { operation: 'create', path: '/workspace/hello.txt' },
     }
     view.rerender(<FileMutationRow {...props} phase="result" block={result} />)
@@ -170,7 +170,7 @@ describe('tool preparation', () => {
     expect(row?.textContent).toMatch(/2KB.*\+1 -1/)
     const result: ToolResultNode = {
       kind: 'tool-result', seq: 3, time: 3, callId: 'call', callTime: 2,
-      name: 'edit', args, call: { name: 'edit', argsRaw }, content: [], isError: false, subCalls: [],
+      name: 'edit', args, call: { name: 'edit', argsRaw }, content: [], isError: false,
       meta: { diffs: [{ path: 'hello.txt', oldText: 'before', newText: 'after' }] },
     }
     view.rerender(<FileMutationRow {...props} phase="result" block={result} />)
@@ -186,7 +186,7 @@ describe('tool preparation', () => {
     expect(toolRowModel(name, props.block).summary).toBe(name)
     expect(view.queryByRole('button')).toBeNull()
     const started: StartedToolCall = {
-      phase: 'start', args: PartialArguments.fromText('{"prompt":"Inspect this file"}'), callId: 'call', name, turn: 1, step: 1, time: 2, subCalls: [],
+      phase: 'start', args: PartialArguments.fromText('{"prompt":"Inspect this file"}'), callId: 'call', name, turn: 1, step: 1, time: 2,
       argsRaw: '{"prompt":"Inspect this file"}',
     }
     view.rerender(<GenericToolCard {...props} phase="start" block={started} />)
@@ -196,7 +196,7 @@ describe('tool preparation', () => {
     const result: ToolResultNode = {
       kind: 'tool-result', seq: 3, time: 3, callId: 'call', callTime: 2,
       name, args: PartialArguments.fromText(started.argsRaw),
-      call: { name, argsRaw: started.argsRaw }, content: [], isError: false, subCalls: [],
+      call: { name, argsRaw: started.argsRaw }, content: [], isError: false,
     }
     view.rerender(<GenericToolCard {...props} phase="result" block={result} />)
     expect(view.getByText('Tool call', { exact: true })).toBeTruthy()

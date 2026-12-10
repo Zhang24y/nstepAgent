@@ -106,9 +106,6 @@
       "path": "../ui-file-drag"
     },
     {
-      "path": "../../core/tool-registry-ptc"
-    },
-    {
       "path": "../ui-context-menu"
     }
   ],

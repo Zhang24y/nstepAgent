@@ -1465,41 +1465,61 @@ describe('package manifest refresh', () => {
 
 describe('unstable client isolation switch', () => {
   const FIELD = '__unstable_enable_client_isolation'
+  const UNAVAILABLE = (mode: string): string =>
+    `${FIELD} is ${JSON.stringify(mode)}: script isolation is not available; use "style" to scope stylesheets`
 
-  it('copies the entry isolation onto the graph row and keeps script-isolated rows out of every batch', () => {
-    const names = ['@fixture/iso-plain', '@fixture/iso-style', '@fixture/iso-script', '@fixture/iso-both']
+  it('copies the entry isolation onto the graph row and batches styled rows with the others', () => {
+    const names = ['@fixture/iso-plain', '@fixture/iso-style']
     for (const name of names) writeBuiltPackage(name, { immediately: name === '@fixture/iso-style' })
     const { service } = constructWithRoute(names, { entryOptions: {
       '@fixture/iso-plain': { [FIELD]: null },
       '@fixture/iso-style': { [FIELD]: 'style' },
-      '@fixture/iso-script': { [FIELD]: 'script' },
-      '@fixture/iso-both': { [FIELD]: 'scriptandstyle' },
     } })
     const graph = service.graph()
     expect(graph.entries.map(row => [row.id, row.isolation])).toEqual([
       ['@fixture/iso-plain', undefined],
       ['@fixture/iso-style', 'style'],
-      ['@fixture/iso-script', 'script'],
-      ['@fixture/iso-both', 'scriptandstyle'],
     ])
     expect(graph.entries[0]).not.toHaveProperty('isolation')
-    expect(graph.batches.flatMap(batch => batch.entries)).toEqual(['@fixture/iso-plain', '@fixture/iso-style'])
-    const manifest = modulesClient.parseBootManifest(graph)
-    expect(manifest.modules.find(row => row.id === '@fixture/iso-script')?.initialUrl)
-      .toBe(graph.entries.find(row => row.id === '@fixture/iso-script')?.url)
+    expect(graph.batches.flatMap(batch => batch.entries)).toEqual(names)
+    expect(modulesClient.parseBootManifest(graph).modules.map(row => [row.id, row.isolation])).toEqual([
+      ['@fixture/iso-plain', { style: false }],
+      ['@fixture/iso-style', { style: true }],
+    ])
   })
 
   it.each([
-    { invalid: 'shadow', earlyMode: 'script' },
-    { invalid: { script: true, style: false }, earlyMode: 'scriptandstyle' },
-    { invalid: ['script'], earlyMode: 'script' },
-  ])('rejects invalid Loader mode $invalid and $earlyMode isolation of a stage-one row', ({ invalid, earlyMode }) => {
+    { invalid: 'shadow' },
+    { invalid: { script: true, style: false } },
+    { invalid: ['script'] },
+  ])('rejects invalid Loader mode $invalid', ({ invalid }) => {
     writeBuiltPackage('@fixture/iso-invalid', {})
+    let failure: unknown
+    try {
+      constructWithRoute(['@fixture/iso-invalid'], {
+        entryOptions: { '@fixture/iso-invalid': { [FIELD]: invalid } },
+      })
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toBeInstanceOf(AggregateError)
+    expect((failure as Error).message).toBe([
+      'client-modules: 1 client package failed to compose:',
+      '  other failures:',
+      `    - client-modules: loader entry "@fixture/iso-invalid" (@fixture/iso-invalid) ${FIELD} must be "style", received ${JSON.stringify(invalid)}`,
+    ].join('\n'))
+  })
+
+  it.each(['script', 'scriptandstyle'])('rejects Loader mode %s on an ordinary and a stage-one row', (mode) => {
+    writeBuiltPackage('@fixture/iso-script', {})
     writeBuiltPackage('@fixture/iso-early', { immediately: true })
     let failure: unknown
     try {
-      constructWithRoute(['@fixture/iso-invalid', '@fixture/iso-early'], {
-        entryOptions: { '@fixture/iso-invalid': { [FIELD]: invalid }, '@fixture/iso-early': { [FIELD]: earlyMode } },
+      constructWithRoute(['@fixture/iso-script', '@fixture/iso-early'], {
+        entryOptions: {
+          '@fixture/iso-script': { [FIELD]: mode },
+          '@fixture/iso-early': { [FIELD]: mode },
+        },
       })
     } catch (error) {
       failure = error
@@ -1508,21 +1528,8 @@ describe('unstable client isolation switch', () => {
     expect((failure as Error).message).toBe([
       'client-modules: 2 client packages failed to compose:',
       '  other failures:',
-      `    - client-modules: loader entry "@fixture/iso-invalid" (@fixture/iso-invalid) __unstable_enable_client_isolation must be "script", "style", or "scriptandstyle", received ${JSON.stringify(invalid)}`,
-      '    - client-modules: @fixture/iso-early is a stage-one (immediately) row and cannot isolate its scripts',
+      `    - client-modules: loader entry "@fixture/iso-script" (@fixture/iso-script) ${UNAVAILABLE(mode)}`,
+      `    - client-modules: loader entry "@fixture/iso-early" (@fixture/iso-early) ${UNAVAILABLE(mode)}`,
     ].join('\n'))
-  })
-
-  it.each(['script', 'scriptandstyle'] as const)('keeps a rebuilt %s bundle out of Main Realm batches', (mode) => {
-    const name = '@fixture/iso-rebuilt'
-    writeBuiltPackage(name, {})
-    const { service } = constructWithRoute([name], { entryOptions: { [name]: { [FIELD]: mode } } })
-    const before = service.graph().entries[0]!.rev
-    writeFileSync(service.clientPath(name)!, 'module.exports = { rebuilt: true }\n')
-    service.rebuilt(name)
-    const graph = service.graph()
-    expect(graph.entries[0]).toMatchObject({ id: name, isolation: mode })
-    expect(graph.entries[0]!.rev).not.toBe(before)
-    expect(graph.batches).toEqual([])
   })
 })

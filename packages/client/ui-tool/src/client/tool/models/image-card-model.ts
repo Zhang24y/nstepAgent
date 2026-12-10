@@ -30,9 +30,7 @@ export interface ImageCardModel {
  * (the value `read_image` persisted from its target's display path, not the
  * author-typed `file_path` argument).
  *
- * Root calls persist it; a nested call (a read_image dispatched from inside
- * run_code) settles without `meta`, so the card falls back to the call's own
- * `file_path` argument for the path.
+ * Only a call whose result persists it has an image card.
  *
  * The attachment reference deliberately does NOT come from here. The settled
  * `content` already carries the image block with its complete reference, so
@@ -74,8 +72,7 @@ function isImageMediaType(value: string): value is ImageMediaType {
 /**
  * Narrow the persisted metadata, defensively. Every field arrives unvalidated on
  * replay (an obsolete or hand-edited log reaches here), so any mismatch declines
- * to the generic card rather than throwing. An absent `meta` (a nested call
- * persists none) leaves the path to the call's own `file_path` argument.
+ * to the generic card rather than throwing.
  *
  * The attachment id is checked for existence only: it is opaque and
  * provider-owned, and consumers must not parse that representation, so
@@ -181,13 +178,10 @@ function fullyRendered(content: readonly unknown[]): boolean {
 
 /**
  * Derive a settled image card after validating the call head, persisted
- * metadata (or its argument fallback), and the model-facing image envelope.
+ * metadata, and the model-facing image envelope.
  *
  * The card is result-side only: a call carries no content until `execute`
  * returns, so a running `read_image` has none and this returns null for it.
- * Both root and nested calls settle as ToolResultNode. Historical nested
- * records without presentation metadata fall back to the call's own
- * `file_path` argument for the path.
  * @param block - running or settled Tool block.
  * @returns the image-card props, or null for the generic path.
  */
@@ -199,13 +193,11 @@ export function imageCardModel(block: ToolCallBlock): ImageCardModel | null {
   if (call?.name !== 'read_image') return null
   const { file_path: filePath } = call.args
   if (typeof filePath !== 'string' || filePath.trim() === '') return null
-  // Historical nested records without metadata use the authored file_path
-  // for the path. A root call with missing or malformed meta
-  // declines — malformed tool data falls back to the generic card, which shows
-  // the flattened content rather than an author-typed path.
-  const metaPath = imageMeta(block.meta)?.path
-  const path = metaPath ?? (block.parentCallId !== undefined ? filePath : null)
-  if (path === null) return null
+  // A call with missing or malformed meta declines — malformed tool data falls
+  // back to the generic card, which shows the flattened content rather than an
+  // author-typed path.
+  const path = imageMeta(block.meta)?.path
+  if (path === undefined) return null
   // The card renders only text and image blocks; a block of any other type must
   // not be silently hidden, so the whole card declines to the generic form.
   if (!fullyRendered(block.content)) return null

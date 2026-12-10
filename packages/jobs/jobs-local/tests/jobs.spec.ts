@@ -1583,7 +1583,7 @@ describe('owned job Session lifecycle records', () => {
     const p = producer({ owner, cancel: () => { p.settle({ status: 'killed' }) } })
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
     try {
-      const toolCall = { callId: brandString<ToolCallId>('root:ptc:1'), rootCallId: brandString<ToolCallId>('root') }
+      const toolCall = { callId: brandString<ToolCallId>('root:1'), rootCallId: brandString<ToolCallId>('root') }
       const id = ctx.jobs.start({ ...p.spec, toolCall })
       p.job().append('unread output')
       await Promise.resolve()

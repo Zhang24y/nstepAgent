@@ -64,23 +64,6 @@ it('runs a known definition without a registry lookup and refuses other names', 
   expect((await executeDefinitionFixture(ctx, definition, { ...input, name: 'other' })).error?.info?.code).toBe('UNKNOWN_TOOL')
 })
 
-it('lists declared entries, or the bindings a PTC step declares in its SDK', () => {
-  expect(stepToolNames({ tools: [{ name: 'write' }, { name: 'read' }], sections: [] })).toEqual(['read', 'write'])
-  const sdk = [
-    '```ts',
-    'interface ToolArgsMap {',
-    '  /** Read a file. */',
-    '  read: {',
-    '    file_path: string;',
-    '  };',
-    '  "mcp-server.tool"?: {};',
-    '}',
-    '',
-    'interface ToolOutputMap {',
-    '  read: string;',
-    '}',
-    '```',
-  ].join('\n')
-  expect(stepToolNames({ tools: [{ name: 'run_code' }], sections: [{ name: 'tools:sdk', text: sdk }] })).toEqual(['mcp-server.tool', 'read'])
-  expect(stepToolNames({ tools: [{ name: 'run_code' }], sections: [{ name: 'tools:sdk', text: 'no declarations' }] })).toEqual([])
+it('lists the declared entries sorted', () => {
+  expect(stepToolNames({ tools: [{ name: 'write' }, { name: 'read' }] })).toEqual(['read', 'write'])
 })

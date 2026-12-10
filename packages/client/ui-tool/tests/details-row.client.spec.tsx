@@ -14,7 +14,7 @@ import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 const t = makeTranslate(en, commonEn)
 
 function result(name: string, text: string, args = '{}', over: Partial<ToolResultNode> = {}): ToolResultNode {
-  return { kind: 'tool-result', seq: 10, time: 2000, callTime: 1000, callId: 'c1', name, args: PartialArguments.fromText(args), call: { name, argsRaw: args }, content: [{ type: 'text', text }], isError: false, subCalls: [], ...over }
+  return { kind: 'tool-result', seq: 10, time: 2000, callTime: 1000, callId: 'c1', name, args: PartialArguments.fromText(args), call: { name, argsRaw: args }, content: [{ type: 'text', text }], isError: false, ...over }
 }
 
 function row(block: ToolResultNode, toolName = block.name) {

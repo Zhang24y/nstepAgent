@@ -205,25 +205,6 @@ describe('session-checkpoint-policy tool and step boundaries', () => {
     expect(ran).toBe(false)
   })
 
-  it('reuses the outer checkpoint for a nested tool dispatch', async () => {
-    const ctx = await setup()
-    const session = ctx.sessions.create(brandString<SessionId>('nested-tool'))
-    const agent = { session } as Agent
-    let flushes = 0
-    ctx.on('session/flush', () => { flushes += 1 })
-    ctx.tools.register({
-      name: 'nested', description: 'nested', parameters: {},
-      output: { schema: { type: 'null' }, render: () => [] },
-      execute: async () => null,
-    })
-    await executeToolFixture(ctx, {
-      callId: brandString<ToolCallId>('nested-1'), name: 'nested', arguments: {}, agent,
-      parent: Symbol('outer') as never,
-      signal: new AbortController().signal,
-    })
-    expect(flushes).toBe(0)
-  })
-
   it('checkpoints during pre-step processing', async () => {
     const ctx = await setup()
     const session = ctx.sessions.create(brandString<SessionId>('post-step'))

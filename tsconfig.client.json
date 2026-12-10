@@ -35,8 +35,6 @@
     "packages/client/tsdown.client.ts",
     "scripts/client-build-environment.ts",
     "scripts/shipped-locales.ts",
-    "scripts/bundle-input-isolation.ts",
-    "scripts/experimental-package-policy.ts",
     "scripts/test-css-identifier.ts",
     "scripts/*.client.spec.ts",
     "scripts/client-bundle-css.spec.ts",
@@ -56,10 +54,8 @@
             { "path": "./apps/desktop/tsconfig.client.json" },
     { "path": "./packages/util/atomic-write" },
 
-            // Producer-to-UI spill tests use the ptc-runtime contract with the real tool registry.
-    { "path": "./packages/ptc-runtime/ptc-runtime" },
+            // Producer-to-UI spill tests use the real tool registry.
     { "path": "./packages/core/tool-registry-native" },
-    { "path": "./packages/core/tool-registry-ptc" },
             // Shared leaf: web e2e boots the real host webserver (fixture + real-host
     // smoke policy). webserver has zero workspace deps and no cordis merge,
     // so it cannot drag host-side Context augmentation into this program.
@@ -72,7 +68,6 @@
     { "path": "./packages/client/ui-slots" },
         { "path": "./packages/client/ui-primitives" },
     { "path": "./packages/client/modules" },
-    { "path": "./packages/client/script-realm" },
                             { "path": "./packages/client/config" },
     { "path": "./packages/client/hmr/tsconfig.client.json" },
     { "path": "./packages/client/connection/tsconfig.client.json" },

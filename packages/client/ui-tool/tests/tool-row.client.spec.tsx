@@ -29,7 +29,7 @@ const running = (over?: Partial<StartedToolCall>): StartedToolCall => {
   const argsRaw = over?.argsRaw ?? '{"command":"ls -la","description":"List files"}'
   return {
     phase: 'start' as const, args: PartialArguments.fromText(argsRaw), callId: 'c1', name: 'bash', argsRaw,
-    turn: 1, step: 1, time: 1_000, subCalls: [], ...over,
+    turn: 1, step: 1, time: 1_000, ...over,
   }
 }
 
@@ -40,7 +40,7 @@ const result = (over?: Partial<ToolResultNode>): ToolResultNode => {
     name: call?.name ?? '', args: call === null ? PartialArguments.EMPTY : PartialArguments.fromText(call.argsRaw),
     call,
     callTime: 1_000,
-    content: [], isError: false, subCalls: [], ...over,
+    content: [], isError: false, ...over,
   }
 }
 
@@ -55,7 +55,6 @@ describe('tool-call-model', () => {
     expect(classifyTool('write')).toBe('write')
     expect(classifyTool('edit')).toBe('edit')
     expect(classifyTool('apply_patch')).toBe('edit')
-    expect(classifyTool('run_code')).toBe('code')
     // Tools without an entry, such as the browser and learning tools, use the generic row.
     expect(classifyTool('browser_open')).toBe('others')
     expect(classifyTool('show_card')).toBe('others')
@@ -137,8 +136,8 @@ describe('tool-call-model', () => {
     expect(toolRowModel('read', running({ name: 'read', argsRaw: '{"path":"/Users/u/ws/a.md"}' }), '').summary).toBe('/Users/u/ws/a.md')
   })
 
-  it.each(['read', 'write', 'edit', 'read_image'].flatMap(name => [false, true].map(nested => ({ name, nested }))))('opens $name nested=$nested at its recorded target after later directory changes without relabeling it', ({ name, nested }) => {
-    const block = result({ ...(nested ? { parentCallId: 'outer' } : {}), call: { name, argsRaw: '{"file_path":"note.txt"}' }, meta: { path: '/workspace/b/note.txt' } })
+  it.each(['read', 'write', 'edit', 'read_image'])('opens $name at its recorded target after later directory changes without relabeling it', (name) => {
+    const block = result({ call: { name, argsRaw: '{"file_path":"note.txt"}' }, meta: { path: '/workspace/b/note.txt' } })
     for (const cwd of ['/workspace/a', '/workspace/c']) {
       const model = toolRowModel(name, block, cwd)
       expect(model.filePath).toBe('/workspace/b/note.txt')
@@ -152,13 +151,12 @@ describe('tool-call-model', () => {
     }
   })
 
-  it('keeps old root results usable and waits for recorded targets before opening relative pending or nested calls', () => {
+  it('keeps old results usable and waits for recorded targets before opening a relative pending path', () => {
     const call = { name: 'read', argsRaw: '{"file_path":"note.txt"}' }
     for (const meta of [undefined, null, [], { path: 7 }, { path: 'relative.txt' }]) {
       expect(toolRowModel('read', result({ call, meta }), '/original').filePath).toBe('note.txt')
     }
     expect(toolRowModel('read', running(call), '/original').filePath).toBeUndefined()
-    expect(toolRowModel('read', result({ call, parentCallId: 'outer' }), '/original').filePath).toBeUndefined()
     expect(toolRowModel('read', result({ call, isError: true }), '/original').filePath).toBeUndefined()
     expect(toolRowModel('read', running({ name: 'read', argsRaw: '{"file_path":"/absolute/note.txt"}' })).filePath).toBe('/absolute/note.txt')
   })
@@ -190,18 +188,12 @@ describe('tool-call-model', () => {
   })
 
   it('body pretty-prints JSON args, keeps raw non-JSON, null when empty', () => {
-    expect(formatToolBody('bash', toolRowModel('bash', running({ argsRaw: '{"a":1}' })).bodyRaw ?? ''))
+    expect(formatToolBody(toolRowModel('bash', running({ argsRaw: '{"a":1}' })).bodyRaw ?? ''))
       .toBe('{\n  "a": 1\n}')
-    expect(formatToolBody('bash', toolRowModel('bash', running({ argsRaw: 'raw' })).bodyRaw ?? ''))
+    expect(formatToolBody(toolRowModel('bash', running({ argsRaw: 'raw' })).bodyRaw ?? ''))
       .toBe('raw')
     expect(toolRowModel('bash', running({ argsRaw: '' })).bodyRaw).toBeNull()
     expect(toolRowModel('bash', result({ call: null })).bodyRaw).toBeNull()
-  })
-
-  it('a code row with an empty program falls back to the args JSON envelope', () => {
-    const model = toolRowModel('run_code', running({ name: 'run_code', argsRaw: '{"code":""}' }))
-    expect(formatToolBody(model.variant, model.bodyRaw ?? ''))
-      .toBe('{\n  "code": ""\n}')
   })
 
   it('resultText retains text and image JSON and uses the structured failure when content is empty', () => {
@@ -242,7 +234,7 @@ describe('tool-call-model', () => {
   it.each([false, true])('shares formatted image output with its error summary, failure=%s', (isError) => {
     const image = { type: 'image' as const, attachment: { attachmentId: brandString<AttachmentId>('sha256:image'), mediaType: 'image/png' as const, width: 8, height: 4, bytes: 64 } }
     const formatImage = vi.fn(() => 'selected image')
-    const model = toolRowModel('run_code', result({ content: [image], isError }), undefined, undefined, formatImage)
+    const model = toolRowModel('custom_tool', result({ content: [image], isError }), undefined, undefined, formatImage)
     expect(model.output).toBe('selected image')
     expect(model.errorSummary).toBe(isError ? 'selected image' : null)
     expect(formatImage).toHaveBeenCalledOnce()
@@ -499,7 +491,7 @@ describe('GenericToolCard', () => {
   ] as const)('localizes compact image references in the generic card', (translate, expected) => {
     const attachment = { attachmentId: brandString<AttachmentId>('sha256:image'), mediaType: 'image/png' as const, width: 8, height: 4, bytes: 64 }
     const block = result({ content: [{ type: 'text', text: 'before\n' }, { type: 'image', attachment }] })
-    const view = render(<GenericToolCard {...props('run_code', block)} t={translate} />)
+    const view = render(<GenericToolCard {...props('custom_tool', block)} t={translate} />)
     fireEvent.click(view.getByRole('button'))
     expect(view.container.textContent).toContain(expected)
     expect(view.container.querySelector('[class*="output"]')?.textContent ?? view.container.textContent).not.toContain('before\n\nsha256:')
@@ -515,7 +507,7 @@ describe('GenericToolCard', () => {
     '{"type":"image","attachment":{"width":8,"height":4,"bytes":64}}',
   ])('renders malformed image references as JSON: %s', (json) => {
     const content = JSON.parse(`[${json}]`) as ToolResultNode['content']
-    const view = render(<GenericToolCard {...props('run_code', result({ content }))} />)
+    const view = render(<GenericToolCard {...props('custom_tool', result({ content }))} />)
     fireEvent.click(view.getByRole('button'))
     expect(view.container.textContent).toContain(JSON.stringify(content[0], null, 2))
   })
@@ -529,7 +521,7 @@ describe('GenericToolCard', () => {
   })
 
   it.each([
-    'bash', 'read', 'grep', 'write', 'run_code', 'unknown_tool',
+    'bash', 'read', 'grep', 'write', 'unknown_tool',
   ] as const)('keeps the %s business family artwork on failure', (toolName) => {
     const failed = result({
       call: { name: toolName, argsRaw: '{}' },

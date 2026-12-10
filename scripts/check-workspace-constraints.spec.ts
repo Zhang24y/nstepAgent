@@ -5,31 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import {
-  isPublicExperimentalPackageDirectory,
-  PRIVATE_EXPERIMENTAL_PACKAGE_DIRECTORIES,
-  EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS,
-  LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES,
-} from './experimental-package-policy.ts'
-import {
   checkDshFamilyVersion,
   checkWorkspaceManifest,
   checkWorkspaceProtocol,
-  checkExperimentalDependencyIsolation,
-  checkExperimentalManifest,
-  checkExperimentalNameExceptions,
   detailDocumentFiles,
   expectedDshPackageFiles,
   readWorkspaceManifests,
   type WorkspaceManifest,
 } from './check-workspace-constraints.ts'
-
-const experimental = {
-  dir: 'packages/experimental/prototype',
-  manifest: {
-    name: '@deepseek-ai/dsh-experimental-prototype',
-    publishConfig: { access: 'public' },
-  },
-} satisfies WorkspaceManifest
 
 describe('workspace dependency ranges', () => {
   const dependency = { dir: 'packages/core/runtime', manifest: { name: '@deepseek-ai/dsh-runtime' } }
@@ -40,7 +23,7 @@ describe('workspace dependency ranges', () => {
   const unrelated = { dir: 'tools/helper', manifest: { name: '@other/helper' } }
 
   describe.each([
-    '.', 'packages/core/probe', 'packages/experimental/probe', 'apps/cli', 'apps/web',
+    '.', 'packages/core/probe', 'packages/core/fixture', 'apps/cli', 'apps/web',
     'apps/desktop', 'apps/desktop-host', 'website', 'tools/probe',
     'vendor/loader', 'native/system', 'native/system/packages/entry',
   ])('consumer %s', (dir) => {
@@ -115,154 +98,6 @@ describe('workspace manifest discovery', () => {
     onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
     writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages: [missing/*]')
     expect(() => readWorkspaceManifests(root)).toThrow('packages matched no workspace manifests')
-  })
-})
-
-describe('experimental workspace constraints', () => {
-  it('requires an unprefixed name to have a directory entry', () => {
-    expect(checkExperimentalManifest({
-      ...experimental,
-      manifest: { ...experimental.manifest, name: '@deepseek-ai/dsh-prototype' },
-    })).toEqual([
-      '@deepseek-ai/dsh-prototype: experimental package name must be declared for this directory in EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS (scripts/experimental-package-policy.ts)',
-    ])
-  })
-
-  it.each(Object.entries(EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS))('retains %s only at its declared directory', (dir, name) => {
-    expect(checkExperimentalManifest({ dir, manifest: { name, publishConfig: { access: 'public' } } })).toEqual([])
-    expect(checkExperimentalManifest({ ...experimental, manifest: { ...experimental.manifest, name } }))
-      .toEqual([expect.stringContaining('declared for this directory')])
-  })
-
-  it('rejects the legacy prefix outside the legacy directory list', () => {
-    expect(checkExperimentalManifest({ ...experimental, dir: 'packages/experimental/prototype' })).toEqual([
-      '@deepseek-ai/dsh-experimental-prototype: new experimental packages must not use the "@deepseek-ai/dsh-experimental-" prefix; name it @deepseek-ai/dsh-<name> and declare it in EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS (scripts/experimental-package-policy.ts)',
-    ])
-  })
-
-  it('rejects a missing manifest name', () => {
-    expect(checkExperimentalManifest({ dir: 'packages/experimental/prototype', manifest: { publishConfig: { access: 'public' } } }))
-      .toEqual(['packages/experimental/prototype: experimental package must declare a name'])
-  })
-
-  it('accepts declarations that own their directory and rejects stale or duplicated ones', () => {
-    // The declarations carry no entries today; a fixture exercises the ownership rule.
-    expect(checkExperimentalNameExceptions([])).toEqual([])
-    expect(checkExperimentalNameExceptions([
-      { dir: 'packages/experimental/prototype', manifest: { name: '@deepseek-ai/dsh-experimental-prototype' } },
-    ])).toEqual([])
-  })
-
-  it('accepts the empty legacy list', () => {
-    expect(LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES).toEqual([])
-    expect(checkExperimentalNameExceptions([])).toEqual([])
-  })
-
-  it.each(Object.values(EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS))('rejects retained runtime names and aliases: %s', (name) => {
-    for (const dependencies of [{ [name]: 'workspace:*' }, { alias: `npm:${name}@1.0.0` }, { alias: `workspace:${name}@*` }]) {
-      expect(checkExperimentalDependencyIsolation([{
-        dir: 'apps/cli', manifest: { name: '@deepseek-ai/dsh', dependencies },
-      }], [])).toEqual([expect.stringContaining('must not reference an experimental package')])
-    }
-  })
-
-  it('requires public metadata for unlisted experimental packages', () => {
-    // Every unprefixed name must be declared, so the publication rule is exercised through a declared fixture.
-    const declared = { dir: 'packages/experimental/prototype', manifest: { name: '@deepseek-ai/dsh-prototype', publishConfig: { access: 'public' } } }
-    expect(checkExperimentalManifest(declared)).toEqual([
-      '@deepseek-ai/dsh-prototype: experimental package name must be declared for this directory in EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS (scripts/experimental-package-policy.ts)',
-    ])
-    expect(checkExperimentalManifest({ ...declared, manifest: { name: '@deepseek-ai/dsh-prototype', publishConfig: { access: 'public' }, private: true } }))
-      .toContain('@deepseek-ai/dsh-prototype: public experimental package must not set "private": true')
-  })
-
-  it('requires private metadata for an explicitly excluded prototype', () => {
-    const { dir } = experimental
-    const name = '@deepseek-ai/dsh-prototype'
-    const privateDirectories = [dir]
-    expect(isPublicExperimentalPackageDirectory(dir, privateDirectories)).toBe(false)
-    expect(checkExperimentalManifest({ dir, manifest: { name, private: true } }, privateDirectories))
-      .toEqual([`${name}: experimental package name must be declared for this directory in EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS (scripts/experimental-package-policy.ts)`])
-    expect(checkExperimentalManifest({ ...experimental, manifest: { name, publishConfig: { access: 'public' } } }, privateDirectories)).toEqual([
-      `${name}: experimental package name must be declared for this directory in EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS (scripts/experimental-package-policy.ts)`,
-      `${name}: experimental package must set "private": true`,
-      `${name}: experimental package must omit publishConfig`,
-    ])
-  })
-
-  it('keeps the current experimental publication set unrestricted', () => {
-    expect(PRIVATE_EXPERIMENTAL_PACKAGE_DIRECTORIES).toEqual([])
-  })
-
-  it('limits the public default to experimental package directories', () => {
-    expect(isPublicExperimentalPackageDirectory(experimental.dir)).toBe(true)
-    for (const dir of [
-      'packages/core/session',
-      'apps/cli',
-      'vendor/cordis',
-      'packages/experimental',
-      'packages/experimental/prototype/src',
-      ...PRIVATE_EXPERIMENTAL_PACKAGE_DIRECTORIES,
-    ]) {
-      expect(isPublicExperimentalPackageDirectory(dir)).toBe(false)
-    }
-  })
-
-  it.each(['dependencies', 'optionalDependencies', 'peerDependencies'] as const)(
-    'rejects release %s on an experimental package',
-    (section) => {
-      expect(checkExperimentalDependencyIsolation([experimental, {
-        dir: 'packages/core/consumer',
-        manifest: {
-          name: '@deepseek-ai/dsh-consumer',
-          [section]: { '@deepseek-ai/dsh-experimental-prototype': 'workspace:^' },
-        },
-      }])).toEqual([
-        `@deepseek-ai/dsh-consumer: ${section}.@deepseek-ai/dsh-experimental-prototype must not reference an experimental package`,
-      ])
-    },
-  )
-
-  it('allows the dsh installation to ship the optional bundles the launcher names, and nothing else experimental', () => {
-    const listed = { '@deepseek-ai/dsh-experimental-prototype': 'workspace:^' }
-    const installation = { dir: 'apps/cli', manifest: { name: '@deepseek-ai/dsh', dependencies: listed } } satisfies WorkspaceManifest
-    expect(checkExperimentalDependencyIsolation([experimental, installation], ['@deepseek-ai/dsh-experimental-prototype'])).toEqual([])
-    expect(checkExperimentalDependencyIsolation([experimental, installation], [])).toEqual([
-      '@deepseek-ai/dsh: dependencies.@deepseek-ai/dsh-experimental-prototype must not reference an experimental package',
-    ])
-    // Only a plain dependency edge is offered; a peer would make the bundle a requirement of every consumer.
-    expect(checkExperimentalDependencyIsolation([experimental, {
-      dir: 'apps/cli',
-      manifest: { name: '@deepseek-ai/dsh', peerDependencies: listed },
-    }], ['@deepseek-ai/dsh-experimental-prototype'])).toEqual([
-      '@deepseek-ai/dsh: peerDependencies.@deepseek-ai/dsh-experimental-prototype must not reference an experimental package',
-    ])
-  })
-
-  it('allows development and experimental consumers but rejects a released app dependency', () => {
-    const manifests: WorkspaceManifest[] = [experimental, {
-      dir: 'packages/core/test-only',
-      manifest: {
-        name: '@deepseek-ai/dsh-test-only',
-        devDependencies: { '@deepseek-ai/dsh-experimental-prototype': 'workspace:^' },
-      },
-    }, {
-      dir: 'packages/experimental/consumer',
-      manifest: {
-        name: '@deepseek-ai/dsh-experimental-consumer',
-        dependencies: { '@deepseek-ai/dsh-experimental-prototype': 'workspace:^' },
-      },
-    }, {
-      dir: 'apps/web',
-      manifest: {
-        name: '@deepseek-ai/dsh-web-frontend',
-        dependencies: { '@deepseek-ai/dsh-experimental-prototype': 'workspace:^' },
-      },
-    }]
-
-    expect(checkExperimentalDependencyIsolation(manifests)).toEqual([
-      '@deepseek-ai/dsh-web-frontend: dependencies.@deepseek-ai/dsh-experimental-prototype must not reference an experimental package',
-    ])
   })
 })
 
@@ -355,15 +190,6 @@ describe('package payload constraints', () => {
         './pipeline': { types: './lib/types/pipeline.d.ts', default: './lib/index.js' },
       },
     } })).toContainEqual(expect.stringContaining('exports["./pipeline"] must expose'))
-  })
-
-  it('publishes the PTC registry from its single entry point', () => {
-    const dir = 'packages/core/tool-registry-ptc'
-    const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
-    expect(checkWorkspaceManifest({ dir, manifest })).toEqual([])
-    expect(checkWorkspaceManifest({ dir, manifest: {
-      ...manifest, files: [...manifest.files!, 'lib/run-code.js'],
-    } })).toContainEqual(expect.stringContaining('package.json files must be'))
   })
 
   it('publishes the pi-ai provider row plugin and its locale resources under the package\'s provider subpath', () => {
@@ -591,17 +417,6 @@ it('requires the shared Web injection entry in the published payload', () => {
   expect(checkWorkspaceManifest({ dir: 'packages/client/web', manifest: {
     ...manifest, files: ['lib/index.js', 'lib/**/*.css', 'lib/types/**/*.d.ts'],
   } })).toEqual([expect.stringContaining('package.json files must be')])
-})
-
-it('requires Node profile configuration and both execution bootstraps in the published payload', () => {
-  const dir = 'packages/ptc-runtime/ptc-runtime-node'
-  const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
-  expect(checkWorkspaceManifest({ dir, manifest })).toEqual([])
-  for (const omitted of ['lib/configuration.js', 'lib/process.js', 'lib/persistent-process.js']) {
-    const files = expectedDshPackageFiles(manifest).filter(file => file !== omitted)
-    expect(checkWorkspaceManifest({ dir, manifest: { ...manifest, files } }))
-      .toEqual([expect.stringContaining('package.json files must be')])
-  }
 })
 
 it('requires both physical Client entries only for opted-in packages', () => {

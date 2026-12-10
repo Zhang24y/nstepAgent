@@ -256,7 +256,7 @@ describe('main Document module styles', () => {
 
   it('keeps a running stylesheet when a record ordered before it later claims the same path', () => {
     const listeners = new Set<() => void>()
-    const record = (id: string, css: string): ClientModuleRecord => ({ id, ownerId: 'a', isolation: { script: false, style: true },
+    const record = (id: string, css: string): ClientModuleRecord => ({ id, ownerId: 'a', isolation: { style: true },
       exports: {}, edges: new Set(), meta: metadata('shared.css', css) })
     const running = record('a/client.running.js', '.running { display: block }')
     let active: ClientModuleRecord[] = [running]
@@ -405,7 +405,7 @@ describe('main Document module styles', () => {
 
   it('keeps the styles of a replaced module until its previous records are released', () => {
     const listeners = new Set<() => void>()
-    const record = (css: string, style: boolean): ClientModuleRecord => ({ id: 'feature', ownerId: 'feature', isolation: { script: false, style },
+    const record = (css: string, style: boolean): ClientModuleRecord => ({ id: 'feature', ownerId: 'feature', isolation: { style },
       exports: {}, edges: new Set(), meta: metadata('feature.css', css) })
     const previous = record('.old { display: block }', true)
     let active: ClientModuleRecord[] = [previous]
@@ -418,7 +418,7 @@ describe('main Document module styles', () => {
     styles.mount()
     const installed = document.head.querySelector('style[data-path="feature.css"]')
     // Replacement invalidates the code without notifying; an unrelated module arriving meanwhile must not release the styles.
-    active = [previous, { id: 'other', ownerId: 'other', isolation: { script: false, style: false }, exports: {}, edges: new Set(), meta: metadata('other.css') }]
+    active = [previous, { id: 'other', ownerId: 'other', isolation: { style: false }, exports: {}, edges: new Set(), meta: metadata('other.css') }]
     for (const listener of listeners) listener()
     expect(paths()).toEqual(['feature.css', 'other.css'])
     expect(document.head.querySelector('style[data-path="feature.css"]')).toBe(installed)

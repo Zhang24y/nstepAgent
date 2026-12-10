@@ -1,14 +1,13 @@
 /**
  * Token-budgeted tool content with recoverable text and image addresses.
- * Post-execute policies settle before retention; canonical program values
- * remain intact. Missing recovery storage or image pricing keeps the original
+ * Post-execute policies settle before retention; canonical values remain
+ * intact. Missing recovery storage or image pricing keeps the original
  * content and reports the reason through the logger.
  * @module @deepseek-ai/dsh-spill-policy
  */
-import type {} from '@deepseek-ai/dsh-tool-registry-ptc'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { createUserMessage, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
+import { resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ImageBlock, LlmImageRequestPrice, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { estimateContent } from '@deepseek-ai/dsh-token-meter/estimate'
 import type { SpillRef } from '@deepseek-ai/dsh-spill'
@@ -30,7 +29,7 @@ export interface Config {
 
 /** Cordis plugin identity. */
 export const name = 'spill-policy'
-/** Tools own both model-facing results and PTC dispatch logs. */
+/** Tools own the model-facing results this policy bounds. */
 export const inject = ['tools']
 export const Config: z<Config> = z.object({ maxInlineTokens: z.number() })
 
@@ -42,7 +41,7 @@ function retainable(content: readonly ContentBlock[]): content is RetainableBloc
 const GAP = { type: 'text', text: '\n\n[...]\n\n' } as const
 
 /**
- * Mount token retention for accepted tool results and PTC log copies.
+ * Mount token retention for accepted tool results.
  * @param ctx - tool registry and optional pricing, filesystem, attachment, and spill services.
  * @param config - maximum estimated result tokens; omission disables the plugin.
  */
@@ -90,7 +89,7 @@ export function apply(ctx: Context, config: Config): void {
 
   /** Recoverably bound one display copy; failures leave successful tool content visible. */
   async function bound(
-    exec: ToolExecution, content: ContentBlock[], toolName: string, callId: ToolCallId, label: 'result' | 'dispatch',
+    exec: ToolExecution, content: ContentBlock[], toolName: string, callId: ToolCallId,
   ): Promise<ContentBlock[] | undefined> {
     if (!retainable(content)) return undefined
     try {
@@ -98,11 +97,11 @@ export function apply(ctx: Context, config: Config): void {
       const price = pricing(exec, images)
       if (content.reduce((total, block) => total + price(block), 0) <= maxTokens) return undefined
       const owner = (exec as SpillPolicyExec).agent?.session.header.id
-      if (owner === undefined) throw new Error(`no session owner for ${toolName} ${label}`)
+      if (owner === undefined) throw new Error(`no session owner for ${toolName}`)
       const spillStore = ctx.get('spillStore')
       if (spillStore === undefined) throw new Error('no ctx.spillStore backend loaded')
       const ref: SpillRef = await spillStore.saveText({
-        owner: { sessionId: owner }, source: { kind: 'tool', toolName, callId, label },
+        owner: { sessionId: owner }, source: { kind: 'tool', toolName, callId, label: 'result' },
         suggestedName: `${toolName}.txt`, content: fullText(content),
       })
       const totalBytes = content.reduce((total, block) => total + (block.type === 'text' ? Buffer.byteLength(block.text, 'utf8') : 0), 0)
@@ -135,23 +134,12 @@ export function apply(ctx: Context, config: Config): void {
     const decision = await next()
     if (decision.kind !== 'accept' || Object.hasOwn(decision, 'value') || exec.name === 'read') return decision
     const content = decision.content ?? result.content
-    const hasImages = content.some(block => block.type === 'image')
-    // Text-only PTC bindings retain their asynchronous log-only spill path.
-    if (exec.parent !== undefined && !hasImages) return decision
-    const retained = await bound(exec, content, exec.name, exec.callId, exec.parent === undefined ? 'result' : 'dispatch')
+    const retained = await bound(exec, content, exec.name, exec.callId)
     if (retained === undefined) return decision
     const additionalContexts = [...decision.additionalContexts ?? []]
-    if (exec.parent !== undefined && !result.isError && hasImages && !retained.some(block => block.type === 'image')) {
-      additionalContexts.push(createUserMessage({ content: retained, source: { kind: 'ptc-mode' } }))
-    }
     return {
       kind: 'accept', content: retained,
       ...additionalContexts.length > 0 ? { additionalContexts } : {},
     }
-  }, { prepend: true })
-
-  ctx.on('tools/ptc-dispatch-log', async (dispatch, next): Promise<ContentBlock[]> => {
-    const content = await next()
-    return await bound(dispatch.exec, content, dispatch.name, dispatch.subCallId, 'dispatch') ?? content
   }, { prepend: true })
 }

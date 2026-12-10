@@ -13,7 +13,6 @@ function activity(name: string): RunningProcessActivity {
   if (name === 'write') return 'write'
   if (name === 'edit' || name === 'apply_patch') return 'edit'
   if (name === 'bash' || name === 'pwsh') return 'commands'
-  if (name === 'run_code') return 'code'
   return 'tools'
 }
 
@@ -112,7 +111,7 @@ function liveToolDetail(name: string, args: ToolArgs): string {
 /**
  * Rank categories by distinct call count, breaking ties by first appearance.
  * A group whose members are all Context reports one `context` category counting those members; Context beside other members adds no count.
- * @param nodes - process members, including recursive tools.
+ * @param nodes - process members.
  * @returns all ranked categories and the latest running tool category and bounded task detail.
  */
 export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySummary {
@@ -136,7 +135,6 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
       }
       counts.set(kind, (counts.get(kind) ?? 0) + 1)
     }
-    for (const child of tool.subCalls) visit(child)
   }
   for (const node of nodes) {
     if (node.kind === 'tool-call') visit(node.data.root)

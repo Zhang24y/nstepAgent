@@ -40,7 +40,7 @@ kind: "package-reference"
 <a id="package-style-isolation"></a>
 ### 单独限制一个包的样式范围
 
-客户端样式表默认全局生效。要让某个内置或外部插件的选择器只匹配它自己提供的内容，在 `cordis.yml` 中该插件的 [Loader 配置项](../modules/README.zh.md#script-isolated-packages)上设置 `__unstable_enable_client_isolation: style`。已加载的包在重新加载时采用新的样式设置；刷新页面也会采用已发布的设置。`scriptandstyle` 还会开启脚本隔离；只选 `script` 时 CSS 仍然全局生效。依赖包的样式表遵循各自的设置，未隔离的主题仍可作用于该插件。
+客户端样式表默认全局生效。要让某个内置或外部插件的选择器只匹配它自己提供的内容，在 `cordis.yml` 中该插件的 [Loader 配置项](../modules/README.zh.md#style-isolation)上设置 `__unstable_enable_client_isolation: style`。已加载的包在重新加载时采用新的样式设置；刷新页面也会采用已发布的设置。依赖包的样式表遵循各自的设置，未隔离的主题仍可作用于该插件。
 
 检查 [slot 根元素](../../../docs/subsystems/slots.zh.md#slot-style-ownership)上的 `data-plugin` 可确认内容由哪个包提供。要确认某张样式表是否隔离，查看文档 head 中对应的 `<style data-plugin="…" data-path="…">` 是否包含 `@scope` 规则。渲染器负责标记每个胜出的[列表项](../../../docs/subsystems/slots.zh.md#list-item-roots)及 [hoc 层转发 `children` 的位置](../../../docs/subsystems/slots.zh.md#hoc-layers)，组件不必添加包装元素或透传属性。若选中包的样式依赖根元素以外的祖先，可改用继承的主题变量，或在包自己的内容上标明相关状态。
 

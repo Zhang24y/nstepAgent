@@ -80,7 +80,7 @@ function flattenContent(content: readonly { type: string; text?: string }[]): st
  * @returns search-card props, or null for the generic path.
  */
 export function searchCardModel(block: ToolCallBlock): SearchCardModel | null {
-  if (block.parentCallId !== undefined || !('kind' in block) || block.isError) return null
+  if (!('kind' in block) || block.isError) return null
   const tool = validSearchCall(block)
   if (tool === null) return null
   if (typeof block.meta !== 'object' || block.meta === null || Array.isArray(block.meta)) return null

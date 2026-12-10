@@ -9,8 +9,8 @@
   en: 51322d185b68806a
   zh: 59a51fca23cf26e5
 /tool-schema-catalog/tool-package-map:
-  en: dfc54fc93dc271a6
-  zh: 6d5ea5eb5318cb1d
+  en: 05b08d4704d01e33
+  zh: 81130cf0b0a2640a
 /tool-schema-catalog/deepseek-ai-dsh-browser-use-ego-lite:
   en: 3f638dd94a56d9e8
   zh: 3f638dd94a56d9e8
@@ -27,14 +27,8 @@
   en: 62b1b56bff0af8e5
   zh: 739ef9099966ca2e
 /tool-schema-catalog/deepseek-ai-dsh-browser-use-ego-lite/browser-screenshot:
-  en: 07ac2739dbf0f0b4
-  zh: 4de0857dc30cda3a
-/tool-schema-catalog/deepseek-ai-dsh-tool-registry-ptc:
-  en: 5c0d4b605acf0afa
-  zh: 5c0d4b605acf0afa
-/tool-schema-catalog/deepseek-ai-dsh-tool-registry-ptc/run-code:
-  en: 9e19e2173dc78012
-  zh: 732d2852bbb088fd
+  en: 94c66f406d4e2558
+  zh: d0b7339581ddbf63
 /tool-schema-catalog/deepseek-ai-dsh-tool-bash:
   en: 408ff0a5189bd7ec
   zh: 408ff0a5189bd7ec

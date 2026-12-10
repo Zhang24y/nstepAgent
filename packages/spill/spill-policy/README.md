@@ -58,15 +58,11 @@ The notice also reports omitted image counts. A notice-only result is allowed wh
 
 ### Which results are affected
 
-The policy accepts text/image sequences. Results within budget, `read`, blocked decisions, value replacements, and other block types pass through. Text-only nested results are bounded only in their log copies. Provider or tool limits applied before this policy cannot be recovered here.
+The policy accepts text/image sequences. Results within budget, `read`, blocked decisions, value replacements, and other block types pass through. Provider or tool limits applied before this policy cannot be recovered here.
 
 ### Best-effort failure behavior
 
 A missing owner or spill backend, failed storage, missing route image pricing, or unavailable execution-world image path logs a warning and keeps the original content. The policy never substitutes an unreadable path for an image.
-
-### The durable log copy
-
-PTC programs receive complete canonical values. Image-bearing sub-results are bounded before forwarding to the model; when every image is omitted, the model still receives the retained text and recovery notice. The dispatch log uses the same retained content. Text-only sub-call logs, including `read`, are bounded asynchronously without delaying program values.
 
 -----
 
@@ -82,9 +78,9 @@ This section explains the design decisions behind the policy; the observable beh
 
 The pure retention function selects ordered content by cost; the plugin owns policy, recovery text, and storage calls. Text uses the existing token-meter estimate. Images use the active route's `imageRequestPricing`, including descriptor text. DeepSeek routes reuse the provider's image-dimension calculator. The budget is an estimate, not an exact tokenizer guarantee.
 
-### The two arms
+### The post-execute listener
 
-The prepended `tools/post-execute` listener delegates before bounding accepted content. `tools/ptc-dispatch-log` shares the same helper.
+The prepended `tools/post-execute` listener delegates before bounding accepted content.
 
 <a id="shared-notice-ownership"></a>
 ### Shared notice ownership
@@ -95,7 +91,7 @@ The browser-safe `./notice` entry owns `formatSpillNotice(omitted, ref, images)`
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `Config` validation, the two waterfall listeners, the shared replacement helper |
+| [`src/index.ts`](src/index.ts) | Plugin entry: `Config` validation, the post-execute listener, the shared replacement helper |
 | [`src/notice.ts`](src/notice.ts) | Browser-safe notice formatting and recognition, published as `./notice` |
 | [`src/retention.ts`](src/retention.ts) | Pure ordered text/image head-tail retention |
 

@@ -18,8 +18,8 @@
   en: 0882d4056c45aa75
   zh: fcee78e9845b78b3
 /deepseek-ai-dsh-session/use-this-package/create-and-inspect-sessions:
-  en: 6c91be90723ef3f3
-  zh: 40c13b794c3cd793
+  en: e1f36157bc25d794
+  zh: 98b44cd9c7dead7c
 /deepseek-ai-dsh-session/use-this-package/validate-a-log-and-build-a-header:
   en: 726f85dae1bc50a6
   zh: d6904368dfc45ed6
@@ -27,11 +27,8 @@
   en: 4928d978b5babd72
   zh: 38e65aca870d208d
 /deepseek-ai-dsh-session/use-this-package/read-the-log:
-  en: c4bf3103b9762b6c
-  zh: 369c734bb20de2ea
-/deepseek-ai-dsh-session/use-this-package/write-experimental-plugin-records:
-  en: 002b8240caa0c57c
-  zh: e0954dd62913a944
+  en: 2b29cfeac7a2baa8
+  zh: b535b04dcbc29d3d
 /deepseek-ai-dsh-session/use-this-package/fork-a-session:
   en: 015f738db789b4b5
   zh: 062cac456cb744f5

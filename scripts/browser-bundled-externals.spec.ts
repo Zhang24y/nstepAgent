@@ -177,11 +177,10 @@ describe('browser dependency discovery', () => {
     write(root, 'apps/web/index.html', '<script type="module" src="./main.ts"></script>')
     write(root, 'apps/web/main.ts', 'import { output, lazy } from "@fixture/static"; console.log(output); void lazy()')
     write(root, 'apps/web/vite.config.ts', `
-      import { productWebBundleIsolation } from ${JSON.stringify(resolve(repositoryRoot, 'apps/web/product-isolation.ts').replaceAll('\\', '/'))}
       export default ({ mode }) => {
         if (mode !== 'production') throw new Error('notice discovery must use the production build mode')
         return {
-          plugins: [...productWebBundleIsolation(${JSON.stringify(root)}, ${JSON.stringify(app)}), {
+          plugins: [{
             name: 'fixture-bundler-engine',
             generateBundle() {
               const actual = typeof this.meta.rolldownVersion === 'string' ? 'Rolldown' : 'Rollup'

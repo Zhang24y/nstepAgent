@@ -53,7 +53,6 @@ const bashResult = (seq: number, callId: string, over?: Partial<ToolResultNode>)
     call,
     callTime: seq * 1_000 - 500,
     content: [{ type: 'text', text: 'total 2\ndemo.txt\n' }], isError: false,
-    subCalls: [],
     ...over,
   }
 }

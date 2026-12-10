@@ -190,7 +190,7 @@ describe('composer paste route', () => {
   })
 
   it('leaves a paste to an editable control on a page of another window', () => {
-    // A script-isolated plugin runs in its own window while the composer belongs to the page.
+    // The route listens on the card's own document, so a card of another window handles its pastes the same way.
     const frame = document.createElement('iframe')
     document.body.append(frame)
     const page = frame.contentDocument!

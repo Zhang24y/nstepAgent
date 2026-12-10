@@ -84,10 +84,10 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
   '@deepseek-ai/dsh-session': [
     'KNOWN_SESSION_EVENT_TYPES', 'SESSION_FORMAT_VERSION', 'Session', 'SessionId', 'SessionLogOffset',
     'SessionPreparation', 'SessionSeq', 'TOOL_NOT_STARTED', 'TOOL_OUTCOME_UNKNOWN', 'ToolCallRecovery',
-    'adoptSessionEvent', 'appendPluginRecord', 'buildForkSeed', 'canonicalHeader', 'decodeSeqRanges',
+    'adoptSessionEvent', 'buildForkSeed', 'canonicalHeader', 'decodeSeqRanges',
     'deriveEventMessage', 'encodeSeqRanges', 'foldRequestHeader', 'foldSurface', 'headerEquals',
     'interruptedTurnClosers', 'isAppendSurfaceEvent', 'isReplacementSurfaceEvent', 'isSurfaceEligibleType',
-    'isSurfaceEvent', 'pluginRecordOf', 'snapshotSessionEvent',
+    'isSurfaceEvent', 'snapshotSessionEvent',
     // SessionData v2 transition: temporary exemption until these values move to a subpath export.
     'buildSessionHeader', 'needsInheritedSeedMarker', 'validateSessionLog',
   ],
@@ -125,7 +125,6 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
   ],
   '@deepseek-ai/dsh-tool-call-timeout-policy': ['TOOL_TIMEOUT'],
   '@deepseek-ai/dsh-tool-registry-native': ['NativeToolRegistry'],
-  '@deepseek-ai/dsh-tool-registry-ptc': ['PtcToolRegistry', 'jsonSchemaToTs', 'renderToolsSdk'],
   '@deepseek-ai/dsh-tool-fs-search': [
     'GLOB_MAX_RESULTS', 'GLOB_VCS_EXCLUDES', 'GREP_MAX_LINE_BYTES', 'GREP_MAX_MATCHES', 'RAW_OUTPUT_MAX_BYTES',
     'SEARCH_GRACE_MS', 'SEARCH_META_MAX_BYTES', 'SEARCH_STDERR_MAX_BYTES', 'SEARCH_TIMEOUT_MS', 'applyGlobTool',
@@ -135,7 +134,7 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
     'toWorkdirRelative', 'trySaveFormattedResult',
   ],
   '@deepseek-ai/dsh-tools': [
-    'RUN_CODE_NAME', 'TOOL_ABORTED', 'TOOL_ABORTED_BEFORE_DISPATCH',
+    'TOOL_ABORTED', 'TOOL_ABORTED_BEFORE_DISPATCH',
     'assertSupportedJsonSchema', 'defineTool', 'isJsonSchemaRecord', 'isPlainJsonArray', 'isPlainJsonRecord',
     'parameterSchemaSpecToJsonSchema', 'projectToolSchema', 'validateArgs', 'validateJsonSchemaValue',
     'valueSchemaSpecToJsonSchema',

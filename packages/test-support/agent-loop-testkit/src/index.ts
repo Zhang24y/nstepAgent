@@ -17,7 +17,6 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { Config as SystemPromptConfig } from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import FsLocal from '@deepseek-ai/dsh-fs-local'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 
@@ -55,8 +54,6 @@ export interface AgentLoopTestDependenciesOptions {
   readonly workingDirectory?: boolean
   /** Configuration for the system-prompt registry. */
   readonly systemPrompt?: SystemPromptConfig
-  /** Configuration for the tool registry. */
-  readonly tools?: { mode?: 'native' | 'ptc'; maxParallelSubCalls?: number }
 }
 
 /**
@@ -84,8 +81,7 @@ export async function mountAgentLoopTestDependencies(
     await ctx.plugin(WorkingDirectory)
   }
   await ctx.plugin(ToolRuntime)
-  if (options.tools?.mode === 'ptc') await ctx.plugin(PtcToolRegistry, { ...options.tools.maxParallelSubCalls !== undefined ? { maxParallelSubCalls: options.tools.maxParallelSubCalls } : {} })
-  else await ctx.plugin(NativeToolRegistry)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
 }
 

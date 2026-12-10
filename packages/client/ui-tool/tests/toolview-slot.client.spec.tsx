@@ -60,7 +60,7 @@ const toolResult = (
     name: call?.name ?? '', args: call === null ? PartialArguments.EMPTY : PartialArguments.fromText(call.argsRaw),
     call,
     callTime: seq * 1_000 - 500,
-    content: [], isError: false, subCalls: [], ...over,
+    content: [], isError: false, ...over,
   }
 }
 

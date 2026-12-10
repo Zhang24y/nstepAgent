@@ -59,7 +59,7 @@ const running = (over?: Partial<StartedToolCall>): StartedToolCall => {
   const argsRaw = over?.argsRaw ?? ARGS
   return {
     phase: 'start' as const, args: PartialArguments.fromText(argsRaw), callId: 'c1', name: 'read', argsRaw,
-    turn: 1, step: 1, time: 1_000, subCalls: [], ...over,
+    turn: 1, step: 1, time: 1_000, ...over,
   }
 }
 
@@ -71,7 +71,7 @@ const settled = (over?: Partial<ToolResultNode>): ToolResultNode => {
     call,
     callTime: 1_000,
     content: [{ type: 'text', text: readContent() }], isError: false,
-    meta: readMeta(), subCalls: [], ...over,
+    meta: readMeta(), ...over,
   }
 }
 
@@ -122,14 +122,13 @@ describe('readCardModel', () => {
     expect(readCardModel(running())).toBeNull()
   })
 
-  it('returns null for missing calls, errors, malformed metadata/envelopes, unrelated tools, and children', () => {
+  it('returns null for missing calls, errors, malformed metadata/envelopes, and unrelated tools', () => {
     expect(readCardModel(settled({ call: null }))).toBeNull()
     expect(readCardModel(settled({ isError: true }))).toBeNull()
     expect(readCardModel(settled({ meta: undefined }))).toBeNull()
     expect(readCardModel(settled({ meta: { ...readMeta(), lines: [{ number: 0, text: 'bad' }] } }))).toBeNull()
     expect(readCardModel(settled({ content: [{ type: 'text', text: 'plain result' }] }))).toBeNull()
     expect(readCardModel(settled({ call: { name: 'echo', argsRaw: '{}' } }))).toBeNull()
-    expect(readCardModel(settled({ parentCallId: 'parent' }))).toBeNull()
   })
 
   it.each([

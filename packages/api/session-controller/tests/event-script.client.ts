@@ -78,24 +78,6 @@ export const ev = {
         }),
       },
     }),
-  codeDispatchStart: (seq: SessionSeq, parentCallId: string, n: number, name: string, args: unknown): SessionEvent =>
-    at(seq, {
-      type: 'tool/ptc-dispatch-start',
-      data: { rootCallId: parentCallId, parentCallId, subCallId: `${parentCallId}:ptc:${n}`, name, arguments: args },
-    }),
-  codeDispatch: (
-    seq: SessionSeq,
-    parentCallId: string,
-    n: number,
-    name: string,
-    args: unknown,
-    body: string,
-    isError = false,
-  ): SessionEvent =>
-    at(seq, {
-      type: 'tool/ptc-dispatch',
-      data: { rootCallId: parentCallId, parentCallId, subCallId: `${parentCallId}:ptc:${n}`, name, arguments: args, isError, content: text(body) },
-    }),
   stepEnd: (seq: SessionSeq, turn: number, step = 0): SessionEvent =>
     at(seq, { type: 'step/end', data: { turn, step } }),
   retry: (

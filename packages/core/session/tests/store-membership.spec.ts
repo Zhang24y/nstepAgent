@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import SessionStore, {
-  appendPluginRecord,
   Session,
   type SessionId,
   SessionLogOffset,
@@ -10,12 +9,6 @@ import SessionStore, {
 } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { brandString } from '@deepseek-ai/dsh-brand'
-
-declare module '@deepseek-ai/dsh-session/types' {
-  interface PluginRecordMap {
-    'plugin:test/store-membership': { value: number }
-  }
-}
 
 describe('Session store membership', () => {
   let ctx: Context
@@ -29,10 +22,8 @@ describe('Session store membership', () => {
     await ctx.fiber.dispose()
   })
 
-  it.each([
-    { name: 'events', append: (session: Session) => session.append('turn/start', { turn: 1 }) },
-    { name: 'plugin records', append: (session: Session) => appendPluginRecord(session, 'plugin:test/store-membership', { value: 1 }) },
-  ])('keeps independent $name local and adopts their history without replaying notifications', async ({ append }) => {
+  it('keeps independent events local and adopts their history without replaying notifications', async () => {
+    const append = (session: Session) => session.append('turn/start', { turn: 1 })
     const session = Session.create(brandString<SessionId>('independent'))
     const observed: SessionEvent[] = []
     let initialHistory: readonly SessionEvent[] | undefined
@@ -69,10 +60,8 @@ describe('Session store membership', () => {
     expect(session.seq).toBe(2)
   })
 
-  it.each([
-    { name: 'events', append: (session: Session) => session.append('turn/start', { turn: 1 }) },
-    { name: 'plugin records', append: (session: Session) => appendPluginRecord(session, 'plugin:test/store-membership', { value: 1 }) },
-  ])('allows $name only after creation announcement and before removal', async ({ append }) => {
+  it('allows events only after creation announcement and before removal', async () => {
+    const append = (session: Session) => session.append('turn/start', { turn: 1 })
     const session = ctx.sessions.prepare(brandString<SessionId>('membership'))
     const observed: SessionEvent[] = []
     ctx.on('session/event', (_session, event) => { observed.push(event) })
@@ -114,14 +103,11 @@ describe('Session store membership', () => {
     expect(session.seq).toBe(0)
   })
 
-  it.each(['events', 'plugin records'] as const)('rejects %s before reading payloads when writes are disabled', async (kind) => {
+  it('rejects events before reading payloads when writes are disabled', async () => {
     const session = ctx.sessions.prepare(brandString<SessionId>('unread-payload'))
     let reads = 0
     const read = (): number => { reads++; return 1 }
-    const append = (): void => {
-      if (kind === 'events') session.append('turn/start', { get turn() { return read() } })
-      else appendPluginRecord(session, 'plugin:test/store-membership', { get value() { return read() } })
-    }
+    const append = () => session.append('turn/start', { get turn() { return read() } })
 
     expect(append).toThrow('cannot append outside a SessionStore')
     const leave = ctx.effect(() => ctx.sessions.enter(session))
@@ -136,7 +122,7 @@ describe('Session store membership', () => {
     expect(session.seq).toBe(0)
   })
 
-  it.each(['events', 'plugin records'] as const)('rejects %s when reading the payload detaches the Session', (kind) => {
+  it('rejects events when reading the payload detaches the Session', () => {
     const session = ctx.sessions.prepare(brandString<SessionId>('payload-detach'))
     const detach = ctx.sessions.enter(session)
     ctx.effect(() => detach)
@@ -145,25 +131,21 @@ describe('Session store membership', () => {
     ctx.on('session/event', (_session, event) => { observed.push(event) })
     const read = (): number => { detach(); return 1 }
 
-    expect(() => {
-      if (kind === 'events') session.append('turn/start', { get turn() { return read() } })
-      else appendPluginRecord(session, 'plugin:test/store-membership', { get value() { return read() } })
-    }).toThrow('cannot append outside a SessionStore')
+    expect(() => session.append('turn/start', { get turn() { return read() } }))
+      .toThrow('cannot append outside a SessionStore')
     expect(ctx.sessions.get(session.id)).toBeUndefined()
     expect(session.seq).toBe(0)
     expect(observed).toEqual([])
   })
 
-  it.each(['events', 'plugin records'] as const)('rechecks %s after payload evaluation transfers an independent Session to a store', (kind) => {
+  it('rechecks events after payload evaluation transfers an independent Session to a store', () => {
     const session = Session.create(brandString<SessionId>('payload-adoption'))
     const read = (): number => {
       ctx.effect(() => ctx.sessions.enter(session))
       return 1
     }
-    expect(() => {
-      if (kind === 'events') session.append('turn/start', { get turn() { return read() } })
-      else appendPluginRecord(session, 'plugin:test/store-membership', { get value() { return read() } })
-    }).toThrow('cannot append before session/created completes')
+    expect(() => session.append('turn/start', { get turn() { return read() } }))
+      .toThrow('cannot append before session/created completes')
     expect(ctx.sessions.get(session.id)).toBe(session)
     expect(session.seq).toBe(0)
     ctx.sessions.announce(session)

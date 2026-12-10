@@ -78,12 +78,11 @@ describe('workspace Bundle discovery and product dependency closures', () => {
   it('allows scoped executors on both planes while retaining other plugin rows', () => {
     expect([...exclusivePlaneRowIds([{ insert: [
       { id: 'native', name: '@deepseek-ai/dsh-tool-registry-native' },
-      { id: 'ptc', name: '@deepseek-ai/dsh-tool-registry-ptc' },
       { id: 'tools', name: '@deepseek-ai/dsh-tools' },
       { id: 'group', name: 'cordis:group', group: true, config: [
-        { id: 'tool-registry-ptc', name: '@deepseek-ai/dsh-tool-fs' },
+        { id: 'tool-fs', name: '@deepseek-ai/dsh-tool-fs' },
       ] },
-    ] }])]).toEqual(['tools', 'group', 'tool-registry-ptc'])
+    ] }])]).toEqual(['tools', 'group', 'tool-fs'])
   })
 
   it('discovers a Bundle outside packages/bundle from its manifest declaration', () => {

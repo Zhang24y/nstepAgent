@@ -1,4 +1,4 @@
-/** Non-default package roles retained outside the experimental group. */
+/** Non-default package roles: packages that need no default runtime mount. */
 
 /** Product role that does not require a default runtime mount. */
 export type ProductPackageCategory = 'optional' | 'build' | 'test' | 'fixture' | 'web-distribution' | 'declarations'
@@ -8,7 +8,7 @@ export type ProductPackageCategory = 'optional' | 'build' | 'test' | 'fixture' |
  * packages and is not mounted by any shipped profile.
  */
 export interface ProductPackagePolicy {
-  /** Why this package remains outside the experimental group. */
+  /** Why this package needs no default runtime mount. */
   readonly reason: string
   /** The supported product role checked against its directory. */
   readonly category: ProductPackageCategory
@@ -34,13 +34,9 @@ export const PRODUCT_PACKAGE_POLICY: Readonly<Record<string, ProductPackagePolic
   'packages/llm/deepseek-llm-api-extensions': { category: 'fixture', reason: 'Request-extension seam the DeepSeek adapter declares.' },
   'packages/account/deepseek-auth': { category: 'fixture', reason: 'Request authentication the DeepSeek adapter declares.' },
   'packages/identity/anonymous-user-id': { category: 'fixture', reason: 'Anonymous user id the DeepSeek adapter sends in a request header.' },
-  'packages/core/tool-registry-ptc': { category: 'fixture', reason: 'PTC tool registry; spill-policy pulls its type declarations and no shipped profile mounts it.' },
-  'packages/ptc-runtime/ptc-runtime': { category: 'fixture', reason: 'Execution contract of the PTC tool registry.' },
-  'packages/ptc-runtime/ptc-runtime-node': { category: 'fixture', reason: 'Node runtime the spill-policy tests run PTC programs on.' },
   'packages/jobs/jobs': { category: 'optional', reason: 'Background-job registry; the bash and pwsh tools register background runs with it when a profile mounts it, and the nstep profile does not.' },
   'packages/jobs/jobs-local': { category: 'optional', reason: 'In-process owner of the background-job registry.' },
   'packages/jobs/tool-jobs': { category: 'optional', reason: 'The job_* tools that list, read and stop background jobs.' },
-  'packages/client/script-realm': { category: 'optional', reason: 'Script realm registry the Client module loader uses when a profile mounts it.' },
   'packages/util/package-manifest': { category: 'declarations', reason: 'Shared package metadata declarations have no runtime mount.' },
   'packages/client/config': { category: 'declarations', reason: 'Types of browser-synced plugin configuration; Client Modules implements them and plugins import them type-only.' },
 }

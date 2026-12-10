@@ -8,9 +8,8 @@ import type { ToolDefinition, ToolExecutionResult } from './contracts.ts'
 import type { ToolStep } from './step.ts'
 
 /**
- * A set of directly callable entries. Native registries expose their tools as
- * entries; a PTC registry exposes one program entry and calls its other tools
- * from programs. Registrations and inclusions return their exact disposers.
+ * A set of directly callable entries. A registry exposes its tools as entries.
+ * Registrations and inclusions return their exact disposers.
  * `ctx.tools.execute()` runs the entries of the selected root, so a registry
  * owns no batch execution of its entries.
  */
@@ -54,8 +53,8 @@ export interface ToolBatchInput {
   readonly signal: AbortSignal
   /**
    * Positive integer limiting how many concurrency-safe calls of this batch run
-   * at once; program call limits remain separate. Undefined allows
-   * `DEFAULT_MAX_PARALLEL_TOOL_CALLS` from `@deepseek-ai/dsh-tools/pipeline`.
+   * at once. Undefined allows `DEFAULT_MAX_PARALLEL_TOOL_CALLS` from
+   * `@deepseek-ai/dsh-tools/pipeline`.
    */
   readonly maxParallelToolCalls?: number
   /**
@@ -64,7 +63,7 @@ export interface ToolBatchInput {
    */
   readonly agent?: Agent
   /**
-   * Model step whose declarations admit the calls, including program calls.
+   * Model step whose declarations admit the calls.
    * A call whose current entry differs from the declared one fails as `UNKNOWN_TOOL`.
    * Undefined resolves the root's current entries.
    */
@@ -105,7 +104,7 @@ export class ToolBatchExecutionError extends Error {
 /** The selected root registry is missing or unloaded; another registry must not take its calls. */
 export class ToolRegistryUnavailableError extends HarnessError {
   constructor() {
-    super('The selected tool registry is unavailable. Load a native or PTC tool registry in this composition before running the agent.', 'TOOL_REGISTRY_UNAVAILABLE')
+    super('The selected tool registry is unavailable. Load the native tool registry in this composition before running the agent.', 'TOOL_REGISTRY_UNAVAILABLE')
     this.name = 'ToolRegistryUnavailableError'
   }
 }

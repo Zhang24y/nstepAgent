@@ -1,7 +1,7 @@
 import { Fragment, memo, useCallback, useMemo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  CodeBlock, DiffBlock, DisclosureRow, ReadBlock, SearchBlock,
+  DiffBlock, DisclosureRow, ReadBlock, SearchBlock,
   TerminalBlock, TextShimmer,
   diffTotals,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -14,7 +14,7 @@ import type { ImageCardModel } from '../models/image-card-model.ts'
 import { CHAT_SEARCH_MAX_LINES, type SearchCardModel } from '../models/search-card-model.ts'
 import { terminalBlockLabels, terminalExitLabel, type TerminalCardModel } from '../models/terminal-card-model.ts'
 import {
-  codeToolbarLabels, diffBlockLabels, readBlockLabels, searchBlockLabels,
+  diffBlockLabels, readBlockLabels, searchBlockLabels,
 } from '../models/primitive-labels.ts'
 import {
   FILE_TARGET_MOVE, FILE_TARGET_SEPARATOR, formatToolBody, type ToolRowFileTarget, type ToolRowState, type ToolRowVariant,
@@ -173,8 +173,8 @@ export const ToolRow = memo(function ToolRow({
   const expandable = state !== 'preparing' && (inputRaw !== null || outputText !== null || card !== null)
   const open = expanded && expandable
   const bodyText = useMemo(
-    () => open && card === null && inputRaw !== null ? formatToolBody(variant, inputRaw) : null,
-    [card, inputRaw, open, variant],
+    () => open && card === null && inputRaw !== null ? formatToolBody(inputRaw) : null,
+    [card, inputRaw, open],
   )
   const status = stateStatus(state, t)
   const running = state === 'running' || state === 'preparing'
@@ -206,9 +206,6 @@ export const ToolRow = memo(function ToolRow({
   const summaryLinkKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
   }, [])
-  // The code variant's program renders through CodeBlock (shiki), so only its
-  // output joins the IN/OUT card; every other variant's input does too.
-  const cardBody = variant === 'code' ? null : bodyText
   const collapsedContent = useMemo(() => summaryText !== '' && (
     /* An empty summary drops the separator with it (a row that is only
        its title shows no trailing dot). */
@@ -340,21 +337,15 @@ export const ToolRow = memo(function ToolRow({
                   ? <ToolDetails model={detailsBody} t={t} />
                   : (
                     <>
-                      {variant === 'code' && bodyText !== null && (
-                        <div className={css.bodyScroll}>
-                          <CodeBlock code={bodyText} lang="typescript" copyLabel={t('copy')} copiedLabel={t('copied')}
-                            toolbarLabels={codeToolbarLabels(t)} className={css.codeBody} />
-                        </div>
-                      )}
-                      {(cardBody !== null || outputText !== null) && (
+                      {(bodyText !== null || outputText !== null) && (
                         <div className={css.ioCard}>
-                          {cardBody !== null && (
+                          {bodyText !== null && (
                             <div className={css.ioSection}>
                               <span className={css.ioLabel}>{t('row.input')}</span>
-                              <span className={css.ioText}>{cardBody}</span>
+                              <span className={css.ioText}>{bodyText}</span>
                             </div>
                           )}
-                          {cardBody !== null && outputText !== null && (
+                          {bodyText !== null && outputText !== null && (
                             <span className={css.ioDivider} aria-hidden />
                           )}
                           {outputText !== null && (
@@ -373,7 +364,7 @@ export const ToolRow = memo(function ToolRow({
   ) : undefined, [
     open, detailsBody, terminalBody, terminalLabels, diffBody, diffLabels, readBody, readLabels,
     imageBody, searchBody, searchLabels, t,
-    variant, bodyText, cardBody, outputText, state,
+    bodyText, outputText, state,
   ])
   return (
     <div className={css.root} data-variant={variant} data-tool={toolName} data-state={state}>

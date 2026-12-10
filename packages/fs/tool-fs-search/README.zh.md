@@ -128,7 +128,7 @@ node tests/.dsh-build/glob-native.perf.mjs
 
 ### 两类预算、两类产物
 
-原始 stdout 与 stderr 是内部传输细节；工具始终把完整结果收集到内存中，只有内联页面设有上限。当调用产生超过内联上限的逻辑结果时，尽力而为的 spill 会把完整格式化预览保存到 spill 存储，页面携带其 locator；完整值不会进入模型上下文的分派则跳过 spill。spill 缺失或失败时保留内联页面，并报告完整结果无法保存——绝不会成为错误。收集与 spill 交接位于 `src/search-core.ts` 与 `src/presentation.ts`。
+原始 stdout 与 stderr 是内部传输细节；工具始终把完整结果收集到内存中，只有内联页面设有上限。当调用产生超过内联上限的逻辑结果时，尽力而为的 spill 会把完整格式化预览保存到 spill 存储，页面携带其 locator。spill 缺失或失败时保留内联页面，并报告完整结果无法保存——绝不会成为错误。收集与 spill 交接位于 `src/search-core.ts` 与 `src/presentation.ts`。
 
 </details>
 
@@ -155,7 +155,7 @@ node tests/.dsh-build/glob-native.perf.mjs
 
 #### 模型看到的内容
 
-每个段落都是该工具的 `guidance`，因此会在每个可以调用该工具的作用域中渲染，包括通过 `run_code` 暴露的 PTC 能力；限制该工具的作用域会略去其段落。grep 段落始终包含后续使用 read 的句子。工具 schema 描述仍是注册时的文本，不提及其他工具。
+每个段落都是该工具的 `guidance`，因此会在每个可以调用该工具的作用域中渲染；限制该工具的作用域会略去其段落。grep 段落始终包含后续使用 read 的句子。工具 schema 描述仍是注册时的文本，不提及其他工具。
 
 ##### Glob 指导
 

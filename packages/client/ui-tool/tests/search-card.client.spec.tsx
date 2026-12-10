@@ -67,7 +67,7 @@ const runningGrep = (over?: Partial<StartedToolCall>): StartedToolCall => {
   const argsRaw = over?.argsRaw ?? GREP_ARGS
   return {
     phase: 'start' as const, args: PartialArguments.fromText(argsRaw), callId: 'c1', name: 'grep', argsRaw,
-    turn: 1, step: 1, time: 1_000, subCalls: [], ...over,
+    turn: 1, step: 1, time: 1_000, ...over,
   }
 }
 
@@ -79,7 +79,7 @@ const settledGrep = (over?: Partial<ToolResultNode>): ToolResultNode => {
     call,
     callTime: 1_000,
     content: [{ type: 'text', text: 'a.ts\n  Line 12: const foo = 1' }], isError: false,
-    meta: matchesMeta(), subCalls: [], ...over,
+    meta: matchesMeta(), ...over,
   }
 }
 
@@ -91,7 +91,7 @@ const settledGlob = (over?: Partial<ToolResultNode>): ToolResultNode => {
     call,
     callTime: 1_000,
     content: [{ type: 'text', text: 'src/a.ts\nsrc/b.ts' }], isError: false,
-    meta: pathsMeta(), subCalls: [], ...over,
+    meta: pathsMeta(), ...over,
   }
 }
 
@@ -133,13 +133,12 @@ describe('searchCardModel', () => {
     })
   })
 
-  it('returns null for running, missing calls, errors, malformed args, unrelated tools, and children', () => {
+  it('returns null for running, missing calls, errors, malformed args, and unrelated tools', () => {
     expect(searchCardModel(runningGrep())).toBeNull()
     expect(searchCardModel(settledGrep({ call: null }))).toBeNull()
     expect(searchCardModel(settledGrep({ isError: true }))).toBeNull()
     expect(searchCardModel(settledGrep({ call: { name: 'grep', argsRaw: '{' } }))).toBeNull()
     expect(searchCardModel(settledGrep({ call: { name: 'echo', argsRaw: '{}' } }))).toBeNull()
-    expect(searchCardModel(settledGrep({ parentCallId: 'parent' }))).toBeNull()
   })
 
   it('returns null for metadata whose shape does not match the tool', () => {
@@ -321,14 +320,14 @@ describe('SearchRow keyed card', () => {
     // Missing metadata keeps a successful result on ToolRow's raw Output path.
     const view = render(<SearchRow {...rowProps(settledGrep({
       isError: false, meta: undefined,
-      content: [{ type: 'text', text: 'nested run_code output line' }],
+      content: [{ type: 'text', text: 'appended output line' }],
     }), 'grep')} />)
     expect(view.container.querySelector('[data-variant="search"]')?.getAttribute('data-state')).toBe('ok')
     expect(searchKindOf(view.container)).toBeNull()
     // Collapsed: the ok row shows its args summary, not the output text.
-    expect(view.queryByText('nested run_code output line')).toBeNull()
+    expect(view.queryByText('appended output line')).toBeNull()
     toggleRow(view)
-    expect(view.getByText('nested run_code output line')).toBeTruthy()
+    expect(view.getByText('appended output line')).toBeTruthy()
   })
 
   it('renders the recovery footer below the card when the search was capped', () => {

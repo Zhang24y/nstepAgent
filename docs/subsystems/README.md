@@ -30,7 +30,6 @@ One page per subsystem of the DeepSeek Harness: what it is, the data structures 
 | [shell.md](shell.md) | the shell executor seam: `ShellExecRequest`/`Spec`, `ShellRunResult`, background `ShellProcess` handles |
 | [subprocess.md](subprocess.md) | the subprocess seam: fully-explicit `SubprocessSpawnSpec`, offset-based output readers, unclassified `SubprocessOutcome`, and the managed `DSH_*` environment vocabulary |
 | [sandbox.md](sandbox.md) | per-session policy resolution and the process-confinement seam: file-effect modes, execution/provider policies, `ConfinedArgv`, enforcement and fail-closed errors |
-| [ptc-runtime.md](ptc-runtime.md) | the PTC execution seam: `PtcRunRequest`/`Result`, binding namespaces, captured logs, the `PtcRunFailure` taxonomy |
 | [browser-use.md](browser-use.md) | the learning agent's browser tools in the learner's ego lite browser, and where a link the learner opens goes |
 | [filesystem.md](filesystem.md) | the filesystem seam: `FsTarget`, read/write/edit outcomes, the `fs/*` policy events, `FsErrorCode` |
 | [skills.md](skills.md) | the skill registry: providers, `SkillSummary`/`SkillDefinition`, lookup options, and the bundled provider |

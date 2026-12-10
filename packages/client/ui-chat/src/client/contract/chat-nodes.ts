@@ -50,7 +50,7 @@ export type FinalAssistantChatData = AssistantChatData & {
   readonly finalNode: AssistantMessageNode
 }
 
-/** Root Tool row payload; the root lifecycle owns all recursive subcalls. */
+/** Root Tool row payload. */
 export interface ToolChatData {
   readonly root: ToolCallBlock
 }

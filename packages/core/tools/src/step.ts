@@ -1,4 +1,4 @@
-/** Entries one model step declared, shared by its direct calls and program calls. @module */
+/** Entries one model step declared. @module */
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolDefinition } from './contracts.ts'
 import type { ToolRegistry } from './registry.ts'
@@ -6,8 +6,7 @@ import { resolveToolList } from './entries.ts'
 
 /**
  * The root entries one model step declares to its model. Calls from that step
- * execute only the exact declared entries; a PTC registry also pins the
- * program bindings it declared for the step. Additions and replacements made
+ * execute only the exact declared entries. Additions and replacements made
  * while the model responds take effect in the next step; a declared tool that
  * is removed or withdrawn for the Agent fails the step's unstarted calls as
  * `UNKNOWN_TOOL`.

@@ -48,7 +48,7 @@ async function measure(): Promise<void> {
         await Promise.all(Array.from({ length: FILES_PER_DEPENDENCY }, (_, index) => writeFile(join(directory, `file-${index}.ts`), '')))
       }
     }
-    await mountAgentLoopTestDependencies(ctx, { workingDirectory: true, tools: { mode: 'native' } })
+    await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
     await ctx.plugin(LocalSubprocessRuntime)
     await ctx.plugin(search, { sampleOverCapGlobResults: true })
     const harness = await mountAgentLoopTestHarness(ctx)

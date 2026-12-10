@@ -17,7 +17,7 @@ interface ToolOutputDefinition {
   readonly schema: JsonSchemaNode
   /** Pure projection from validated arguments and value to Native/model content. */
   render(args: unknown, value: JsonValue): ContentBlock[]
-  /** Pure replayable presentation projection for native and nested calls. */
+  /** Pure replayable presentation projection that presenters and renderers read from the persisted result. */
   presentationMeta?(args: unknown, value: JsonValue): JsonValue
 }
 ```
@@ -114,11 +114,11 @@ interface ToolDefinition extends ToolSchema {
 /**
  * Literal system prompt section that `ctx.tools.register()` registers with a
  * tool and renders only while the viewing scope's registrations resolve the
- * tool's definition. Under the shipped Native and PTC roots that is while the
- * scope can call the tool directly or in programs, so a restriction or a
- * nearer same-name definition hides it. It keeps the prompt text that existing
- * tools had; adding guidance is discouraged, and a new tool puts what the
- * model needs into its description and parameter descriptions
+ * tool's definition. Under the native root that is while the scope can call
+ * the tool, so a restriction or a nearer same-name definition hides it. It
+ * keeps the prompt text that existing tools had; adding guidance is
+ * discouraged, and a new tool puts what the model needs into its description
+ * and parameter descriptions
  * ([rationale](../../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.md)).
  */
 interface ToolGuidance {
@@ -221,9 +221,8 @@ A `ToolRegistry` is a set of directly callable entries. Including a registry rea
 
 ```ts type-equiv
 /**
- * A set of directly callable entries. Native registries expose their tools as
- * entries; a PTC registry exposes one program entry and calls its other tools
- * from programs. Registrations and inclusions return their exact disposers.
+ * A set of directly callable entries. A registry exposes its tools as entries.
+ * Registrations and inclusions return their exact disposers.
  * `ctx.tools.execute()` runs the entries of the selected root, so a registry
  * owns no batch execution of its entries.
  */
@@ -262,11 +261,11 @@ interface ToolRegistry {
 }
 ```
 
-Each scope selects one **root** registry with `ctx.tools.setRoot()`, and `ctx.tools` routes to it. `ctx.tools.register()` and `include()` contribute to the calling scope; the contribution reaches the root that scope selects and every root selected below it, and roots that load later receive the contributions made before them. The nearest scope offering a name decides it, and a scope's restrictions apply to what it inherits; one scope offering two different definitions under one name, or an inclusion cycle, fails as `ToolCompositionError` (`INVALID_TOOL_COMPOSITION`). A registry lists every definition of a conflicting name, and only the place that decides the name fails on it: a nearer scope offering the name shadows the conflict, and a registration or inclusion fails only for the names it contributes. `ctx.tools.get()` and `getAll()` return the selected root's entries for the viewing scope. A native root offers every tool the scope sees as an entry; a PTC root binds them in programs and offers one entry, `run_code`, so under it `ctx.tools.getAll()` is `[run_code]`. The nearest root wins, and an unloaded root stays selected so lookups and calls fail as `ToolRegistryUnavailableError` (`TOOL_REGISTRY_UNAVAILABLE`) instead of reaching another root; a scope without any root fails the same way. A root must not include or read `ctx.tools`: `setRoot()` rejects such a root as `INVALID_TOOL_COMPOSITION`, and a root, or a registry the root includes, that reads it later fails the lookup or call that reaches the read the same way, while a registry included in `ctx.tools` that reads it fails as an inclusion cycle; a root selected again keeps its one inclusion of the registrations, and selecting or unloading a root emits `tools/change`.
+Each scope selects one **root** registry with `ctx.tools.setRoot()`, and `ctx.tools` routes to it. `ctx.tools.register()` and `include()` contribute to the calling scope; the contribution reaches the root that scope selects and every root selected below it, and roots that load later receive the contributions made before them. The nearest scope offering a name decides it, and a scope's restrictions apply to what it inherits; one scope offering two different definitions under one name, or an inclusion cycle, fails as `ToolCompositionError` (`INVALID_TOOL_COMPOSITION`). A registry lists every definition of a conflicting name, and only the place that decides the name fails on it: a nearer scope offering the name shadows the conflict, and a registration or inclusion fails only for the names it contributes. `ctx.tools.get()` and `getAll()` return the selected root's entries for the viewing scope. The native root offers every tool the scope sees as an entry. The nearest root wins, and an unloaded root stays selected so lookups and calls fail as `ToolRegistryUnavailableError` (`TOOL_REGISTRY_UNAVAILABLE`) instead of reaching another root; a scope without any root fails the same way. A root must not include or read `ctx.tools`: `setRoot()` rejects such a root as `INVALID_TOOL_COMPOSITION`, and a root, or a registry the root includes, that reads it later fails the lookup or call that reaches the read the same way, while a registry included in `ctx.tools` that reads it fails as an inclusion cycle; a root selected again keeps its one inclusion of the registrations, and selecting or unloading a root emits `tools/change`.
 
-A tool section that is shown only while its tool is available is the definition's `guidance`; the filesystem and search sections are. `ctx.tools.register()` registers it in the same effect as the tool and renders it only while the viewing scope's registrations resolve that definition, which under the shipped Native and PTC roots means while the scope can call the tool directly or in programs, so a restriction or a nearer same-name definition hides it. Tools naming one `section` share it and must declare the same guidance, because the latest registration in the nearest registering scope decides it. Other tool sections, such as `tool:bash`, stay when their tool is restricted ([limitations](../../packages/core/tools/README.md#known-limitations-and-deferred-work)). New guidance is discouraged; a tool describes itself in its schema ([rationale](../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.md)). Guidance may mention another plugin's tool without checking whether it is registered.
+A tool section that is shown only while its tool is available is the definition's `guidance`; the filesystem and search sections are. `ctx.tools.register()` registers it in the same effect as the tool and renders it only while the viewing scope's registrations resolve that definition, which under the native root means while the scope can call the tool, so a restriction or a nearer same-name definition hides it. Tools naming one `section` share it and must declare the same guidance, because the latest registration in the nearest registering scope decides it. Other tool sections, such as `tool:bash`, stay when their tool is restricted ([limitations](../../packages/core/tools/README.md#known-limitations-and-deferred-work)). New guidance is discouraged; a tool describes itself in its schema ([rationale](../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.md)). Guidance may mention another plugin's tool without checking whether it is registered.
 
-Before each model step, AgentLoop captures `ctx.tools.getAll(agent)` as a `ToolStep`. The step's prompt declares those entries; its batch and nested program calls execute only them, and a PTC root pins the bindings it declares for the step. Calls to a same-name replacement or to a tool added while the model responds therefore fail as `UNKNOWN_TOOL` until the next step, and so do calls to a declared tool that its provider removes or withdraws for the Agent. A model-direct call to a tool the root binds only in programs fails as `UNKNOWN_TOOL` before `tools/pre-execute`, approval, guards, and execution wrappers, and the message names the entries the step can call, so the model sees the program entry. Dispatch runs exactly the definition captured when the call was prepared. Providers that offer a tool to individual Agents include an `AgentToolRegistry` and call `set(agent, names)` when the Agent's state changes; a step captures the tools set before it starts.
+Before each model step, AgentLoop captures `ctx.tools.getAll(agent)` as a `ToolStep`. The step's prompt declares those entries; its batch executes only them. Calls to a same-name replacement or to a tool added while the model responds therefore fail as `UNKNOWN_TOOL` until the next step, and so do calls to a declared tool that its provider removes or withdraws for the Agent. Dispatch runs exactly the definition captured when the call was prepared. Providers that offer a tool to individual Agents include an `AgentToolRegistry` and call `set(agent, names)` when the Agent's state changes; a step captures the tools set before it starts.
 
 `ctx.tools.execute()` runs a complete raw model-call batch against the entries of the Agent's selected root, or the deployment root for a standalone call; an accepted batch settles through the root it started with even if that root unloads. Each execution record carries the `definition` its call resolved, so policies read the definition instead of looking the name up again. A composition failure fails only its call. One met while the call is prepared fails it before policy; dispatch repeats the lookup, so one first met there fails the call after `tools/pre-execute`, approval, guards, and `tools/execute` wrappers, and `tools/post-execute` sees it. Either way the result tells the model the tool is misconfigured, and the deployment log records the failure's message, which names the conflicting definitions when the failure is an ambiguity. `agent` is absent for standalone service calls; `log` is absent for programmatic calls outside a model step, such as initialization hooks. An Agent without `log` still scopes tool access but produces no root call/result events. Tool-owned events may still use its Session.
 
@@ -277,8 +276,8 @@ interface ToolBatchInput {
   readonly signal: AbortSignal
   /**
    * Positive integer limiting how many concurrency-safe calls of this batch run
-   * at once; program call limits remain separate. Undefined allows
-   * `DEFAULT_MAX_PARALLEL_TOOL_CALLS` from `@deepseek-ai/dsh-tools/pipeline`.
+   * at once. Undefined allows `DEFAULT_MAX_PARALLEL_TOOL_CALLS` from
+   * `@deepseek-ai/dsh-tools/pipeline`.
    */
   readonly maxParallelToolCalls?: number
   /**
@@ -287,7 +286,7 @@ interface ToolBatchInput {
    */
   readonly agent?: Agent
   /**
-   * Model step whose declarations admit the calls, including program calls.
+   * Model step whose declarations admit the calls.
    * A call whose current entry differs from the declared one fails as `UNKNOWN_TOOL`.
    * Undefined resolves the root's current entries.
    */
@@ -324,7 +323,7 @@ interface ToolBatchResult {
 
 ## Execution: extensible waterfalls plus monotonic policy
 
-`ctx.tools.execute()` and the PTC registry's program calls pass parsed `ToolExecutionInput` values to the shared `ToolExecutionPipeline`. The pipeline owns argument snapshots, execution identities, policy waterfalls, dispatch, and final-result notification, returning one `ToolExecutionResult` per invocation. The public `ToolRegistry` has no batch execution: `ctx.tools.execute()` runs model-direct batches through the entries of the selected root, and a PTC registry runs its programs' calls through its own pipeline.
+`ctx.tools.execute()` passes parsed `ToolExecutionInput` values to the shared `ToolExecutionPipeline`. The pipeline owns argument snapshots, execution identities, policy waterfalls, dispatch, and final-result notification, returning one `ToolExecutionResult` per invocation. The public `ToolRegistry` has no batch execution: `ctx.tools.execute()` runs batches through the entries of the selected root.
 
 ```ts type-equiv
 /** Opaque call identity that permits correlation without exposing mutable execution state. */
@@ -340,38 +339,27 @@ type ToolExecutionToken = symbol & { readonly [toolExecutionTokenBrand]: true }
 interface ToolExecutionInput {
   readonly callId: ToolCallId
   /**
-   * Root model-requested call owning this execution tree. Callers omit it for
-   * a root execution; nested dispatchers propagate the enclosing value.
+   * Root model-requested call owning this execution. Callers omit it for a
+   * model-requested call; a caller that runs a call on behalf of another call
+   * passes that call's id.
    */
   readonly rootCallId?: ToolCallId
   readonly name: string
-  /** Binding-time tool schema for a PTC inner call; frozen by its producer and never logged. */
-  readonly schema?: ToolSchema
   /** Losslessly JSON-serializable parsed arguments (tools validate their own schema). */
   readonly arguments: unknown
   /** The agent on whose behalf the call runs (set by the agent loop). */
   readonly agent?: Agent
   /**
-   * Model step whose declarations admit this call and its nested program calls.
+   * Model step whose declarations admit this call.
    * A call outside a model step omits it and resolves the registry's current entries.
    */
   readonly toolStep?: ToolStep
-  /**
-   * Opaque token of the enclosing program execution, when one exists. A PTC
-   * registry sets this on program calls so commit-style observers can wait for
-   * the outer program outcome without receiving its live mutable execution.
-   * The token also marks the call as a program call rather than a model-direct
-   * call: `ctx.tools.execute()` runs only model-direct calls, and one naming a
-   * tool that the selected root offers only inside programs fails as
-   * `UNKNOWN_TOOL` before the policy pipeline.
-   */
-  readonly parent?: ToolExecutionToken
   /** Required caller-owned cancellation for this invocation. */
   readonly signal: AbortSignal
 }
 ```
 
-A tool body receives the runtime extension. `deferContext()` attaches context to the execution's own result — the composite-tool nested-dispatch channel, also usable by a leaf tool minting a plugin-sourced instruction — without injecting inside the still-open outer call.
+A tool body receives the runtime extension. `deferContext()` attaches context to the execution's own result, for a composite tool or a leaf tool minting a plugin-sourced instruction, without injecting inside the still-open outer call.
 
 ```ts type-equiv
 /**
@@ -414,34 +402,6 @@ type ToolExecutionMode =
   | { kind: 'exclusive' }
 ```
 
-PTC bindings freeze their ToolSchema at construction and pass it through the scheduler into `ToolExecution.schema`; it is transient execution metadata. Before policy, each actually started sub-dispatch records only pairing ids, name, and normalized arguments. Neither start nor settle events serialize description, parameters, or schema. The bridge later exposes the settled call to the `tools/ptc-dispatch-log` waterfall, which may change the durable content copy while preserving the program value, model-visible outer result, and structured failure identity:
-
-```ts type-equiv
-/**
- * One settled `run_code` sub-dispatch about to be logged, as seen by the
- * `tools/ptc-dispatch-log` waterfall: the parent execution (session owner,
- * outer call identity), the sub-call identity, and the outcome whose durable
- * copy a listener may reshape. `content` is the RENDERED result projection
- * (what a native `tool/result` would carry) — the program itself received
- * the structured `value` (or just the error message on failure); only the
- * `tool/ptc-dispatch` event's copy changes.
- */
-interface PtcDispatchLog {
-  /** The outer `run_code` execution. */
-  readonly exec: ToolExecution
-  /** The calling agent (the scope routing key and the spill owner), when the outer call has one. */
-  readonly agent?: Agent
-  /** Opaque sub-call id; new calls use `<parent>:ptc:<n>`. */
-  readonly subCallId: ToolCallId
-  /** The dispatched sub-tool name. */
-  readonly name: string
-  /** Whether the sub-call settled as an error. */
-  readonly isError: boolean
-  /** The sub-call's complete model-facing content (the settle event's default payload). */
-  readonly content: ContentBlock[]
-}
-```
-
 ```ts type-equiv
 /**
  * One pending tool call inside the executor pipeline. Parsed arguments cross
@@ -451,9 +411,9 @@ interface PtcDispatchLog {
  * observers run.
  */
 interface ToolExecution extends ToolExecutionInput {
-  /** Root model-requested call, resolved for every root and nested execution. */
+  /** Root model-requested call: the input's `rootCallId`, or its `callId` when the caller omits it. */
   readonly rootCallId: ToolCallId
-  /** Executor-assigned identity shared with nested calls only as their opaque `parent` token. */
+  /** Executor-assigned opaque identity of this execution. */
   readonly token: ToolExecutionToken
   /**
    * The definition the registry resolved for this call, captured before policy
@@ -478,7 +438,7 @@ interface ToolDispatchExecution extends Omit<ToolExecution, 'signal'> {
 }
 ```
 
-`ToolExecutionToken` is an opaque runtime `Symbol` used only for identity comparison. Before policy, `execute()` materializes and freezes arguments, rejects non-JSON input, and assigns the token. Identity fields, the required caller signal, and the optional parent token remain readonly. A `ToolDispatchExecution` wrapper may replace but not remove the signal; the registry re-fuses the caller signal before invoking the body. Final observers receive the frozen execution identity.
+`ToolExecutionToken` is an opaque runtime `Symbol` used only for identity comparison. Before policy, `execute()` materializes and freezes arguments, rejects non-JSON input, and assigns the token. Identity fields and the required caller signal remain readonly. A `ToolDispatchExecution` wrapper may replace but not remove the signal; the registry re-fuses the caller signal before invoking the body. Final observers receive the frozen execution identity.
 
 A `ToolGuard` is scope-aware final pre-dispatch policy. Its return type deliberately has no allow result: `undefined` preserves the waterfall decision, while a returned reason or `ToolGuardDenial` can only reduce permission, so a later listener cannot undo it. A denial's optional `info` becomes the failed result's structured error identity.
 
@@ -557,9 +517,9 @@ interface ToolErrorInfo {
 }
 ```
 
-The result carries only the outcome. Call identity remains on the immutable `ToolExecution` that accompanies it through every hook and on the durable `tool/call` / `tool/result` session events, so wrappers cannot create a second, disagreeing identity. The canonical `value` is execution-local: the loop persists only `content`, `error`, and `meta`, while `tool/ptc-dispatch` stores the sub-call's rendered `content`, `isError`, optional structured `error`, and presentation `meta`. Replay reproduces presentation but cannot reconstruct canonical intermediate values. Optional `ToolErrorInfo.reason` retains raw user-facing detail without adding it to model-facing content. The registry sets `info` from a thrown `HarnessError` (its `name` and `code`), from a pre-execute `deny` that supplies it, and on its own cancellation results (`AbortError` with `ABORTED` or `ABORTED_BEFORE_DISPATCH`); when a started body throws the signal's reason or an `Error` named `AbortError` after cancellation, the result keeps that message and carries `AbortError` with `ABORTED`, and a `tools/execute` wrapper that throws such a value after caller cancellation gets the same identity, with `ABORTED_BEFORE_DISPATCH` when the body never started; a `tools/execute` wrapper may also return a result with `info`, such as the timeout policy's `TOOL_TIMEOUT`. An `ask` that approval does not grant becomes a denial with the name `ApprovalError`, which identifies the registry's denial and is not a thrown class, and `APPROVAL_REJECTED`, `APPROVAL_CANCELLED`, or `APPROVAL_UNAVAILABLE`. A guard denial or post-execute block carries `info` only when it supplies one; any other thrown value produces an `error` without `info`.
+The result carries only the outcome. Call identity remains on the immutable `ToolExecution` that accompanies it through every hook and on the durable `tool/call` / `tool/result` session events, so wrappers cannot create a second, disagreeing identity. The canonical `value` is execution-local: the loop persists only `content`, `error`, and `meta`. Replay reproduces presentation but cannot reconstruct canonical intermediate values. Optional `ToolErrorInfo.reason` retains raw user-facing detail without adding it to model-facing content. The registry sets `info` from a thrown `HarnessError` (its `name` and `code`), from a pre-execute `deny` that supplies it, and on its own cancellation results (`AbortError` with `ABORTED` or `ABORTED_BEFORE_DISPATCH`); when a started body throws the signal's reason or an `Error` named `AbortError` after cancellation, the result keeps that message and carries `AbortError` with `ABORTED`, and a `tools/execute` wrapper that throws such a value after caller cancellation gets the same identity, with `ABORTED_BEFORE_DISPATCH` when the body never started; a `tools/execute` wrapper may also return a result with `info`, such as the timeout policy's `TOOL_TIMEOUT`. An `ask` that approval does not grant becomes a denial with the name `ApprovalError`, which identifies the registry's denial and is not a thrown class, and `APPROVAL_REJECTED`, `APPROVAL_CANCELLED`, or `APPROVAL_UNAVAILABLE`. A guard denial or post-execute block carries `info` only when it supplies one; any other thrown value produces an `error` without `info`.
 
-On success the registry snapshots and validates the body value, freezes it, and invokes the pure renderer plus the optional presentation metadata projector for native and nested calls. It separately materializes the durable presentation fields immediately before `tools/result`; an invalid value, renderer/projector failure, or non-JSON presentation becomes a JSON-safe `isError`. The final live observer therefore sees the exact execution-local value beside fields safe for the later durable append.
+On success the registry snapshots and validates the body value, freezes it, and invokes the pure renderer plus the optional presentation metadata projector. It separately materializes the durable presentation fields immediately before `tools/result`; an invalid value, renderer/projector failure, or non-JSON presentation becomes a JSON-safe `isError`. The final live observer therefore sees the exact execution-local value beside fields safe for the later durable append.
 
 Before final content, the registry materializes the candidate result; a failure in content, structured error, additional context, or presentation metadata becomes a JSON-safe `isError` result that still reaches `finalizeContent`. The registry invokes that callback exactly once, then materializes and freezes the accepted result immediately before `tools/result`, so the observed live outcome is safe for the later durable `tool/result` append.
 
@@ -674,17 +634,16 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.tools` — `ToolsService`
 
-`ctx.tools`: routes scoped tool contributions to the root registry each scope selects, answers lookups and dispatch from that root, and applies scoped restrictions and guards. A root receives the registrations its scope sees when it is selected; a native root offers them as model entries, and a PTC root binds them in programs.
+`ctx.tools`: routes scoped tool contributions to the root registry each scope selects, answers lookups and dispatch from that root, and applies scoped restrictions and guards. A root receives the registrations its scope sees when it is selected; the native root offers them as model entries.
 
 ```ts cordis-catalog
 /**
  * Register in the calling scope. The tool reaches the root the scope
- * selects and the roots its descendant scopes select: a native root offers
- * it as an entry, a PTC root binds it in programs. Nearer scopes shadow
- * farther ones; duplicates within one scope, a name an inclusion in the
- * scope already offers, and the reserved `run_code` name fail. A tool's
- * `guidance` registers its system prompt section in the same effect; the
- * section renders while the viewing scope's registrations resolve the tool.
+ * selects and the roots its descendant scopes select, which offer it as an
+ * entry. Nearer scopes shadow farther ones; duplicates within one scope and
+ * a name an inclusion in the scope already offers fail. A tool's `guidance`
+ * registers its system prompt section in the same effect; the section
+ * renders while the viewing scope's registrations resolve the tool.
  * @param tool - tool schema, execution, and optional finalization, presentation, or guidance.
  * @returns the exact disposer that unregisters the tool and its guidance.
  * @throws ToolCompositionError when the scope's inclusions already offer another definition with the name.
@@ -712,13 +671,13 @@ include(registry: Pick<ToolRegistry, 'get' | 'getAll'>): () => void
  * scope can deny a tool before anything offers it.
  * @param filter - inherited-tool mask: `allow` (keep only) and/or `deny` (remove).
  * @returns the exact disposer that lifts this restriction.
- * @throws Error when the context is unscoped, the filter is empty, a name is `run_code`, or an `allow` name is not inherited.
+ * @throws Error when the context is unscoped, the filter is empty, or an `allow` name is not inherited.
  */
 restrict(filter: ToolRestriction): () => void
 
 /**
- * Resolve one entry of the root a scope selects: a native root resolves the
- * scope's registrations, a PTC root only its program entry.
+ * Resolve one entry of the root a scope selects: the native root resolves
+ * the scope's registrations.
  * @param name - entry name.
  * @param scope - the viewing scope (the agent); omitted reads the root the unscoped context selects.
  * @returns the root's entry, or undefined when the root has none with that name.
@@ -730,8 +689,8 @@ get(name: string, scope?: ScopeKey): ToolDefinition | undefined
 
 /**
  * List the entries of the root a scope selects, which its model steps
- * declare: a native root lists the scope's registrations after shadowing and
- * restrictions, a PTC root only its program entry.
+ * declare: the native root lists the scope's registrations after shadowing
+ * and restrictions.
  * @param scope - the viewing scope (the agent); omitted reads the root the unscoped context selects.
  * @returns the root's entries.
  * @throws ToolRegistryUnavailableError when the scope's selected root is missing or unloaded.
@@ -767,11 +726,7 @@ setRoot(registry: ToolRegistry): () => void
  * Execute a complete batch of calls to the entries of the root the Agent
  * selects, or the unscoped context's root for a standalone call. Each call runs the entry the root
  * resolves for the Agent; with a model step, only the exact entry the step
- * declared, and any other call fails as `UNKNOWN_TOOL`. A call naming a
- * tool the Agent can reach only from the root's entries, such as a program
- * binding, fails as `UNKNOWN_TOOL` before `tools/pre-execute`, approval,
- * guards, and execution wrappers, and its message names the entries the
- * Agent can call directly. An accepted batch settles through the root it
+ * declared, and any other call fails as `UNKNOWN_TOOL`. An accepted batch settles through the root it
  * started with even if that root unloads. With log, root call/result events are committed to
  * the Agent's Session; without log, they are omitted. One outcome is
  * returned per input call in input order, including skipped calls on abort,
@@ -905,33 +860,6 @@ Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow; `cance
 Types: [Scoped](scope.md)
 
 Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
-
-<a id="toolsptc-dispatch-log--waterfall"></a>
-
-#### `tools/ptc-dispatch-log` — waterfall
-
-Allow a listener to replace content in the DURABLE LOG COPY of one `run_code` sub-dispatch outcome before the bridge appends its `tool/ptc-dispatch` event. `next()` keeps the content unchanged; a listener may return replacement blocks (e.g. the spill policy's preview + locator for an oversized text result). Only the logged copy is affected — the program already received the complete value, and the model sees neither. A throwing listener is contained: the bridge falls back to logging the original settled content. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's dispatches.
-
-```ts cordis-catalog
-/**
- * Allow a listener to replace content in the DURABLE LOG COPY of one
- * `run_code` sub-dispatch outcome before the bridge appends its
- * `tool/ptc-dispatch` event. `next()` keeps the
- * content unchanged; a listener may return replacement blocks (e.g. the
- * spill policy's preview + locator for an oversized text result). Only the
- * logged copy is affected — the program already received the complete
- * value, and the model sees neither. A throwing listener is contained:
- * the bridge falls back to logging the original settled content.
- * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's dispatches.
- * @param dispatch - the parent execution, sub-call identity, and the settled content to log.
- * @mode waterfall
- */
-'tools/ptc-dispatch-log'(this: Scoped<ToolsService>, dispatch: PtcDispatchLog, next: () => Promise<ContentBlock[]>): Promise<ContentBlock[]>
-```
-
-Types: [ContentBlock](llm-streaming.md) · [Scoped](scope.md)
-
-Source: [`packages/core/tool-registry-ptc/src/runtime-types.ts`](../../packages/core/tool-registry-ptc/src/runtime-types.ts)
 
 <a id="toolsresult--emit"></a>
 

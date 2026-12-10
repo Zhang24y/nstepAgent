@@ -52,12 +52,11 @@ export function defineContentToolFixture<const S extends ParameterSchemaSpec>(
 }
 
 /**
- * Exercise invocation stages directly, preserving parsed and nested test inputs.
+ * Exercise invocation stages directly, preserving parsed test inputs.
  * The call resolves the entry `ctx.tools.get()` returns, so the context needs a
- * selected root; a PTC root resolves only its program entry. Use
- * executeModelToolFixture for a complete single-call batch.
+ * selected root. Use executeModelToolFixture for a complete single-call batch.
  * @param ctx - context owning the tool definitions, the selected root, and execution policy.
- * @param input - parsed invocation, including nested identity when testing a composite.
+ * @param input - parsed invocation.
  * @returns the settled capability result.
  * @internal
  */
@@ -71,11 +70,10 @@ export async function executeToolFixture(ctx: Context, input: ToolExecutionInput
 }
 
 /**
- * Exercise invocation stages for one known definition without a registry lookup,
- * such as a program binding under a PTC root, which `ctx.tools.get()` does not resolve.
+ * Exercise invocation stages for one known definition without a registry lookup.
  * @param ctx - context owning the execution policy.
  * @param definition - the definition the call runs when its name matches.
- * @param input - parsed invocation, including nested identity when testing a composite.
+ * @param input - parsed invocation.
  * @returns the settled capability result.
  * @internal
  */
@@ -117,25 +115,17 @@ export async function executeModelToolFixture(
   return outcome.result
 }
 
-/** The parts of a prompt assembly that name the tools one model step can call. */
+/** The tools one prompt assembly declares for a model step. */
 export interface StepToolAssembly {
   readonly tools: readonly { readonly name: string }[]
-  readonly sections: readonly { readonly name: string; readonly text: string }[]
 }
 
 /**
- * List the tools one assembled model step can call: its declared entries, or,
- * when the step declares a PTC program entry, the bindings its `tools:sdk`
- * section declares in `ToolArgsMap`.
+ * List the names of the tools one assembled model step can call.
  * @param assembly - prompt assembly of a step captured with `ToolStep.capture()`.
  * @returns tool names, sorted.
  * @internal
  */
 export function stepToolNames(assembly: StepToolAssembly): string[] {
-  const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-  if (sdk === '') return assembly.tools.map(tool => tool.name).sort()
-  const members = /^interface ToolArgsMap \{\n([\s\S]*?)\n\}$/mu.exec(sdk)?.[1] ?? ''
-  return [...members.matchAll(/^ {2}("(?:[^"\\]|\\.)*"|[A-Za-z_$][\w$]*)\??: /gmu)]
-    .map(([, key = '']) => key.startsWith('"') ? JSON.parse(key) as string : key)
-    .sort()
+  return assembly.tools.map(tool => tool.name).sort()
 }

@@ -133,7 +133,6 @@ const processBoundTests = [
   'packages/subprocess/subprocess-local/tests/spawn.spec.ts',
   'packages/llm/llm-pi-ai/tests/adapter.spec.ts',
   'packages/boot/app-boot/tests/app-boot.spec.ts',
-  'packages/ptc-runtime/ptc-runtime-node/tests/imports.spec.ts',
 ]
 
 // These client entries statically import their generated `./remote` contribution, which exists
@@ -217,9 +216,6 @@ export default defineConfig({
         'packages/*/*/src/types.ts',
         'packages/*/*/src/bin.ts',
         'packages/*/*/src/worker.ts',
-        // The built Node entry invokes the independently covered process bootstrap through fd 7.
-        'packages/ptc-runtime/ptc-runtime-node/src/process-entry.ts',
-        'packages/ptc-runtime/ptc-runtime-node/src/persistent-process-entry.ts',
         // A killed executable lint-contract test can leave a non-product source probe behind.
         'packages/*/*/src/oxlint-contract-*.ts',
         // Client/web UI files whose remaining branches need a browser-grade

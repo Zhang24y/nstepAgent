@@ -10,8 +10,6 @@ import type { JsonSchemaNode } from './json-schema.ts'
 import type { ToolCallView, ToolResultView } from './presentation.ts'
 import type { ToolStep } from './step.ts'
 
-/** Reserved model-facing program transport name. */
-export const RUN_CODE_NAME = 'run_code'
 declare const toolExecutionTokenBrand: unique symbol
 
 /** Tool-owned canonical output contract used after the body returns a JSON value. */
@@ -20,18 +18,18 @@ export interface ToolOutputDefinition {
   readonly schema: JsonSchemaNode
   /** Pure projection from validated arguments and value to Native/model content. */
   render(args: unknown, value: JsonValue): ContentBlock[]
-  /** Pure replayable presentation projection for native and nested calls. */
+  /** Pure replayable presentation projection that presenters and renderers read from the persisted result. */
   presentationMeta?(args: unknown, value: JsonValue): JsonValue
 }
 
 /**
  * Literal system prompt section that `ctx.tools.register()` registers with a
  * tool and renders only while the viewing scope's registrations resolve the
- * tool's definition. Under the shipped Native and PTC roots that is while the
- * scope can call the tool directly or in programs, so a restriction or a
- * nearer same-name definition hides it. It keeps the prompt text that existing
- * tools had; adding guidance is discouraged, and a new tool puts what the
- * model needs into its description and parameter descriptions
+ * tool's definition. Under the native root that is while the scope can call
+ * the tool, so a restriction or a nearer same-name definition hides it. It
+ * keeps the prompt text that existing tools had; adding guidance is
+ * discouraged, and a new tool puts what the model needs into its description
+ * and parameter descriptions
  * ([rationale](../../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.md)).
  */
 export interface ToolGuidance {
@@ -160,9 +158,8 @@ export interface ToolResult {
   isError: boolean
   /**
    * The tool-private presentation payload projected by its output declaration.
-   * It is persisted on `tool/result` or `tool/ptc-dispatch` for Host presenters
-   * and Client renderers to narrow independently. Absent when the tool
-   * declared no projector.
+   * It is persisted on `tool/result` for Host presenters and Client renderers
+   * to narrow independently. Absent when the tool declared no projector.
    */
   meta?: JsonValue
 }
@@ -178,32 +175,21 @@ export type ToolExecutionToken = symbol & { readonly [toolExecutionTokenBrand]: 
 export interface ToolExecutionInput {
   readonly callId: ToolCallId
   /**
-   * Root model-requested call owning this execution tree. Callers omit it for
-   * a root execution; nested dispatchers propagate the enclosing value.
+   * Root model-requested call owning this execution. Callers omit it for a
+   * model-requested call; a caller that runs a call on behalf of another call
+   * passes that call's id.
    */
   readonly rootCallId?: ToolCallId
   readonly name: string
-  /** Binding-time tool schema for a PTC inner call; frozen by its producer and never logged. */
-  readonly schema?: ToolSchema
   /** Losslessly JSON-serializable parsed arguments (tools validate their own schema). */
   readonly arguments: unknown
   /** The agent on whose behalf the call runs (set by the agent loop). */
   readonly agent?: Agent
   /**
-   * Model step whose declarations admit this call and its nested program calls.
+   * Model step whose declarations admit this call.
    * A call outside a model step omits it and resolves the registry's current entries.
    */
   readonly toolStep?: ToolStep
-  /**
-   * Opaque token of the enclosing program execution, when one exists. A PTC
-   * registry sets this on program calls so commit-style observers can wait for
-   * the outer program outcome without receiving its live mutable execution.
-   * The token also marks the call as a program call rather than a model-direct
-   * call: `ctx.tools.execute()` runs only model-direct calls, and one naming a
-   * tool that the selected root offers only inside programs fails as
-   * `UNKNOWN_TOOL` before the policy pipeline.
-   */
-  readonly parent?: ToolExecutionToken
   /** Required caller-owned cancellation for this invocation. */
   readonly signal: AbortSignal
 }
@@ -224,9 +210,9 @@ export type ToolExecutionMode =
  * observers run.
  */
 export interface ToolExecution extends ToolExecutionInput {
-  /** Root model-requested call, resolved for every root and nested execution. */
+  /** Root model-requested call: the input's `rootCallId`, or its `callId` when the caller omits it. */
   readonly rootCallId: ToolCallId
-  /** Executor-assigned identity shared with nested calls only as their opaque `parent` token. */
+  /** Executor-assigned opaque identity of this execution. */
   readonly token: ToolExecutionToken
   /**
    * The definition the registry resolved for this call, captured before policy
@@ -306,18 +292,9 @@ export interface ToolFailure {
 export class ToolNotFoundError extends HarnessError {
   /**
    * @param toolName - the name the caller asked for.
-   * @param callable - the entries the caller can call directly, which the message
-   *   lists; given when the name is a tool the caller can reach only from those
-   *   entries, such as a program binding, and omitted otherwise. An empty list
-   *   adds nothing to the message.
    */
-  constructor(toolName: string, callable: readonly string[] = []) {
-    super(
-      callable.length === 0
-        ? `unknown tool "${toolName}"`
-        : `unknown tool "${toolName}"; tools you can call directly: ${callable.join(', ')}`,
-      'UNKNOWN_TOOL',
-    )
+  constructor(toolName: string) {
+    super(`unknown tool "${toolName}"`, 'UNKNOWN_TOOL')
     this.name = 'ToolNotFoundError'
   }
 }

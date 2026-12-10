@@ -13,11 +13,8 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime, { projectToolSchema, RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { projectToolSchema } from '@deepseek-ai/dsh-tools'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native'
-import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
-import NodePtcRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
-import LocalSandboxProvider from '@deepseek-ai/dsh-sandbox-local'
 import LocalBashExecutor from '@deepseek-ai/dsh-bash-local'
 import * as BashEnvPlugin from '@deepseek-ai/dsh-shell-env'
 import { PwshLocalExecutor } from '@deepseek-ai/dsh-pwsh-local'
@@ -33,7 +30,6 @@ import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
 import * as ToolFsSearch from '@deepseek-ai/dsh-tool-fs-search'
 import * as BrowserEgoLite from '@deepseek-ai/dsh-browser-use-ego-lite'
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
-import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import { githubSlug } from './verify-md-links.ts'
 
 /** Attachment seam marker that makes the attachments-conditional `read_image` schema harvestable. */
@@ -89,8 +85,6 @@ export interface ToolPackage {
   /** Plug the injected seams + the tool plugin onto a context that already
    * carries `systemPrompt` + `tools`. */
   mount: (ctx: Context) => Promise<void>
-  /** Select a PTC root, whose program entry the catalog lists, when harvesting the PTC package. */
-  root?: 'ptc'
   /** A deployment note rendered after the package's tools, for a fact that booting the package alone cannot show. */
   note?: string
 }
@@ -113,22 +107,6 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'The browser tools run each action as a script in the learner\'s ego lite browser and read back what it reports; the browser holds no DSH state, and the task space in use is named after the conversation. Snapshots and page text are cut to the configured lengths and the answer says so.',
-  },
-  {
-    pkg: '@deepseek-ai/dsh-tool-registry-ptc',
-    dir: 'tool-registry-ptc',
-    source: 'packages/core/tool-registry-ptc/src/ptc.ts',
-    requires: ['ctx.workingDirectory (Agent executions)', 'ctx.tools', 'ctx.ptcRuntime', 'ctx.systemPrompt'],
-    writes: ['tool/call', 'one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call', 'tool/result'],
-    root: 'ptc',
-    async mount(ctx) {
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(LocalSandboxProvider)
-      await ctx.plugin(SandboxPolicy)
-      await ctx.plugin(NodePtcRuntime)
-    },
-    note:
-      'A PTC root registry exposes only run_code to the model and declares the other tools its scope offers in a generated TypeScript SDK. Program bindings enter the shared guarded tool pipeline in submission order; concurrency-safe bodies overlap up to maxParallelSubCalls, and nested results remain linked to the outer program. The resolved timeout and maxSubCallsPerMinute set the total call allowance; exceeding it terminates the program.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-bash',
@@ -242,7 +220,7 @@ export type ToolCatalog = CatalogPackage[]
  * `scanRoot` defaults to the repo root; a test may point it at a fixture tree.
  */
 export function assertManifestComplete(packages: ToolPackage[] = TOOL_PACKAGES, scanRoot: string = root): void {
-  // Native execution owns no tool definitions; PTC contributes run_code.
+  // Native execution owns no tool definitions.
   const onDisk = globSync('packages/*/tool-*', { cwd: scanRoot })
     .filter(path => basename(dirname(path)) !== 'test-support')
     .map(p => basename(p))
@@ -300,7 +278,7 @@ export async function collectToolCatalog(packages: ToolPackage[] = TOOL_PACKAGES
       await ctx.plugin(LocalFileSystem)
       await ctx.plugin(WorkingDirectory)
       await ctx.plugin(ToolRuntime)
-      const root = entry.root === 'ptc' ? new PtcToolRegistry(ctx, { name: RUN_CODE_NAME }) : new NativeToolRegistry()
+      const root = new NativeToolRegistry()
       ctx.tools.setRoot(root)
       await entry.mount(ctx)
       const schemas = [...new Map([...ctx.tools.getAll(), ...root.getAll()]

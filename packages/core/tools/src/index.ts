@@ -9,7 +9,7 @@ import { ToolRegistryUnavailableError } from './registry.ts'
 import type { ToolRegistry, ToolBatchInput, ToolBatchResult } from './registry.ts'
 import './events.ts'
 import { projectToolSchema } from './schema.ts'
-import { RUN_CODE_NAME, ToolCompositionError, ToolNotFoundError } from './contracts.ts'
+import { ToolCompositionError } from './contracts.ts'
 import type { ToolDefinition, ToolGuidance, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial } from './contracts.ts'
 import { assertToolDefinition, collectToolCandidates, findToolCandidate, listToolCandidates, mergeToolCandidate, resolveToolCandidate, resolveToolList } from './entries.ts'
 import type { ToolCandidate, ToolSource } from './entries.ts'
@@ -107,14 +107,14 @@ class GuardLayer {
  * `ctx.tools`: routes scoped tool contributions to the root registry each
  * scope selects, answers lookups and dispatch from that root, and applies
  * scoped restrictions and guards. A root receives the registrations its
- * scope sees when it is selected; a native root offers them as model
- * entries, and a PTC root binds them in programs.
+ * scope sees when it is selected; the native root offers them as model
+ * entries.
  */
 export class ToolsService extends Service implements ToolRegistry {
   static inject = ['systemPrompt']
   static Config = z.object({
-    mode: z.never().description('Removed. Mount a native or PTC root tool registry instead.'),
-    maxParallelSubCalls: z.never().description('Moved to the PTC tool registry configuration.'),
+    mode: z.never().description('Removed. Mount the native tool registry instead.'),
+    maxParallelSubCalls: z.never().description('Removed.'),
   })
 
   /** Emit `tools/change` from this service's own context, which outlives a caller that unloads. */
@@ -153,12 +153,11 @@ export class ToolsService extends Service implements ToolRegistry {
 
   /**
    * Register in the calling scope. The tool reaches the root the scope
-   * selects and the roots its descendant scopes select: a native root offers
-   * it as an entry, a PTC root binds it in programs. Nearer scopes shadow
-   * farther ones; duplicates within one scope, a name an inclusion in the
-   * scope already offers, and the reserved `run_code` name fail. A tool's
-   * `guidance` registers its system prompt section in the same effect; the
-   * section renders while the viewing scope's registrations resolve the tool.
+   * selects and the roots its descendant scopes select, which offer it as an
+   * entry. Nearer scopes shadow farther ones; duplicates within one scope and
+   * a name an inclusion in the scope already offers fail. A tool's `guidance`
+   * registers its system prompt section in the same effect; the section
+   * renders while the viewing scope's registrations resolve the tool.
    * @param tool - tool schema, execution, and optional finalization, presentation, or guidance.
    * @returns the exact disposer that unregisters the tool and its guidance.
    * @throws ToolCompositionError when the scope's inclusions already offer another definition with the name.
@@ -266,7 +265,7 @@ export class ToolsService extends Service implements ToolRegistry {
    * scope can deny a tool before anything offers it.
    * @param filter - inherited-tool mask: `allow` (keep only) and/or `deny` (remove).
    * @returns the exact disposer that lifts this restriction.
-   * @throws Error when the context is unscoped, the filter is empty, a name is `run_code`, or an `allow` name is not inherited.
+   * @throws Error when the context is unscoped, the filter is empty, or an `allow` name is not inherited.
    */
   restrict(filter: ToolRestriction): () => void {
     const scope = scopeOf(this.ctx)
@@ -281,9 +280,6 @@ export class ToolsService extends Service implements ToolRegistry {
     const compiled: CompiledToolRestriction = {
       ...allow !== undefined ? { allow: new Set(allow) } : {},
       ...deny !== undefined ? { deny: new Set(deny) } : {},
-    }
-    if ([...allow ?? [], ...deny ?? []].includes(RUN_CODE_NAME)) {
-      throw new Error(`tools.restrict() cannot name reserved PTC program entry "${RUN_CODE_NAME}"; restrict the tools programs call instead`)
     }
     const known = this.names(scope).restrictable
     const unknown = (allow ?? []).filter(name => !known.has(name))
@@ -359,8 +355,8 @@ export class ToolsService extends Service implements ToolRegistry {
   }
 
   /**
-   * Resolve one entry of the root a scope selects: a native root resolves the
-   * scope's registrations, a PTC root only its program entry.
+   * Resolve one entry of the root a scope selects: the native root resolves
+   * the scope's registrations.
    * @param name - entry name.
    * @param scope - the viewing scope (the agent); omitted reads the root the unscoped context selects.
    * @returns the root's entry, or undefined when the root has none with that name.
@@ -374,8 +370,8 @@ export class ToolsService extends Service implements ToolRegistry {
 
   /**
    * List the entries of the root a scope selects, which its model steps
-   * declare: a native root lists the scope's registrations after shadowing and
-   * restrictions, a PTC root only its program entry.
+   * declare: the native root lists the scope's registrations after shadowing
+   * and restrictions.
    * @param scope - the viewing scope (the agent); omitted reads the root the unscoped context selects.
    * @returns the root's entries.
    * @throws ToolRegistryUnavailableError when the scope's selected root is missing or unloaded.
@@ -487,11 +483,7 @@ export class ToolsService extends Service implements ToolRegistry {
    * Execute a complete batch of calls to the entries of the root the Agent
    * selects, or the unscoped context's root for a standalone call. Each call runs the entry the root
    * resolves for the Agent; with a model step, only the exact entry the step
-   * declared, and any other call fails as `UNKNOWN_TOOL`. A call naming a
-   * tool the Agent can reach only from the root's entries, such as a program
-   * binding, fails as `UNKNOWN_TOOL` before `tools/pre-execute`, approval,
-   * guards, and execution wrappers, and its message names the entries the
-   * Agent can call directly. An accepted batch settles through the root it
+   * declared, and any other call fails as `UNKNOWN_TOOL`. An accepted batch settles through the root it
    * started with even if that root unloads. With log, root call/result events are committed to
    * the Agent's Session; without log, they are omitted. One outcome is
    * returned per input call in input order, including skipped calls on abort,
@@ -509,17 +501,6 @@ export class ToolsService extends Service implements ToolRegistry {
       get: (name, scope, toolStep) => {
         const entry = this.callRoot(() => root.get(name, scope))
         return entry !== undefined && (toolStep?.declares(entry) ?? true) ? entry : undefined
-      },
-      reject: (exec) => {
-        // Only a registered tool the root does not offer directly, such as a program binding, is refused.
-        if (this.callRoot(() => root.get(exec.name, exec.agent)) !== undefined) return undefined
-        if (this.registered(exec.name, exec.agent) === undefined) return undefined
-        // A step's declarations count only while the batch's root still offers them,
-        // so a root replaced during the step cannot name the refused tool.
-        const callable = exec.toolStep === undefined
-          ? this.callRoot(() => root.getAll(exec.agent))
-          : exec.toolStep.declarations.filter(entry => this.callRoot(() => root.get(entry.name, exec.agent)) === entry)
-        return new ToolNotFoundError(exec.name, [...new Set(callable.map(entry => entry.name))])
       },
     })
     return executeToolBatch(input, pipeline)

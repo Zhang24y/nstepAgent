@@ -1,7 +1,7 @@
 import type { ContextMenuTriggerProps } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { ReactNode } from 'react'
 import {
-  IconApiOutlineRegular, IconBrowseOutlineRegular, IconCodeOutlineRegular, IconEditOutlineRegular, IconSearchOutlineRegular,
+  IconApiOutlineRegular, IconBrowseOutlineRegular, IconEditOutlineRegular, IconSearchOutlineRegular,
   IconSparkleRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ToolCallOwnerProps, ToolTreeProps } from '../../contract/slots.ts'
@@ -19,7 +19,6 @@ const VARIANT_ICONS: Record<ToolRowVariant, ReactNode> = {
   bash: <IconApiOutlineRegular size={14} />,
   write: <IconEditOutlineRegular size={14} />,
   edit: <IconEditOutlineRegular size={14} />,
-  code: <IconCodeOutlineRegular size={14} />,
   others: <IconSparkleRegular size={14} />,
 }
 

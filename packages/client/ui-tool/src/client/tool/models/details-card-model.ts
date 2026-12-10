@@ -37,7 +37,7 @@ function jobList(text: string, t: DetailTranslate): ToolDetailsModel | null {
 /**
  * Derive the job tools' lists and receipts from a successful recorded result, retaining
  * generic output for failures or unsupported data.
- * @param block - Logged root or nested Tool call and its optional result.
+ * @param block - Logged Tool call and its optional result.
  * @param t - Conversation dictionary translator.
  * @returns Localized detail data, or null for raw input/output.
  */

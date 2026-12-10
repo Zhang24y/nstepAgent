@@ -1,7 +1,6 @@
-/** Real attachments, filesystem recovery, Node PTC, and DeepSeek image request bytes without a desktop or API key. */
+/** Real attachments, filesystem recovery, and DeepSeek image request bytes without a desktop or API key. */
 import { defineContentToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,13 +20,9 @@ import type { ContentBlock, GenerateOptions, ImageBlock, StreamChunk, UserMessag
 import { deepSeekImageRequestPricing, resolveAdapterOptions } from '@deepseek-ai/dsh-llm-deepseek'
 import { prepareImages } from '@deepseek-ai/dsh-llm-deepseek/src/images.ts'
 import { serialize } from '@deepseek-ai/dsh-llm-deepseek/src/serialize.ts'
-import NodeRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
-import Sandbox from '@deepseek-ai/dsh-sandbox-local'
-import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import LocalSpillStore from '@deepseek-ai/dsh-spill-local'
-import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { estimateContent } from '@deepseek-ai/dsh-token-meter/estimate'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -46,7 +41,7 @@ type ImageProducer = (data: Buffer) => Promise<ImageBlock>
 const textOf = (content: readonly ContentBlock[]): string => content.filter(block => block.type === 'text').map(block => block.text).join('')
 const imagesOf = (content: readonly ContentBlock[]): ImageBlock[] => content.filter((block): block is ImageBlock => block.type === 'image')
 
-async function setup(mode: 'native' | 'ptc' = 'native', maxInlineTokens = CAP) {
+async function setup(maxInlineTokens = CAP) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-image-recovery-'))
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, root)
@@ -56,7 +51,7 @@ async function setup(mode: 'native' | 'ptc' = 'native', maxInlineTokens = CAP) {
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(FileSystem, { cwd: root })
   await ctx.plugin(LocalAttachments, { dshHome: join(root, 'home') })
   await ctx.plugin(ToolFs)
@@ -120,36 +115,10 @@ async function setup(mode: 'native' | 'ptc' = 'native', maxInlineTokens = CAP) {
       return dominant.r > 200 ? 'red' : dominant.g > 200 ? 'green' : dominant.b > 200 ? 'blue' : 'unexpected'
     }))
   }
-  return { ctx, root, session, execute, green, cost, requestImages }
+  return { ctx, root, execute, green, cost, requestImages }
 }
 
 describe('multimodal recovery through real providers', () => {
-  it('reports a spilled image notice to the program without restoring the omitted image', async () => {
-    const { ctx, root, green, session, execute } = await setup('ptc', 512)
-    await ctx.plugin(Subprocess)
-    await ctx.plugin(Sandbox, {})
-    await ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
-    await ctx.plugin(NodeRuntime, { executionMode: 'per-call' })
-    await writeFile(join(root, 'large.png'), green)
-    const result = await execute('run_code', {
-      code: `try {
-  await tools.read_image({ file_path: 'large.png' });
-  inspect('unexpected image');
-} catch (error) {
-  inspect(error.name, error.toolName, error.message);
-}`,
-      description: 'Inspect an image omission notice',
-    })
-    expect(result.isError).toBe(false)
-    expect(textOf(result.content)).toContain('ToolCallError read_image Image output was removed by a tool output policy.')
-    expect(textOf(result.content)).toContain('Omitted 1 images.')
-    const dispatch = session.snapshotEvents().find(event => event.type === 'tool/ptc-dispatch' && event.data.name === 'read_image')
-    expect(dispatch?.data).toMatchObject({ isError: false })
-    expect(textOf(result.additionalContexts?.flatMap(context => context.content) ?? [])).toContain('Omitted 1 images.')
-    expect(imagesOf([...result.content, ...result.additionalContexts?.flatMap(context => context.content) ?? []])).toEqual([])
-    expect(await readFile(join(root, 'large.png'))).toEqual(green)
-  })
-
   it('keeps a large single-image read inside a fresh 12500-token budget', async () => {
     const { ctx, root, green, execute, cost, requestImages } = await setup()
     const saves = vi.spyOn(ctx.spillStore, 'saveText')

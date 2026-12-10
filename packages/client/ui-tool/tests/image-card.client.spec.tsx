@@ -59,7 +59,7 @@ const running = (over?: Partial<StartedToolCall>): StartedToolCall => {
   const argsRaw = over?.argsRaw ?? ARGS
   return {
     phase: 'start' as const, args: PartialArguments.fromText(argsRaw), callId: 'c1', name: 'read_image', argsRaw,
-    turn: 1, step: 1, time: 1_000, subCalls: [], ...over,
+    turn: 1, step: 1, time: 1_000, ...over,
   }
 }
 
@@ -80,7 +80,7 @@ const settled = (over?: Partial<ToolResultNode>): ToolResultNode => {
       { type: 'image', attachment: sampleImage },
     ],
     isError: false,
-    meta: imageMeta(), subCalls: [], ...over,
+    meta: imageMeta(), ...over,
   }
 }
 
@@ -166,19 +166,15 @@ describe('imageCardModel', () => {
     }
   })
 
-  it('declines a root call with missing or malformed metadata, and falls back for a nested one', () => {
+  it('declines a call with missing or malformed metadata', () => {
     // Metadata arrives unvalidated on replay, so an obsolete or hand-edited log
-    // must never crash the tool message. A ROOT call whose meta does not match
+    // must never crash the tool message. A call whose meta does not match
     // declines to the generic card — malformed tool data must not render a
-    // card showing the author-typed path. Only a nested call (which
-    // persists no meta by design) falls back to its own file_path argument.
+    // card showing the author-typed path.
     for (const meta of [undefined, null, 'meta', [{ path: 'a.png' }], {}, { path: '' }, { path: 7 }]) {
       expect(() => imageCardModel(settled({ meta }))).not.toThrow()
       expect(imageCardModel(settled({ meta }))).toBeNull()
     }
-    const nested = imageCardModel(settled({ parentCallId: 'parent', meta: undefined }))
-    expect(nested).not.toBeNull()
-    expect(nested?.path).toBe('shots/card.png')
   })
 
   it('declines a malformed attachment reference in the content', () => {
@@ -216,20 +212,10 @@ describe('imageCardModel', () => {
     expect(imageCardModel(settled({ content: [] }))).toBeNull()
   })
 
-  it('declines a running call and an error result, and derives a nested call from its own path', () => {
+  it('declines a running call and an error result', () => {
     // The image card is result-side only: a running call has no content.
     expect(imageCardModel(running())).toBeNull()
     expect(imageCardModel(settled({ isError: true }))).toBeNull()
-    // A nested call (a read_image dispatched from inside run_code) settles as a
-    // ToolResultNode too and renders the card; it persists no presentationMeta,
-    // so the path falls back to the call's file_path argument.
-    const nested = imageCardModel(settled({ parentCallId: 'parent', meta: undefined }))
-    expect(nested).not.toBeNull()
-    expect(nested?.path).toBe('shots/card.png')
-    expect(nested?.images).toHaveLength(1)
-    // Persisted meta still wins over the argument when a nested call has one.
-    const withMeta = imageCardModel(settled({ parentCallId: 'parent', meta: { path: 'shots/persisted.png' } }))
-    expect(withMeta?.path).toBe('shots/persisted.png')
   })
 
   it('declines a call head that is not read_image', () => {

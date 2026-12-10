@@ -9,26 +9,26 @@
   en: bb2af1250bfefe4b
   zh: 893e3ab2e563a8a5
 /deepseek-ai-dsh-tools/summary:
-  en: 2c4896f9323d5bbc
-  zh: 72f10818fbc52c6d
+  en: 43c336831634526d
+  zh: ccb16cb51f1c805a
 /deepseek-ai-dsh-tools/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-tools/use-this-package:
-  en: 2dc43549a693a2ed
-  zh: 5f430cf031629b7e
+  en: d02a4dc48a1a2d24
+  zh: 8412521c5e7e4ee3
 /deepseek-ai-dsh-tools/use-this-package/register-a-tool:
-  en: 78069321d781be58
-  zh: e73a6db6c1296d73
+  en: 18bce52de6f9b27f
+  zh: 415e270ed199e98b
 /deepseek-ai-dsh-tools/use-this-package/compose-registries:
-  en: c1dbe13bd196237a
-  zh: 29953981f2fb80d4
+  en: c4d4763553086bfd
+  zh: b2e358b15cde21a2
 /deepseek-ai-dsh-tools/use-this-package/offer-tools-to-individual-agents:
-  en: 49ab8faa0149f127
-  zh: a000487a060cf45f
+  en: 244573cb161e45d3
+  zh: 42549ade8af6bfbd
 /deepseek-ai-dsh-tools/use-this-package/restrict-tools-per-agent:
-  en: 90fbb9e40d131f3f
-  zh: ea492758b97874b5
+  en: 97383f2e69f350fb
+  zh: 86a56f9731d6d0a6
 /deepseek-ai-dsh-tools/use-this-package/enforce-policy-on-calls:
   en: cbfe8317565ac62d
   zh: 1e71c66941e50881
@@ -45,38 +45,35 @@
   en: c84248c82891c490
   zh: c354880f522f9f3d
 /deepseek-ai-dsh-tools/understand-the-implementation/execution-and-cancellation:
-  en: 5f289c5a05345776
-  zh: c2b488e03fa38deb
-/deepseek-ai-dsh-tools/understand-the-implementation/ptc-mode:
-  en: 91db4ed08e6a08f9
-  zh: dc491eb5262a4fb8
+  en: a40cca046c04a830
+  zh: c4b99619b72d8e1b
 /deepseek-ai-dsh-tools/understand-the-implementation/extension-points:
   en: 0da00beab039711a
   zh: 1cc8dcef52d6de4c
 /deepseek-ai-dsh-tools/further-exploration:
-  en: 22bc7c9af35151ea
-  zh: a14ea083ce877e87
+  en: 6b74da7080a6a70c
+  zh: d80c1ffa04d3a997
 /deepseek-ai-dsh-tools/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
-/deepseek-ai-dsh-tools/model-experience/normal-tool-schemas:
-  en: 483b01d9bb2cb49a
-  zh: 1d95095e76fb0996
-/deepseek-ai-dsh-tools/model-experience/normal-tool-schemas/what-the-model-sees:
-  en: 2a65cc383bc35c77
-  zh: 85c4ce749a010474
-/deepseek-ai-dsh-tools/model-experience/normal-tool-schemas/token-effect:
+/deepseek-ai-dsh-tools/model-experience/tool-schemas:
+  en: 3039bc5e7a796b21
+  zh: 6b7a9eaf69c9ea53
+/deepseek-ai-dsh-tools/model-experience/tool-schemas/what-the-model-sees:
+  en: 54e3d6381a5bb2dc
+  zh: 755d9d80a1b1e869
+/deepseek-ai-dsh-tools/model-experience/tool-schemas/token-effect:
   en: d594b71ff5e4cc87
   zh: dcec1ea0dd2a0fa6
-/deepseek-ai-dsh-tools/model-experience/normal-tool-schemas/kv-cache-effect:
+/deepseek-ai-dsh-tools/model-experience/tool-schemas/kv-cache-effect:
   en: 7c5e75964e020b2c
   zh: d50d0402d15232d9
 /deepseek-ai-dsh-tools/model-experience/tool-call-history-and-results:
   en: a8503137ad03720c
   zh: 611a2dadf7c0c706
 /deepseek-ai-dsh-tools/model-experience/tool-call-history-and-results/what-the-model-sees:
-  en: 7c568da5a45e99ab
-  zh: 7e78f04448fc5450
+  en: 2b87f36f8bc3c76d
+  zh: 7a53e1eecba3d69a
 /deepseek-ai-dsh-tools/model-experience/tool-call-history-and-results/token-effect:
   en: 8fe3f024f364ed9f
   zh: 89c1d5d24c5f950b

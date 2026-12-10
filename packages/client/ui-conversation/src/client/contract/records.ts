@@ -164,8 +164,6 @@ export interface ToolResultNode {
   /** Unix epoch ms from the tool/result session event. */
   time: number
   callId: string
-  /** Parent Tool call for a PTC dispatch result; absent on a root Session result. */
-  parentCallId?: string
   /** Wire tool name from the paired tool/call; empty when that call left the loaded window. */
   name: string
   /** The argument view of the paired call; see {@link ToolArgs}. */
@@ -178,8 +176,6 @@ export interface ToolResultNode {
   isError: boolean
   error?: { name: string; code: string; reason?: string }
   meta?: unknown
-  /** Child calls owned by this call, in dispatch order. */
-  subCalls: readonly ToolCallBlock[]
 }
 
 /**
@@ -267,15 +263,11 @@ export type ConversationNode =
 /** Identity and placement shared by tool preparation and dispatch. */
 interface ToolCallHead {
   callId: string
-  /** Parent Tool call for a PTC dispatch start; absent on a root Session call. */
-  parentCallId?: string
   name: string
   turn: number
   step: number
   /** Unix epoch ms when this stage began. */
   time: number
-  /** Child calls owned by this call, in dispatch order. */
-  subCalls: readonly ToolCallBlock[]
   /** The argument view; see {@link ToolArgs}. */
   args: ToolArgs
 }
@@ -306,7 +298,7 @@ export interface StartedToolCall extends ToolCallHead {
 /** A tool still preparing or awaiting its result. */
 export type RunningToolCall = PreparingToolCall | StartedToolCall
 
-/** One preparing, dispatched, or settled call, recursively owning its child calls. */
+/** One preparing, dispatched, or settled call. */
 export type ToolCallBlock = RunningToolCall | ToolResultNode
 
 /** In-progress assistant output (chunk accumulator product). */

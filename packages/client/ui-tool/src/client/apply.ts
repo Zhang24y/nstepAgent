@@ -14,7 +14,6 @@ import { fileMutationToolview } from './tool/toolviews/file-mutation-row.tsx'
 import { readToolview } from './tool/toolviews/read-row.tsx'
 import { readImageToolview } from './tool/toolviews/read-image-row.tsx'
 import { searchToolview } from './tool/toolviews/search-row.tsx'
-import { sourceCodeToolview } from './tool/toolviews/source-code-row.tsx'
 import { detailsToolview } from './tool/toolviews/details-row.tsx'
 
 /** Required services: Slots, live Session paths, and the Remote face carrying the Host home used for POSIX `~`. */
@@ -46,6 +45,5 @@ export function apply(ctx: ClientContext): void {
   ctx.plugin(readImageToolview)
   ctx.plugin(fileMutationToolview)
   ctx.plugin(searchToolview)
-  ctx.plugin(sourceCodeToolview)
   ctx.plugin(detailsToolview)
 }

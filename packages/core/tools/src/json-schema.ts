@@ -1,9 +1,9 @@
 /**
- * Enforced JSON Schema subset shared by tool outputs, tool parameter schemas,
- * and the PTC tool registry's generated mode types. The subset accepts any
- * JSON root, an annotation-only schema for unconstrained JSON, one scalar
- * `type`, object `properties`/`required`/boolean `additionalProperties`, array
- * `items`, type-correct scalar `enum`/`const`, and exact-one `oneOf`.
+ * Enforced JSON Schema subset shared by tool outputs and tool parameter
+ * schemas. The subset accepts any JSON root, an annotation-only schema for
+ * unconstrained JSON, one scalar `type`, object `properties`/`required`/boolean
+ * `additionalProperties`, array `items`, type-correct scalar `enum`/`const`,
+ * and exact-one `oneOf`.
  *
  * Unsupported or misplaced keywords reject rather than being accepted without
  * enforcement.

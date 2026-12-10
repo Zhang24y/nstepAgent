@@ -356,45 +356,31 @@ function writeWorkspace(files: Readonly<Record<string, string | object>>): strin
 
 const CORDIS_PEER = { peerDependencies: { [CORDIS]: 'workspace:~' }, devDependencies: { [CORDIS]: 'workspace:~' } }
 
-describe('experimental packages and Host build entries', () => {
-  it('applies the published policy to an experimental Client package that declares browser packages as peers', async () => {
+describe('Client packages and Host build entries', () => {
+  it('applies the published policy to a Client package that declares browser packages as peers', async () => {
     const root = writeWorkspace({
       'packages/client/ui-probe/package.json': { name: '@deepseek-ai/dsh-client-ui-probe', ...CORDIS_PEER },
-      'packages/experimental/client-ui-probe/package.json': {
-        name: '@deepseek-ai/dsh-experimental-client-ui-probe',
+      'packages/api/client-probe/package.json': {
+        name: '@deepseek-ai/dsh-api-client-probe',
         dsh: { client: {} },
         peerDependencies: { [CORDIS]: 'workspace:~', '@deepseek-ai/dsh-client-ui-probe': 'workspace:*' },
         devDependencies: { [CORDIS]: 'workspace:~', '@deepseek-ai/dsh-client-ui-probe': 'workspace:*' },
       },
-      'packages/experimental/client-ui-probe/src/index.ts': 'export function apply() {}\n',
-      'packages/experimental/client-ui-probe/src/client/index.ts':
+      'packages/api/client-probe/src/index.ts': 'export function apply() {}\n',
+      'packages/api/client-probe/src/client/index.ts':
         "import { Button } from '@deepseek-ai/dsh-client-ui-probe'\nexport const control = Button\n",
     })
 
     const state = await readPackageDependencyState(root, policy())
 
     expect(state.facts.map(fact => [fact.manifestPath, fact.role])).toContainEqual(
-      ['packages/experimental/client-ui-probe/package.json', 'client-host'],
+      ['packages/api/client-probe/package.json', 'client-host'],
     )
     expect(collectPackageDependencyViolations(state)).toEqual([
-      'packages/experimental/client-ui-probe/package.json: @deepseek-ai/dsh-client-ui-probe (existing non-Cordis peer, '
-      + 'packages/experimental/client-ui-probe/src/client/index.ts) must be devDependencies-only at workspace:*; '
+      'packages/api/client-probe/package.json: @deepseek-ai/dsh-client-ui-probe (existing non-Cordis peer, '
+      + 'packages/api/client-probe/src/client/index.ts) must be devDependencies-only at workspace:*; '
       + 'found devDependencies + peerDependencies',
     ])
-  })
-
-  it('accepts an experimental package in the configured Host roster', async () => {
-    const root = writeWorkspace({
-      'packages/experimental/host-probe/package.json': { name: '@deepseek-ai/dsh-experimental-host-probe', ...CORDIS_PEER },
-      'packages/experimental/host-probe/src/index.ts': 'export function apply() {}\n',
-    })
-
-    const state = await readPackageDependencyState(root, policy({ hostPackages: ['@deepseek-ai/dsh-experimental-host-probe'] }))
-
-    expect(state.policyViolations).toEqual([])
-    expect(state.facts.map(fact => [fact.manifestPath, fact.role])).toEqual(
-      [['packages/experimental/host-probe/package.json', 'configured-host']],
-    )
   })
 
   it('reads Host Worker entries from the package build configuration', async () => {
@@ -1251,7 +1237,7 @@ describe('root-provided type packages', () => {
     const { rootManifest, packages } = workspaceFixture({
       'package.json': { name: 'root', devDependencies: { '@types/react': '~18.3.1' } },
       'apps/app/package.json': { name: '@f/app', devDependencies: { '@types/react': '~18.3.1', react: '^18.2.0' } },
-      'packages/experimental/probe/package.json': {
+      'packages/core/probe/package.json': {
         name: '@f/probe',
         dependencies: { '@types/react-dom': '~18.3.0' },
         peerDependencies: { '@types/react': '*' },
@@ -1262,8 +1248,8 @@ describe('root-provided type packages', () => {
     expect(collectRootTypePackageViolations(rootManifest, packages)).toEqual([
       rootTypeRemoval('apps/app/package.json', 'devDependencies.@types/react'),
       'package.json: devDependencies must declare @types/react-dom for every workspace package',
-      rootTypeRemoval('packages/experimental/probe/package.json', 'dependencies.@types/react-dom'),
-      rootTypeRemoval('packages/experimental/probe/package.json', 'peerDependencies.@types/react'),
+      rootTypeRemoval('packages/core/probe/package.json', 'dependencies.@types/react-dom'),
+      rootTypeRemoval('packages/core/probe/package.json', 'peerDependencies.@types/react'),
       rootTypeRemoval('vendor/lib/package.json', 'optionalDependencies.@types/react'),
     ])
   })

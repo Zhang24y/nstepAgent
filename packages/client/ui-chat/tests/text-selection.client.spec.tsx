@@ -275,7 +275,7 @@ describe('text source boundaries', () => {
   })
 
   it('reads and projects a selection on a page of another window', () => {
-    // A script-isolated plugin runs in its own window while the transcript belongs to the page.
+    // A selection of another window is read through its own document, not through this page's element classes.
     const frame = document.createElement('iframe')
     document.body.append(frame)
     try {

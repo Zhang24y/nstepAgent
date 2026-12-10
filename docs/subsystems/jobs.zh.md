@@ -69,9 +69,9 @@ interface JobSettledData extends JobRegisteredData {
 `JobSpec` 声明身份、拥有者会话、可选的拉取式 `output` 源与启动器。运行时会在完成预检后携带该 job 的 `JobHandle` 调用 `run()`，随后提交注册，不再执行可能失败的步骤。生产方拥有执行资源；运行时拥有身份、访问、生命周期状态与输出环。
 
 ```ts type-equiv
-/** Tool dispatch that created a job; nested calls retain their root invocation. */
+/** Tool dispatch that created a job. */
 interface JobToolCall {
-  /** Exact invocation, including a PTC sub-call when applicable. */
+  /** Exact invocation of the tool call. */
   readonly callId: SessionEventMap['tool/call']['callId']
   /** Root model-requested invocation owning this execution. */
   readonly rootCallId: SessionEventMap['tool/call']['callId']

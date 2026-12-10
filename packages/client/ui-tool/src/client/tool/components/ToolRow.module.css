@@ -174,14 +174,6 @@
   flex-direction: column;
 }
 
-/* Expanded-body scroll wrapper for the run_code CodeBlock; the IN/OUT card
-   and the terminal card scroll INSIDE their own surface instead, so the
-   scrollbar sits within the rounded card. */
-.bodyScroll {
-  max-height: 260px;
-  overflow-y: auto;
-}
-
 /* Expanded input/output card (figma 1249:35657): the code-block surface and
    radius from the TerminalBlock/CodeBlock family. The card itself is a plain
    column — the padding and the IN/OUT gutter-label grid live on each section
@@ -255,14 +247,12 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-/* The block-shaped expanded bodies: the code variant's run_code program
-   through CodeBlock (shiki-highlighted TypeScript), a terminal card's command
-   output through TerminalBlock, a diff card through DiffBlock, a read card's
-   line-numbered window through ReadBlock, and a search card's grouped matches or
-   path list through SearchBlock. All are drawn by the shared primitive, so only
-   the row's indentation is this file's concern — the margin also replaces each
-   primitive's own standalone vertical spacing with the flow's row rhythm. */
-.codeBody,
+/* The block-shaped expanded bodies: a terminal card's command output through
+   TerminalBlock, a diff card through DiffBlock, a read card's line-numbered
+   window through ReadBlock, and a search card's grouped matches or path list
+   through SearchBlock. All are drawn by the shared primitive, so only the row's
+   indentation is this file's concern — the margin also replaces each primitive's
+   own standalone vertical spacing with the flow's row rhythm. */
 .terminalBody,
 .diffBody,
 .readBody,

@@ -33,7 +33,7 @@ const running = (over?: Partial<StartedToolCall>): StartedToolCall => {
   const argsRaw = over?.argsRaw ?? ARGS
   return {
     phase: 'start' as const, args: PartialArguments.fromText(argsRaw), callId: 'c1', name: 'edit', argsRaw,
-    turn: 1, step: 1, time: 1_000, subCalls: [], ...over,
+    turn: 1, step: 1, time: 1_000, ...over,
   }
 }
 
@@ -45,7 +45,7 @@ const settled = (over?: Partial<ToolResultNode>): ToolResultNode => {
     call,
     callTime: 1_000,
     content: [{ type: 'text', text: 'The file notes/demo.txt has been updated successfully.' }], isError: false,
-    meta: { diffs: DIFFS }, subCalls: [], ...over,
+    meta: { diffs: DIFFS }, ...over,
   }
 }
 
@@ -97,13 +97,11 @@ describe('diffCardModel', () => {
     })
   })
 
-  it('returns null for errors, malformed args, unrelated tools, and child dispatches', () => {
+  it('returns null for errors, malformed args, and unrelated tools', () => {
     expect(diffCardModel(settled({ call: null, meta: {} }))).toBeNull()
     expect(diffCardModel(settled({ isError: true }))).toBeNull()
     expect(diffCardModel(running({ argsRaw: '{' }))).toBeNull()
     expect(diffCardModel(running({ name: 'read' }))).toBeNull()
-    expect(diffCardModel(running({ parentCallId: 'parent' }))).toBeNull()
-    expect(diffCardModel(settled({ parentCallId: 'parent' }))).toBeNull()
   })
 
   it('keeps edit generic for missing or malformed applied metadata', () => {

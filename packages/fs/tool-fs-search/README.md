@@ -128,7 +128,7 @@ The diagnostic creates 20,000 unrelated files and six matches, then measures fiv
 
 ### Two budgets, two artifacts
 
-Raw stdout and stderr are internal transport details; the tools always collect the complete result in memory, and only the inline page is capped. When a call yields more logical results than the inline cap, a best-effort spill saves the complete formatted preview to the spill store and the page carries its locator, while dispatches whose full value never enters model context skip the spill. Missing or failed spill keeps the inline page and reports that the complete result could not be saved — never an error. The collection and spill handoff live in `src/search-core.ts` and `src/presentation.ts`.
+Raw stdout and stderr are internal transport details; the tools always collect the complete result in memory, and only the inline page is capped. When a call yields more logical results than the inline cap, a best-effort spill saves the complete formatted preview to the spill store and the page carries its locator. Missing or failed spill keeps the inline page and reports that the complete result could not be saved — never an error. The collection and spill handoff live in `src/search-core.ts` and `src/presentation.ts`.
 
 </details>
 
@@ -155,7 +155,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-Each section is the tool's `guidance`, so it renders in every scope that can call the tool, including PTC capabilities behind `run_code`; a scope that restricts the tool omits its section. The grep paragraph always includes its read follow-up sentence. Tool schema descriptions remain registration-time text and do not name other tools.
+Each section is the tool's `guidance`, so it renders in every scope that can call the tool; a scope that restricts the tool omits its section. The grep paragraph always includes its read follow-up sentence. Tool schema descriptions remain registration-time text and do not name other tools.
 
 ##### Glob guidance
 

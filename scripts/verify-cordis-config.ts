@@ -196,8 +196,7 @@ export function exclusivePlaneRowIds(rows: unknown): Set<string> {
     }
     if (!isRecord(value)) return
     if (typeof value.id === 'string' && typeof value.name === 'string'
-      && value.name !== '@deepseek-ai/dsh-tool-registry-native'
-      && value.name !== '@deepseek-ai/dsh-tool-registry-ptc') ids.add(value.id)
+      && value.name !== '@deepseek-ai/dsh-tool-registry-native') ids.add(value.id)
     walk(value.insert)
     if (isCordisGroupEntry(value)) walk(value.config)
   }

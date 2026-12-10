@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-10-ptc-log-records.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-10-ptc-log-records.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-10-ptc-log-records:
+  en: 7621bb911cb6814d
+  zh: 910d5015df8d0a84
+/2026-12-10-ptc-log-records/summary:
+  en: 57158c5e56bdc04f
+  zh: 6d6ed69ffdbb902a
+/2026-12-10-ptc-log-records/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-10-ptc-log-records/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-10-ptc-log-records/compatibility:
+  en: f7b2176c6a33cbf6
+  zh: 0a7804f048b8b11e
+/2026-12-10-ptc-log-records/verification:
+  en: c542f3de99ea4c5e
+  zh: 673a17e60f3fe6be
+/2026-12-10-ptc-log-records/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

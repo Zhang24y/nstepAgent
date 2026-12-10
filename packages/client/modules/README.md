@@ -82,26 +82,18 @@ The package has two sides: the Node half is the composition and serving side (`c
 
 ### Lazy-CJS model
 
-Executing a plugin bundle registers its factory and optional `meta` without calling them. First import or synchronous require materializes JavaScript and caches its exports; recursive require cycles reject. The module record retains `ownerId`, the package’s isolation flags, observed dependency edges, and `meta` as supplied, without filling in a missing producer. Modules never evaluates stylesheet metadata: it exposes `activeRecords()`, `subscribeModules()` and the carrier asset resolver for consumers. `activeRecords()` lists every materialized record plus the previous records of a package under live replacement, which stay listed until its old runtime has been torn down. The [renderer](../ui-renderer/README.md) owns metadata evaluation and stylesheet installation. Package-local `require.async()` retains its lazy arrival and owner identity. A synchronous `require("./client.<name>.js")` resolves only a chunk of the same package that a script has already registered; an unregistered chunk throws.
+Executing a plugin bundle registers its factory and optional `meta` without calling them. First import or synchronous require materializes JavaScript and caches its exports; recursive require cycles reject. The module record retains `ownerId`, the package’s stylesheet isolation, observed dependency edges, and `meta` as supplied, without filling in a missing producer. Modules never evaluates stylesheet metadata: it exposes `activeRecords()`, `subscribeModules()` and the carrier asset resolver for consumers. `activeRecords()` lists every materialized record plus the previous records of a package under live replacement, which stay listed until its old runtime has been torn down. The [renderer](../ui-renderer/README.md) owns metadata evaluation and stylesheet installation. Package-local `require.async()` retains its lazy arrival and owner identity. A synchronous `require("./client.<name>.js")` resolves only a chunk of the same package that a script has already registered; an unregistered chunk throws.
 
 ### Main execution environment
 
-The module system constructs its own Main Realm and runs scripts there without a Cordis context. It uses the carrier's `loadBundle` hook or, by default, the page script transport. Default boot prefetches the immediate tier before creating Loader entries; no Realm registry or isolation configuration is required. `dispose()` stops accepting scripts, releases package iframes, and waits for pending operations. It does not cancel Main Realm script requests.
+The module system constructs its own Main Realm and runs every package bundle there without a Cordis context. It uses the carrier's `loadBundle` hook or, by default, the page script transport. Default boot prefetches the immediate tier before creating Loader entries. `dispose()` stops accepting scripts and waits for pending operations; it does not cancel script requests already handed to the carrier.
 
-A Web roster that composes the [Realm registry](../script-realm/README.md) loads it as an ordinary entry. Only when the boot graph contains a script-isolated package does cold boot wait for that entry before creating the rest. Installing the registry creates no iframe; the `iframe` provider is an out-of-tree plugin.
+<a id="style-isolation"></a>
+### Testing style isolation
 
-<a id="script-isolated-packages"></a>
-### Testing package isolation
+Set `__unstable_enable_client_isolation: style` on a Client package’s Loader entry to scope its compiled styles to the content it supplies. Omission or `null` leaves the stylesheets global. `script` and `scriptandstyle` request script isolation, which is not available, and fail composition like an unknown value. Every package bundle executes in the page’s Main Realm. This test switch is not a security boundary.
 
-Set `__unstable_enable_client_isolation` on a Client package’s Loader entry, or use the [development overlay](../../../docs/development.md). `script` executes the package in its own Script Realm, `style` scopes its compiled styles to the content it supplies, and `scriptandstyle` requests both. Omission or `null` selects neither. Unsupported values and script isolation on a stage-one (`immediately`) row fail composition. These test switches are not security boundaries.
-
-The browser chooses a package's Script Realm from the row it uses to load that package's scripts for the first time. The entry and its lazy chunks use that choice.
-
-A script-isolated package’s entry script and lazy chunks execute in one iframe for as long as the page retains that package. A failed script load leaves the iframe in place. Code rebuilds and retries use the same `window` even after the registry or `iframe` provider is removed; HMR does not clear globals set by the plugin. The module system removes the iframe only when it evicts the package or shuts down. Scripts register with the page’s `__ModuleLoader__`, so `require` returns the same React, Cordis and library instances.
-
-The registry plugin installs its registry on the module system when it activates. Creating a new iframe requires an installed registry with a registered `iframe` provider. If either is missing, the load fails instead of falling back to Main. If you add these two entries and an isolated package to an open page together and the package fails to load, reload the page.
-
-When a package registers its factory, it takes the isolation flags from its current graph row. Its module record and lazy chunks keep that declaration. A graph update alone does not restyle code that is already loaded; a rebuilt or reinstalled package takes the current declaration when its new factory arrives.
+When a package registers its factory, it takes the stylesheet flag from its current graph row. Its module record and lazy chunks keep that flag. A graph update alone does not restyle code that is already loaded; a rebuilt or reinstalled package takes the current declaration when its new factory arrives.
 
 The renderer uses the record’s `ownerId` and `isolation.style` to install stylesheets. A chunk belongs to its own package, not to the module that requested it. Bootstrap and shell-seeded modules keep their styles global.
 
@@ -134,7 +126,6 @@ The host contributes structured index rows that inject, into `<head>`: the `wind
 | [`src/chunks.ts`](src/chunks.ts) | Package-local chunk file names shared by the build preset, the chunk route, the module system, the publication closure check, and the WebWorker packer |
 | [`src/client/index.ts`](src/client/index.ts) | Browser half: bootstrap export, `ctx.modules` enrollment |
 | [`src/client/system.ts`](src/client/system.ts) | `ClientModuleSystem`: load/materialize/invalidate machinery |
-| [`src/client/isolated-realms.ts`](src/client/isolated-realms.ts) | One Script Realm per script-isolated package, its creation and disposal |
 | [`src/client/entries.ts`](src/client/entries.ts) | Page entry reconciliation, retries, code replacement, and synced Config delivery |
 | [`src/client/synced-config.ts`](src/client/synced-config.ts) | The `SyncedConfigRef` implementation and the per-package synced Config object |
 | [`src/config-projection.ts`](src/config-projection.ts) | Host projection of volatile Config fields with secrets removed |
@@ -183,7 +174,6 @@ These limits define what the module system does not do. They are current package
 - **Lazy delivery retains requested bodies** — the Host holds each bundle and lazy response plan; a script or map body remains cached after its first `GET`, and HMR additionally retains one prior startup generation. Memory grows only for response bodies that clients request while preserving one-generation race tolerance.
 - **An unrequested prior-generation map reads the current map file** — combo revisions track executable bundles, not debug artifacts. If HMR rebuilds a map before the retained prior URL receives its first map `GET`, that response uses the current authored map with the prior bundle offsets; requesting the map before the rebuild fixes that URL's response.
 - **A manifest edit alone is not observed** — the Host reads a package manifest when its Loader entry starts or restarts; editing only `package.json` takes effect at the next entry restart or Host restart. The asset route resolves through Node's package configuration cache, so a `./assets/*` export edited in place takes effect only after boot HMR expires that package or the Host restarts.
-- **Script isolation is an unstable test switch** — a Realm is a same-origin iframe, not a security boundary: bare `window`, `document`, timers, and event targets in an isolated bundle are the iframe's own, so page-level listeners, selection, and `instanceof` checks against page constructors do not observe the main document.
 - **Chunks carried by an entry file have no source mapping** — the build moves the chunks an entry requires synchronously into `client.js` ahead of the entry and leaves their lines unmapped, so browser tools show their generated code.
 - **Desktop re-reads package assets on every display** — the Desktop forwarder rewrites every `/plugins/` cache header to `no-store`, so the immutable asset headers do not reach its browser cache.
 

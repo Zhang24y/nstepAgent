@@ -1681,7 +1681,7 @@ describe('built-in conversation node Definitions', () => {
     })
   })
 
-  it('keeps one keyed Tool node from running through settlement and replays nested dispatch after prepend', () => {
+  it('keeps one keyed Tool node from running through settlement and when its call is prepended later', () => {
     const value = assembler([
       at(1, 'turn/start', { turn: 1 }),
       at(2, 'step/start', { turn: 1, step: 1 }),
@@ -1716,24 +1716,6 @@ describe('built-in conversation node Definitions', () => {
     })
 
     const history = assembler([
-      at(14, 'tool/ptc-dispatch-start', {
-        rootCallId: 'history-root',
-        parentCallId: 'history-root',
-        subCallId: 'child',
-        name: 'read',
-        arguments: { path: 'README.md' },
-      }),
-      at(15, 'tool/ptc-dispatch', {
-        rootCallId: 'history-root',
-        parentCallId: 'history-root',
-        subCallId: 'child',
-        name: 'read',
-        arguments: { path: 'README.md' },
-        isError: true,
-        error: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED', reason: 'blocked' },
-        content: [{ type: 'text', text: 'contents' }],
-        meta: { cwd: '/selected', path: '/selected/README.md' },
-      }),
       at(16, 'tool/result', {
         turn: 2,
         step: 1,
@@ -1741,13 +1723,9 @@ describe('built-in conversation node Definitions', () => {
       }, { surfaceOp: 'append' }),
     ], true)
     const before = node(snapshot(history), 'tool-call')
-    expect((before?.data as ToolChatData).root.subCalls).toMatchObject([
-      {
-        kind: 'tool-result', callId: 'child', parentCallId: 'history-root', call: { name: 'read' },
-        error: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED', reason: 'blocked' },
-        meta: { cwd: '/selected', path: '/selected/README.md' },
-      },
-    ])
+    expect((before?.data as ToolChatData).root).toMatchObject({
+      kind: 'tool-result', callId: 'history-root', call: null, content: [{ type: 'text', text: 'root done' }],
+    })
 
     history.prepend([
       at(10, 'turn/start', { turn: 2 }),
@@ -1764,74 +1742,10 @@ describe('built-in conversation node Definitions', () => {
 
     const after = node(snapshot(history), 'tool-call')
     expect(after?.key).toBe(before?.key)
-    expect((after?.data as ToolChatData).root.subCalls).toMatchObject([
-      {
-        kind: 'tool-result', callId: 'child', parentCallId: 'history-root', call: { name: 'read' },
-        error: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED', reason: 'blocked' },
-        meta: { cwd: '/selected', path: '/selected/README.md' },
-      },
-    ])
-
-    const firstChild = (after?.data as ToolChatData).root.subCalls[0]
-    history.append(at(17, 'tool/ptc-dispatch-start', {
-      rootCallId: 'history-root',
-      parentCallId: 'history-root',
-      subCallId: 'second-child',
-      name: 'write',
-      arguments: { path: 'out.txt' },
-    }))
-    history.flush()
-    const withSecondChild = node(snapshot(history), 'tool-call')
-    expect((withSecondChild?.data as ToolChatData).root.subCalls[0]).toBe(firstChild)
-  })
-
-  it('joins mixed historical and current subcall IDs by explicit fields through replay', () => {
-    const historicalId = 'other-root:code:1'
-    const currentId = 'other-root:ptc:2'
-    const historical = {
-      rootCallId: 'root', parentCallId: 'root', subCallId: historicalId,
-      name: 'run_code', arguments: {},
-    }
-    const current = {
-      rootCallId: 'root', parentCallId: historicalId, subCallId: currentId,
-      name: 'read', arguments: { file_path: 'README.md' },
-    }
-    const events = [
-      at(1, 'turn/start', { turn: 1 }),
-      at(2, 'step/start', { turn: 1, step: 1 }),
-      at(3, 'tool/call', { turn: 1, step: 1, callId: 'root', name: 'run_code', arguments: '{}' }),
-      at(4, 'tool/call', { turn: 1, step: 1, callId: 'other-root', name: 'run_code', arguments: '{}' }),
-      at(5, 'tool/ptc-dispatch-start', historical),
-      at(6, 'tool/ptc-dispatch-start', current),
-      at(7, 'tool/ptc-dispatch', { ...current, isError: false, content: [{ type: 'text', text: 'contents' }] }),
-      at(8, 'tool/ptc-dispatch', { ...historical, isError: false, content: [] }),
-    ]
-    const expected = {
-      callId: 'root',
-      subCalls: [{
-        kind: 'tool-result', callId: historicalId, parentCallId: 'root', callTime: events[4]!.event.time,
-        subCalls: [{
-          kind: 'tool-result', callId: currentId, parentCallId: historicalId, callTime: events[5]!.event.time,
-          content: [{ type: 'text', text: 'contents' }], subCalls: [],
-        }],
-      }],
-    }
-    const live = assembler(events.slice(0, 4))
-    for (const event of events.slice(4)) live.append(event)
-    live.flush()
-    const replay = assembler(events.slice(4), true)
-    replay.prepend(events.slice(0, 4), false)
-    replay.flush()
-    for (const value of [live, replay]) {
-      const view = snapshot(value)
-      const roots = view.order.flatMap((key) => {
-        const entry = view.nodes.get(key)
-        return entry?.kind === 'tool-call' ? [(entry.data as ToolChatData).root] : []
-      })
-      expect(roots).toHaveLength(2)
-      expect(roots.find(root => root.callId === 'root')).toMatchObject(expected)
-      expect(roots.find(root => root.callId === 'other-root')?.subCalls).toEqual([])
-    }
+    expect((after?.data as ToolChatData).root).toMatchObject({
+      kind: 'tool-result', callId: 'history-root', call: { name: 'code', argsRaw: '{}' },
+      callTime: 1_700_000_000_000 + 13, content: [{ type: 'text', text: 'root done' }],
+    })
   })
 
   it('prepends an older turn without replacing already materialized nodes', () => {
@@ -2983,7 +2897,7 @@ describe('built-in conversation node Definitions', () => {
     expect(node(snapshot(value), 'compaction')).toBeUndefined()
   })
 
-  it('ignores legacy retry and PTC dispatch events without correlation ids', () => {
+  it('ignores legacy retry events without correlation ids', () => {
     const value = assembler([
       at(10, 'llm/retry', {
         turn: 1,
@@ -3008,23 +2922,9 @@ describe('built-in conversation node Definitions', () => {
         delayMs: 10,
         failure: { code: 'TRANSPORT', message: 'second legacy retry' },
       }),
-      at(30, 'tool/ptc-dispatch-start', {
-        parentCallId: 'root',
-        subCallId: 'child',
-        name: 'legacy-subcall',
-        arguments: {},
-      }),
-      at(31, 'tool/ptc-dispatch', {
-        parentCallId: 'root',
-        subCallId: 'child',
-        name: 'legacy-subcall',
-        arguments: {},
-        content: [],
-      }),
     ], true)
 
     expect(node(snapshot(value), 'model-retry')).toBeUndefined()
-    expect(node(snapshot(value), 'tool-call')).toBeUndefined()
   })
 
   it('renders the exhausted-retry turn error in a partial tail window and after prepending the chain', () => {
@@ -3239,15 +3139,8 @@ describe('built-in conversation node Definitions', () => {
     expect(turnMaxTokensDefinition.buildViewNode?.(context(undefined))).toBeNull()
   })
 
-  it('preserves nested Tools and manual compaction evidence when their start events are outside the window', () => {
+  it('preserves a Tool result and manual compaction evidence when their start events are outside the window', () => {
     const value = assembler([
-      at(12, 'tool/ptc-dispatch-start', {
-        rootCallId: 'root', parentCallId: 'root', subCallId: 'child', name: 'read_file', arguments: { path: 'a' },
-      }),
-      at(13, 'tool/ptc-dispatch', {
-        rootCallId: 'root', parentCallId: 'root', subCallId: 'child', name: 'read_file', arguments: { path: 'a' },
-        isError: false, content: [{ type: 'text', text: 'child result' }],
-      }),
       at(14, 'tool/result', {
         turn: 1,
         step: 1,
@@ -3277,8 +3170,9 @@ describe('built-in conversation node Definitions', () => {
 
     const tool = node(snapshot(value), 'tool-call')
     const root = (tool?.data as ToolChatData).root
-    expect(root.subCalls).toHaveLength(1)
-    expect(root.subCalls[0]).toMatchObject({ callId: 'child', kind: 'tool-result' })
+    expect(root).toMatchObject({
+      callId: 'root', kind: 'tool-result', call: null, content: [{ type: 'text', text: 'root result' }],
+    })
     const manual = node(snapshot(value), 'manual-compaction')
     expect((manual?.data as ManualCompactionChatData)).toMatchObject({
       command: { commandId: 'command-1', name: 'compact', outcome: { kind: 'success' } },

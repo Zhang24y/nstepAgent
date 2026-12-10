@@ -68,7 +68,7 @@ type PreparedStep =
     startsRequestSeries?: true
     assembly: PromptAssembly
     selection: Readonly<ModelSelection>
-    /** Entries the step declared; its tool batch and program calls execute only these. */
+    /** Entries the step declared; its tool batch executes only these. */
     toolStep: ToolStep
   }
 

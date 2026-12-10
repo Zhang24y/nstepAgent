@@ -11,7 +11,7 @@ import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { bindScopeParent, createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SystemPrompt, { TOOL_ORDER_REST } from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime, { RUN_CODE_NAME, ToolCompositionError, ToolRegistryUnavailableError } from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { ToolCompositionError, ToolRegistryUnavailableError } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolExecutionResult, ToolRegistry } from '@deepseek-ai/dsh-tools'
 import { AgentToolRegistry, ToolEntries, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 
@@ -100,7 +100,7 @@ describe('root registries', () => {
     const preset = await presetScope(ctx)
     const { agent } = await agentScope(ctx, 'a', preset.key)
     ctx.tools.register(tool('read'))
-    const entry = tool('program')
+    const entry = tool('transport')
     const received: Pick<ToolRegistry, 'get' | 'getAll'>[] = []
     const root: ToolRegistry = {
       register: () => () => {},
@@ -110,9 +110,9 @@ describe('root registries', () => {
     }
     const unset = preset.scope.ctx.tools.setRoot(root)
     expect(() => preset.scope.ctx.tools.setRoot(root)).toThrow('Only one root tool registry may be installed in each scope')
-    expect(names(ToolStep.capture(ctx.tools, agent).declarations)).toEqual(['program'])
+    expect(names(ToolStep.capture(ctx.tools, agent).declarations)).toEqual(['transport'])
     // ctx.tools answers from the selected root; the root received the registrations its Agents see.
-    expect(names(ctx.tools.getAll(agent))).toEqual(['program'])
+    expect(names(ctx.tools.getAll(agent))).toEqual(['transport'])
     expect(ctx.tools.get('read', agent)).toBeUndefined()
     expect(received.map(source => names(source.getAll(agent)))).toEqual([['read']])
     unset()
@@ -340,109 +340,6 @@ describe('model steps', () => {
     const input = { agent, name: 'late', arguments: {}, callId: brandString<ToolCallId>('late'), signal }
     expect((await executeToolFixture(ctx, { ...input, toolStep: step })).error?.info?.code).toBe('UNKNOWN_TOOL')
     expect(text(await executeToolFixture(ctx, input))).toBe('ran:late')
-  })
-})
-
-describe('model-direct calls to tools a root binds only in programs', () => {
-  /** A root offering one program entry; it binds the registrations it receives. */
-  function programRoot(entries: ToolDefinition[]): ToolRegistry {
-    return {
-      register: () => () => {},
-      include: () => () => {},
-      get: name => entries.find(entry => entry.name === name),
-      getAll: () => entries,
-    }
-  }
-
-  it('fails as UNKNOWN_TOOL before policy, approval, guards, and wrappers', async () => {
-    const ctx = await mount({ root: false })
-    const { agent } = await agentScope(ctx, 'a')
-    ctx.tools.register(tool('read'))
-    ctx.tools.setRoot(programRoot([tool('program')]))
-    const seen: string[] = []
-    ctx.on('tools/pre-execute', async (exec) => { seen.push(`pre:${exec.name}`); return { kind: 'ask' } as const })
-    ctx.provide('approval', { request: () => { seen.push('approval'); return Promise.resolve('allowed-once' as const) } } as never)
-    ctx.tools.guard((exec) => { seen.push(`guard:${exec.name}`); return undefined })
-    ctx.on('tools/execute', async (exec, next) => { seen.push(`execute:${exec.name}`); return next() })
-    ctx.on('tools/post-execute', async (exec, _result, next) => { seen.push(`post:${exec.name}`); return next() })
-    const observed: string[] = []
-    ctx.on('tools/result', (exec, result) => { observed.push(`${exec.name}:${result.error?.info?.code ?? 'ok'}`) })
-    const refused = await call(ctx, 'read', agent)
-    expect(refused.error).toEqual({
-      message: 'unknown tool "read"; tools you can call directly: program',
-      info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' },
-    })
-    expect(seen).toEqual([])
-    expect(observed).toEqual(['read:UNKNOWN_TOOL'])
-    // A name nothing registers keeps today's order: policy runs, then dispatch fails.
-    const ghost = await call(ctx, 'ghost', agent)
-    expect(ghost.error).toEqual({ message: 'unknown tool "ghost"', info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' } })
-    expect(seen).toEqual(['pre:ghost', 'approval', 'guard:ghost', 'execute:ghost', 'post:ghost'])
-  })
-
-  it('fails only the call whose refusal check meets an ambiguity that appears during the step', async () => {
-    const ctx = await mount({ root: false })
-    const { agent } = await agentScope(ctx, 'a')
-    ctx.tools.register(tool('read'))
-    const late = new AgentToolRegistry()
-    ctx.tools.include(late)
-    ctx.tools.setRoot(programRoot([tool('program')]))
-    const toolStep = ToolStep.capture(ctx.tools, agent)
-    late.register(tool('read', 'other'))
-    late.set(agent, ['read'])
-    const batch = await ctx.tools.execute({
-      calls: [
-        { type: 'tool-call', id: brandString<ToolCallId>('read'), name: 'read', arguments: '{}' },
-        { type: 'tool-call', id: brandString<ToolCallId>('program'), name: 'program', arguments: '{}' },
-      ],
-      signal, agent, toolStep,
-    })
-    expect(batch.results.map(outcome => outcome.result.error?.info?.code ?? text(outcome.result))).toEqual([
-      'INVALID_TOOL_COMPOSITION', 'ran:program',
-    ])
-    expect(batch.results[0]?.result.error).toEqual(misconfigured('read'))
-  })
-
-  it('names each entry once when the root lists it twice', async () => {
-    const ctx = await mount({ root: false })
-    const { agent } = await agentScope(ctx, 'a')
-    ctx.tools.register(tool('read'))
-    const program = tool('program')
-    ctx.tools.setRoot(programRoot([program, program]))
-    expect((await call(ctx, 'read', agent)).error?.message).toBe('unknown tool "read"; tools you can call directly: program')
-  })
-
-  it('reports cancellation before the refusal and names nothing when the root offers no entry', async () => {
-    const ctx = await mount({ root: false })
-    const { agent } = await agentScope(ctx, 'a')
-    ctx.tools.register(tool('read'))
-    ctx.tools.setRoot(programRoot([]))
-    let policyCalls = 0
-    ctx.on('tools/pre-execute', async (_exec, next) => { policyCalls++; return next() })
-    const cancelled = await executeModelToolFixture(ctx, {
-      callId: brandString<ToolCallId>('cancelled'), name: 'read', arguments: {}, agent, signal: AbortSignal.abort(),
-    })
-    expect(cancelled.error?.info?.code).toBe('ABORTED_BEFORE_DISPATCH')
-    expect((await call(ctx, 'read', agent)).error?.message).toBe('unknown tool "read"')
-    expect(policyCalls).toBe(0)
-  })
-
-  it('names only the step\'s declarations that the batch\'s root still offers', async () => {
-    const ctx = await mount({ root: false })
-    const { scope, agent } = await agentScope(ctx, 'a')
-    const other = tool('other')
-    ctx.tools.register(tool('read'))
-    ctx.tools.register(other)
-    ctx.tools.setRoot(new NativeToolRegistry())
-    const toolStep = ToolStep.capture(ctx.tools, agent)
-    expect(names(toolStep.declarations)).toEqual(['read', 'other'])
-    // The Agent's scope selects a program root while the step runs; it offers `other` but binds `read` only in programs.
-    scope.ctx.tools.setRoot(programRoot([other]))
-    expect((await call(ctx, 'read', agent, toolStep)).error).toEqual({
-      message: 'unknown tool "read"; tools you can call directly: other',
-      info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' },
-    })
-    expect(text(await call(ctx, 'other', agent, toolStep))).toBe('ran:other')
   })
 })
 
@@ -737,7 +634,6 @@ describe('registries without scopes', () => {
     Reflect.set(projected.output, 'presentationMeta', {})
     expect(() => entries.register(projected)).toThrow('must declare output { schema, render, presentationMeta? }')
     expect(() => entries.register({ ...tool('slow'), timeoutMs: 0 })).toThrow('timeoutMs must be a positive finite number')
-    expect(() => entries.register(tool(RUN_CODE_NAME))).toThrow('reserved for the PTC program entry')
   })
 
   it('names every conflicting definition once and shortens long descriptions', () => {

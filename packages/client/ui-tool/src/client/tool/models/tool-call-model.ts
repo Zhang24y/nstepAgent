@@ -13,7 +13,7 @@ import { recordedAbsolutePath } from './recorded-path.ts'
 export type { ToolCallBlock } from '@deepseek-ai/dsh-client-ui-chat/client'
 
 /** Tool-call row variants selected by the generic atomic renderer. */
-export type ToolRowVariant = 'search' | 'read' | 'bash' | 'write' | 'edit' | 'code' | 'others'
+export type ToolRowVariant = 'search' | 'read' | 'bash' | 'write' | 'edit' | 'others'
 
 /** Row lifecycle state used by summary styling and accessible status text. */
 export type ToolRowState = 'preparing' | 'running' | 'ok' | 'error' | 'stopped'
@@ -23,7 +23,7 @@ type ToolTitleKey = Extract<LocaleKeysOf<'conversation'>, `tool.title.${string}`
 /** Locale key per generic row variant. */
 export const VARIANT_TITLE_KEYS = {
   search: 'tool.title.search', read: 'tool.title.read', bash: 'tool.title.bash',
-  write: 'tool.title.write', edit: 'tool.title.edit', code: 'tool.title.code',
+  write: 'tool.title.write', edit: 'tool.title.edit',
   others: 'tool.title.generic',
 } as const satisfies Record<ToolRowVariant, ToolTitleKey>
 
@@ -48,7 +48,6 @@ const TOOL_VARIANTS: Record<string, ToolRowVariant> = {
   write: 'write',
   edit: 'edit',
   apply_patch: 'edit',
-  run_code: 'code',
 }
 
 /** Tool-owned titles that refine a generic row variant without replacing it. */
@@ -191,7 +190,6 @@ const SUMMARY_KEYS: Record<ToolRowVariant, readonly string[]> = {
   search: ['query', 'pattern'],
   write: ['path', 'file_path'],
   edit: ['path', 'file_path'],
-  code: ['description'],
   others: [],
 }
 
@@ -283,20 +281,13 @@ function deriveFilePath(variant: ToolRowVariant, argsRaw: string): string | unde
 
 /**
  * Format one argument payload when its generic input body becomes visible.
- * @param variant - row presentation selected for the Tool name.
  * @param argsRaw - original argument JSON or incomplete raw text.
  * @returns display body, or null for empty input.
  */
-export function formatToolBody(variant: ToolRowVariant, argsRaw: string): string | null {
+export function formatToolBody(argsRaw: string): string | null {
   if (argsRaw === '') return null
   const parsed = parseArgs(argsRaw)
   if (parsed === undefined) return argsRaw
-  // The code row's expanded body IS the program (monospace via the row's
-  // variant styling), not the args JSON envelope around it.
-  if (variant === 'code' && typeof parsed === 'object' && parsed !== null) {
-    const code = (parsed as Record<string, unknown>).code
-    if (typeof code === 'string' && code !== '') return code
-  }
   return JSON.stringify(parsed, null, 2)
 }
 
@@ -325,7 +316,7 @@ export function toolRowModel(
   const argumentPath = primary.filePath ?? (argsRaw === null ? undefined : deriveFilePath(variant, argsRaw))
   const recordedPath = done ? recordedAbsolutePath(block.meta, 'path') : undefined
   const usableArgumentPath = (path: string) => isAbsoluteWorkspacePath(path)
-    || done && !block.isError && block.parentCallId === undefined
+    || done && !block.isError
   const canUseArgumentPath = argumentPath !== undefined && usableArgumentPath(argumentPath)
   // A lone added or updated file keeps the whole-summary link; several files or a move link each file.
   const fileTargets = patch !== undefined && (patch.targets.length > 1 || patch.targets.some(target => target.from !== undefined))

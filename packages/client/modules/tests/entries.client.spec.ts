@@ -470,7 +470,7 @@ it('keeps the previous module records active until the replaced runtime has been
   // The replacement is downloading while the previous runtime is still mounted.
   expect(document.querySelectorAll('[data-live=a]')).toHaveLength(1)
   expect(b.modules.loadCache.has('a')).toBe(false)
-  expect(previous).toMatchObject({ ownerId: 'a', isolation: { script: false, style: true } })
+  expect(previous).toMatchObject({ ownerId: 'a', isolation: { style: true } })
   expect(active()).toBe(true)
   download.resolve()
   await vi.waitFor(() => { expect(document.querySelector('[data-live=a]')).toBeNull() })

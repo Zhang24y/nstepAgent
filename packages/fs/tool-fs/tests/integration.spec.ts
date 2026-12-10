@@ -4,9 +4,8 @@
  * messages.
  */
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { executeToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
-import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { mountAgentLoopTestDependencies, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -16,7 +15,6 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { PtcInspectableValue, PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -282,32 +280,8 @@ describe('current working directory', () => {
       })
       expect(edit.isError).toBe(false)
       expect(edit.meta).toMatchObject({ path: join(current, 'created.txt'), diffs: [{ path: join(current, 'created.txt') }] })
-      class ReadBindingRuntime extends PtcRuntime {
-        readonly language = 'typescript'
-        readonly isolation = 'fixture'
-        resolve(request: PtcRunRequest): PtcRunSpec {
-          return { ...request, cwd: current, timeoutMs: 120_000 }
-        }
-        async run(spec: PtcRunSpec): Promise<PtcRunResult> {
-          const read = spec.bindings.find(binding => binding.global === 'tools')?.functions.read
-          if (read === undefined) throw new Error('missing read binding')
-          const resolved = await read({ file_path: 'note.txt' })
-          const value = resolved instanceof PtcInspectableValue ? resolved.value : resolved
-          expect(JSON.stringify(value)).toContain('current')
-          return { output: [], value }
-        }
-      }
-      await ctx.plugin(ReadBindingRuntime)
-      await agent.ctx.plugin(PtcToolRegistry)
-      const nested = await executeModelToolFixture(ctx, {
-        signal: testToolSignal, callId: brandString<ToolCallId>('ptc-read-current'), name: 'run_code',
-        arguments: { code: 'return await tools.read({file_path: "note.txt"})', description: 'Read the current note' }, agent,
-      })
-      expect(nested.isError).toBe(false)
-      const dispatch = session.snapshotEvents().find(event => event.type === 'tool/ptc-dispatch')
-      expect(dispatch?.data.meta).toMatchObject({ path: join(current, 'note.txt') })
       await ctx.workingDirectory.set(agent, dir)
-      expect(dispatch?.data.meta).toMatchObject({ path: join(current, 'note.txt') })
+      expect(read.meta).toMatchObject({ path: join(current, 'note.txt') })
       expect(write.meta).toMatchObject({ path: join(current, 'created.txt') })
       expect(await readFile(join(next, 'created.txt'), 'utf8')).toBe('edited')
       await expect(readFile(join(dir, 'created.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })

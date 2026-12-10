@@ -78,7 +78,6 @@ function appliedDiffs(meta: unknown): DiffHunk[] | 'empty' | null {
  * @returns the diff-card props, or null for the generic path.
  */
 export function diffCardModel(block: ToolCallBlock): DiffCardModel | null {
-  if (block.parentCallId !== undefined) return null
   const intended = intendedDiff(block)
   if (intended === null) {
     if (!('kind' in block) || block.isError) return null

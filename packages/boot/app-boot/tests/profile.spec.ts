@@ -78,8 +78,8 @@ function stageInstallation(
 it('skips an unsupported saved bundle before composing any runtime overrides and retains the selection', () => {
   const unsupported = process.platform === 'darwin' ? 'win32' : 'darwin'
   const anchor = stageInstallation({
-    base: { patch: '- insert:\n  - id: ptc-runtime\n    name: runtime\n    config: { executionMode: isolated }\n' },
-    restricted: { platforms: [unsupported], patch: '- id: ptc-runtime\n  config: { executionMode: persistent-in-memory, replScoped: false }\n' },
+    base: { patch: '- insert:\n  - id: sample-plugin\n    name: sample\n    config: { enabled: true }\n' },
+    restricted: { platforms: [unsupported], patch: '- id: sample-plugin\n  config: { enabled: false }\n' },
   })
   const dir = join(tmp(), 'profile')
   initProfile(dir, ['base', 'restricted'])
@@ -89,7 +89,8 @@ it('skips an unsupported saved bundle before composing any runtime overrides and
   expect(profile.skippedBundles).toHaveLength(1)
   expect(profile.skippedBundles[0]?.packageName).toBe('restricted')
   expect(profile.skippedBundles[0]?.reason).toContain(`Host is running ${process.platform}`)
-  expect(composeEntries(profile.layers.map(layer => layer.patches))).toMatchObject([{ id: 'ptc-runtime', config: { executionMode: 'isolated' } }])
+  expect(composeEntries(profile.layers.map(layer => layer.patches)))
+    .toMatchObject([{ id: 'sample-plugin', config: { enabled: true } }])
   expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
 })
 

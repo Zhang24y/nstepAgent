@@ -396,21 +396,6 @@
     },
     {
       "doc": "docs/subsystems/session.md",
-      "symbol": "PluginRecordType",
-      "source": "packages/core/session/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/session.md",
-      "symbol": "PluginRecordMap",
-      "source": "packages/core/session/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/session.md",
-      "symbol": "PluginRecord",
-      "source": "packages/core/session/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/session.md",
       "symbol": "TurnEndCancelCause",
       "source": "packages/core/session/src/types.ts"
     },
@@ -743,11 +728,6 @@
     },
     {
       "doc": "docs/subsystems/tools.md",
-      "symbol": "PtcDispatchLog",
-      "source": "packages/core/tool-registry-ptc/src/runtime-types.ts"
-    },
-    {
-      "doc": "docs/subsystems/tools.md",
       "symbol": "ToolRunContext",
       "source": "packages/core/tools/src/contracts.ts"
     },
@@ -1055,63 +1035,6 @@
       "doc": "docs/subsystems/sandbox.md",
       "symbol": "ConfinedArgv",
       "source": "packages/sandbox/sandbox/src/index.ts"
-    },
-    {
-      "doc": "docs/subsystems/ptc-runtime.md",
-      "symbol": "PtcJsonValue",
-      "source": "packages/ptc-runtime/ptc-runtime/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/ptc-runtime.md",
-      "symbol": "PtcProgramFormat",
-      "source": "packages/ptc-runtime/ptc-runtime/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/ptc-runtime.md",
-      "symbol": "PtcRunRequest",
-      "source": "packages/ptc-runtime/ptc-runtime/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/ptc-runtime.md",
-      "symbol": "PtcRunResult",
-      "source": "packages/ptc-runtime/ptc-runtime/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/ptc-runtime.md",
-      "symbol": "PtcImage",
-      "source": "packages/ptc-runtime/ptc-runtime/src/image.ts",
-      "projection": "public-api"
-    },
-    {
-      "doc": "docs/subsystems/ptc-runtime.md",
-      "symbol": "PtcInspectableValue",
-      "source": "packages/ptc-runtime/ptc-runtime/src/inspectable-value.ts",
-      "projection": "public-api"
-    },
-    {
-      "doc": "docs/subsystems/ptc-runtime.md",
-      "symbol": "PtcOutput",
-      "source": "packages/ptc-runtime/ptc-runtime/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/ptc-runtime.md",
-      "symbol": "PtcBindingNamespace",
-      "source": "packages/ptc-runtime/ptc-runtime/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/ptc-runtime.md",
-      "symbol": "PtcBindingErrorClass",
-      "source": "packages/ptc-runtime/ptc-runtime/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/ptc-runtime.md",
-      "symbol": "PtcBindingFunction",
-      "source": "packages/ptc-runtime/ptc-runtime/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/ptc-runtime.md",
-      "symbol": "PtcRunFailure",
-      "source": "packages/ptc-runtime/ptc-runtime/src/types.ts"
     },
     {
       "doc": "docs/subsystems/filesystem.md",
@@ -1792,16 +1715,6 @@
       "doc": "docs/subsystems/session.md",
       "symbol": "SessionMessageProjectionContext",
       "source": "packages/core/session/src/surface.ts"
-    },
-    {
-      "doc": "docs/subsystems/ptc-runtime.md",
-      "symbol": "PtcRunSpec",
-      "source": "packages/ptc-runtime/ptc-runtime/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/ptc-runtime.md",
-      "symbol": "PtcRunSandbox",
-      "source": "packages/ptc-runtime/ptc-runtime/src/types.ts"
     },
     {
       "doc": "docs/subsystems/system-prompt.md",

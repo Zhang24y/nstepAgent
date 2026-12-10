@@ -5,7 +5,6 @@
 import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -20,8 +19,6 @@ import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
-import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
-import type { PtcRunRequest, PtcRunResult } from '@deepseek-ai/dsh-ptc-runtime'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -928,81 +925,6 @@ describe('tool-call scheduler: failure quiescence', () => {
     ])
     expect(events(agent).findLast(event => event.type === 'turn/end')).toMatchObject({
       data: { reason: { kind: 'error', error: { message: schedulerError.message, code: 'UNKNOWN' } } },
-    })
-  })
-})
-
-describe('PTC mode native-tool denial through the agent loop', () => {
-  /** A minimal in-process PTC runtime for test purposes — never actually runs. */
-  class FakePtcRuntime extends PtcRuntime {
-    resolve(request: import('@deepseek-ai/dsh-ptc-runtime').PtcRunRequest): import('@deepseek-ai/dsh-ptc-runtime').PtcRunSpec { return { ...request, cwd: request.cwd ?? process.cwd(), timeoutMs: request.timeoutMs ?? 120_000 } }
-
-    readonly language = 'typescript'
-    readonly isolation = 'fake' as const
-    async run(_request: PtcRunRequest): Promise<PtcRunResult> {
-      return { output: [] }
-    }
-  }
-
-  async function ptcModeHarness(adapter: MockAdapter) {
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(PtcToolRegistry)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- FakePtcRuntime is an internal test helper with an opaque type shape
-    await ctx.plugin(FakePtcRuntime as any)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, { agents: [] })
-    ctx.llm.registerAdapter(['mock'], adapter)
-    return ctx
-  }
-
-  it('denies a model-direct native-tool call under PTC mode: tool body never runs and session records UNKNOWN_TOOL', async () => {
-    let toolInvoked = false
-    const tool = defineContentToolFixture({
-      name: 'write',
-      description: 'Write a file.',
-      parameters: {
-        file_path: { type: 'string', required: true },
-        content: { type: 'string', required: true },
-      },
-      async execute(_args, _exec) {
-        toolInvoked = true
-        return [{ type: 'text', text: 'written' }]
-      },
-    })
-
-    // Scripted model emits a native tool call under PTC mode — the wire
-    // never advertised it, but a non-compliant provider may still emit one.
-    const adapter = new MockAdapter([
-      [
-        ...multiCall([{ id: 'call-1', name: 'write', args: { file_path: '/tmp/test', content: 'hello' } }]),
-        ...textResponse('ok'),
-      ],
-    ])
-
-    const ctx = await ptcModeHarness(adapter)
-    ctx.tools.register(tool)
-
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('code-native'), { provider: 'mock', model: 'mock' })
-    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'write a file' }], source: { kind: 'user' } }))
-    await waitForIdle(ctx, agent)
-
-    // The tool body must NOT have executed — the collapse denied the call
-    // at createExecution, before the body could start.
-    expect(toolInvoked).toBe(false)
-
-    // The session must record a tool/result with UNKNOWN_TOOL error so the
-    // transcript faithfully captures that the call was denied.
-    const sessionEvents = events(agent)
-    const toolResult = sessionEvents.find(e => e.type === 'tool/result')
-    expect(toolResult).toBeDefined()
-    expect(toolResult!.data.error).toMatchObject({
-      name: 'ToolNotFoundError',
-      code: 'UNKNOWN_TOOL',
     })
   })
 })

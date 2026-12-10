@@ -2,7 +2,7 @@
 import { AnonymousEntries, NamedEntries } from '@deepseek-ai/dsh-scope'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { assertSupportedJsonSchema } from './json-schema.ts'
-import { RUN_CODE_NAME, ToolCompositionError } from './contracts.ts'
+import { ToolCompositionError } from './contracts.ts'
 import type { ToolDefinition } from './contracts.ts'
 import type { ToolRegistry } from './registry.ts'
 
@@ -35,7 +35,6 @@ export function mergeToolCandidate(existing: ToolCandidate | undefined, definiti
  * Validate one definition before a registry retains it.
  * @param definition - definition supplied to `register()`.
  * @throws TypeError when the output declaration or timeout is invalid.
- * @throws Error when the definition uses the reserved `run_code` name.
  */
 export function assertToolDefinition(definition: ToolDefinition): void {
   const name = definition.name
@@ -49,11 +48,6 @@ export function assertToolDefinition(definition: ToolDefinition): void {
   const timeoutMs = definition.timeoutMs
   if (timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
     throw new TypeError(`tool "${name}" timeoutMs must be a positive finite number`)
-  }
-  // Reserved unconditionally: any Agent may select a PTC root for itself, so a
-  // name free under the deployment default would collide once a preset mounted one.
-  if (name === RUN_CODE_NAME) {
-    throw new Error(`tool name "${RUN_CODE_NAME}" is reserved for the PTC program entry and cannot be registered or shadowed`)
   }
 }
 
@@ -184,7 +178,7 @@ export class ToolEntries {
    * Add one definition.
    * @param tool - validated definition with a name unique among this registry's registrations.
    * @returns the idempotent disposer for this registration.
-   * @throws Error when the name is already registered here or reserved.
+   * @throws Error when the name is already registered here.
    * @throws ToolCompositionError when an inclusion already offers another definition with the name.
    */
   register(tool: ToolDefinition): () => void {

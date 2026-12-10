@@ -224,7 +224,7 @@ function call(
   ctx: Context,
   name: string,
   args: unknown,
-  options: { agent?: object; signal?: AbortSignal; parent?: ToolExecutionToken } = {},
+  options: { agent?: object; signal?: AbortSignal } = {},
 ) {
   return executeToolFixture(ctx, {
     signal: testToolSignal,
@@ -233,7 +233,6 @@ function call(
     arguments: args,
     ...options.agent ? { agent: options.agent as never } : {},
     ...options.signal ? { signal: options.signal } : {},
-    ...options.parent ? { parent: options.parent } : {},
   })
 }
 
@@ -917,19 +916,6 @@ describe('glob results', () => {
     expect(spill?.saves).toHaveLength(0)
   })
 
-  it('keeps the full nested Code value without creating a top-level spill', async () => {
-    const { ctx, subprocess, spill } = await setup({ config: { globMaxResults: 2 }, spill: true })
-    subprocess.handler = () => runResult('a.ts\nb.ts\nc.ts\nd.ts\n')
-    const result = await call(ctx, 'glob', { pattern: '*.ts' }, {
-      agent: agent('/w'),
-      parent: Symbol('run_code') as ToolExecutionToken,
-    })
-    if (result.isError) throw new Error('expected glob success')
-    expect(result.value).toEqual({ root: '.', paths: ['a.ts', 'b.ts', 'c.ts', 'd.ts'] })
-    expect(text(result)).toBe('a.ts\nb.ts\n\n(Showing 2 of 4 paths. The complete result could not be saved; narrow pattern or path to see more.)')
-    expect(spill?.saves).toHaveLength(0)
-  })
-
   it.each([
     ['no spill backend loaded', { fail: false, spill: false, ownerless: false }],
     ['saveText fails', { fail: true, spill: true, ownerless: false }],
@@ -940,6 +926,8 @@ describe('glob results', () => {
     subprocess.handler = () => runResult('a.ts\nb.ts\n')
     const result = await call(ctx, 'glob', { pattern: '*' }, mode.ownerless ? {} : { agent: agent('/w') })
     expect(result.isError).toBe(false) // spill unavailability never fails the search
+    if (result.isError) throw new Error('expected glob success')
+    expect(result.value).toEqual({ root: '.', paths: ['a.ts', 'b.ts'] }) // only the inline page is capped
     expect(text(result)).toBe('a.ts\n\n(Showing 1 of 2 paths. The complete result could not be saved; narrow pattern or path to see more.)')
   })
 })
@@ -1064,29 +1052,15 @@ describe('grep results', () => {
     expect(spill?.saves).toHaveLength(0)
   })
 
-  it('keeps every nested Code match in the value without creating a top-level spill', async () => {
-    const { ctx, subprocess, spill } = await setup({ config: { grepMaxMatches: 1 }, spill: true })
-    subprocess.handler = () => runResult(`${matchLine('a.ts', 1, 'one')}\n${matchLine('b.ts', 2, 'two')}\n`)
-    const result = await call(ctx, 'grep', { pattern: 'o' }, {
-      agent: agent('/w'),
-      parent: Symbol('run_code') as ToolExecutionToken,
-    })
-    if (result.isError) throw new Error('expected grep success')
-    expect(result.value).toEqual({
-      matches: [
-        { path: 'a.ts', lineNumber: 1, line: 'one' },
-        { path: 'b.ts', lineNumber: 2, line: 'two' },
-      ],
-    })
-    expect(text(result)).toBe('Found 1 of 2 matches\n\na.ts\nLine 1: one\n\n(The complete result could not be saved; narrow pattern, path, or include to see more.)')
-    expect(spill?.saves).toHaveLength(0)
-  })
-
   it('reports the unsaved remainder when capped with no spill backend', async () => {
     const { ctx, subprocess } = await setup({ config: { grepMaxMatches: 1 } })
     subprocess.handler = () => runResult(`${matchLine('a.ts', 1, 'one')}\n${matchLine('a.ts', 2, 'two')}\n`)
     const result = await call(ctx, 'grep', { pattern: 'o' }, { agent: agent('/w') })
     expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected grep success')
+    expect(result.value).toEqual({
+      matches: [{ path: 'a.ts', lineNumber: 1, line: 'one' }, { path: 'a.ts', lineNumber: 2, line: 'two' }],
+    })
     expect(text(result)).toBe('Found 1 of 2 matches\n\na.ts\nLine 1: one\n\n(The complete result could not be saved; narrow pattern, path, or include to see more.)')
   })
 
@@ -1228,29 +1202,6 @@ describe('presentation', () => {
     expect(result.meta).toEqual({ shape: 'paths', paths: ['a.ts', 'b.ts'], truncated: true, total: 3 })
     const view = presentGlobResult({ pattern: '*.ts' }, result)
     expect(view).toEqual({ card: 'search', shape: 'paths', paths: ['a.ts', 'b.ts'], truncated: true, total: 3 })
-  })
-
-  it('nested Code dispatch projects search metadata into the search card', async () => {
-    const { ctx, subprocess } = await setup()
-    subprocess.handler = () => runResult(`${matchLine('a.ts', 1, 'one')}\n`)
-    const result = await call(ctx, 'grep', { pattern: 'o' }, {
-      agent: agent('/w'),
-      parent: Symbol('run_code') as ToolExecutionToken,
-    })
-    if (result.isError) throw new Error('expected grep success')
-    expect(result.meta).toEqual({
-      shape: 'matches',
-      files: [{ path: 'a.ts', matches: [{ lineNumber: 1, line: 'one' }] }],
-      truncated: false,
-      total: 1,
-    })
-    expect(presentGrepResult({ pattern: 'o' }, result)).toEqual({
-      card: 'search',
-      shape: 'matches',
-      files: [{ path: 'a.ts', matches: [{ lineNumber: 1, line: 'one' }] }],
-      truncated: false,
-      total: 1,
-    })
   })
 
   it('presentResult returns undefined for a failed result and for the other tool’s meta shape', () => {

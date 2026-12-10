@@ -26,8 +26,6 @@ DSH 的所有公开 API 都处于预稳定（pre-stable）阶段：根目录 `AG
 
 弃用是 stable 成员的一种状态，不是第四个级别：带 `@deprecated <替代项或“无替代”>` 的成员在弃用期结束前仍是 stable。unstable 成员上的 `@internal` 和 `@deprecated` 标签保持现有含义；本规范不给现有标签赋予新含义。
 
-[`packages/experimental/`](../../../../packages/experimental/README.zh.md#status) 下的包不能包含 stable 成员；包须先移出 experimental 分组，其中的成员才能晋升。
-
 ### 单位：一个能力 seam
 
 每个能力 seam 有自己的 API 版本，与锁步的包版本无关。stable 成员属于声明它的 Service Definition 包所在的 seam；`Context`、`SessionEventMap` 等声明合并接口的成员属于添加该成员的包所在的 seam。不属于任何 seam 的导出（如工具函数、CLI 选项、SDK wire 协议）保持 unstable，留待后续提案归属。只能通过 `./src/*` 导出子路径访问的成员是 unstable。
@@ -71,7 +69,7 @@ stable 签名可以引用其他 seam 的类型，例如 `SessionId` 或 `Scoped`
 
 ### 落地步骤
 
-1. 仅规范：合入本 Agent Note 并确定弃用期。把根目录 `AGENTS.md`、[packages/README.md](../../../../packages/README.zh.md)、[packages/experimental/README.md](../../../../packages/experimental/README.zh.md)、[apps/cli/reference/README.md](../../../../apps/cli/reference/README.zh.md) 以及由 [gen-plugin-packages.ts](../../../../scripts/gen-plugin-packages.ts) 生成的包参考中的预稳定表述改为“未标记的 API 为 unstable”。不改代码。
+1. 仅规范：合入本 Agent Note 并确定弃用期。把根目录 `AGENTS.md`、[packages/README.md](../../../../packages/README.zh.md)、[apps/cli/reference/README.md](../../../../apps/cli/reference/README.zh.md) 以及由 [gen-plugin-packages.ts](../../../../scripts/gen-plugin-packages.ts) 生成的包参考中的预稳定表述改为“未标记的 API 为 unstable”。不改代码。
 2. 基线报告：生成并提交第一份 API 报告；CI 只检查报告是否最新。
 3. 试点：晋升 `dsh-agent` 声明的 agent seam 成员：`ctx.agents`、`AgentHandle`、`Agent`、除已弃用的 `agent/request` 之外的 `agent/*` 事件，以及 `agent/pre-step` waterfall。它们引用的 session、scope 和 llm 包类型按上文加入承诺。Service Provider `dsh-agent-loop` 及其配置保持 unstable，因此试点不稳定任何配置。lint 工具和 `requires` 检查在这一阶段交付；同时更新 [package-manifest README](../../../../packages/util/package-manifest/README.zh.md) 和公开包 manifest 决策记录，说明已强制执行的检查。
 4. 由各 seam 的维护者按需晋升更多成员和 seam；在文档站发布稳定 API 列表。

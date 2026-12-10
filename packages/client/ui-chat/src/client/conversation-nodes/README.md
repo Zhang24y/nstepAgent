@@ -28,13 +28,13 @@ Grouping, counts, display modes, and whole-Turn folding answer different questio
 
 ### A complete example
 
-Suppose the assistant thinks, reads a file, runs a command, posts a progress reply, then thinks and runs code before giving its final answer. After completion, that Turn contains:
+Suppose the assistant thinks, reads a file, runs a command, posts a progress reply, then thinks and searches before giving its final answer. After completion, that Turn contains:
 
 - User input.
 - Whole-Turn control.
 - Process content controlled by the whole-Turn control:
   - Group G1: reasoning, `read`, `bash`.
-  - Group G2: reasoning, `run_code`.
+  - Group G2: reasoning, `grep`.
 - Intermediate reply between G1 and G2, outside both groups and outside the process fold.
 - Final response, outside the process fold.
 - Completed-turn footer.
@@ -44,7 +44,7 @@ Every reply separates secondary groups and, with the default [All replies](#fold
 | Question | Deciding rule | Result in this example |
 |---|---|---|
 | Which rows belong together? | Group boundaries | The reply separates G1 and G2; changing from `read` to `bash` does not. |
-| What did a group do? | Category counts | G1 has `read=1, commands=1`; G2 has `code=1`. Reasoning adds no tool count. |
+| What did a group do? | Category counts | G1 has `read=1, commands=1`; G2 has `search=1`. Reasoning adds no tool count. |
 | What does its title say? | Group state and summary | Running groups use their latest running activity; closed groups use their highest-count categories. Counts never decide folding. |
 | How much detail is visible? | Display mode and manual group opening | Compact, Standard, and Detailed retain historical group headers; Detailed shows running bodies directly, while Verbose shows both running and historical bodies directly. |
 | Is the process visible at all? | Whole-Turn opening | Closing the Turn hides G1 and G2 together; the intermediate reply and final response stay visible. |
@@ -167,7 +167,6 @@ The labels below describe recorded activity, not successful outcomes. For exampl
 | `write` | Writing files | Wrote files |
 | `edit` | Editing files | Edited files |
 | `commands` | Running commands | Ran commands |
-| `code` | Running code | Ran code |
 | `tools` | Calling tools | Called tools |
 | `context` (every member is Context) | Analyzing the request | Injected context |
 
@@ -226,7 +225,6 @@ A reply contains non-blank text, an image, or another visible block; reasoning a
 | `T1(turn=1) → U(no turn) → T2(turn=1)` | `G[T1] → U → G[T2]` |
 | `A1(reply)` | `A1.response`, without a process group |
 | `read → bash → grep` without an intervening reply or input | One group; changing tool category does not split it. |
-| `run_code` with nested `read` and `bash` calls | One group member for the `run_code` tool Node; its nested calls do not create separate roots. |
 | A tool receives a failed result | Update that member without splitting its group; a separate `turn-error` Node does split the sequence. |
 
 Replies and independent separators close preceding groups immediately, even while the Turn is running. The final group also closes when another Turn or unscoped Node follows it, or when its Turn has status `closed`. Any other or unavailable Turn status alone does not close that trailing group. Regrouping after a separator disappears may reopen it.
@@ -245,13 +243,12 @@ Counts describe calls in this group, not successful operations, files changed, c
 | Call evidence in this group | Counting rule |
 |---|---|
 | Preparing call, running call, successful result, failed result, or projected interrupted result with its original call | Count one call in the category selected by its recorded tool name. Settlement and failure do not add or subtract a call. |
-| Repeated `callId` | Count only the first occurrence, including when it appears both as a root and as a nested call. Later occurrences and their subtrees are skipped. |
-| Parent and child with different `callId` values | Count both, in their own categories; visit the parent before its children and siblings in recorded order. |
+| Repeated `callId` | Count only the first occurrence; later occurrences are skipped. |
 | Repeated calls to the same tool with different `callId` values | Count each call, even with identical arguments or the same terminal/session target. |
-| Settled root result whose original call is missing | Do not infer its category from result text or metadata. Count no root call; its recorded subcalls still participate. |
+| Settled result whose original call is missing | Do not infer its category from result text or metadata. Count no call. |
 | Assistant reasoning, Assistant tool-call protocol blocks, or another Node kind | Add no tool count. The separately projected tool Node owns that call's count. |
 
-Deduplication is group-local. Counts sort descending; ties retain the category's first occurrence in member order and parent-before-child traversal. For `read → bash → read`, the ranking is `read=2, commands=1`; for `bash → read`, it is `commands=1, read=1`. No category has a fixed priority when counts tie.
+Deduplication is group-local. Counts sort descending; ties retain the category's first occurrence in member order. For `read → bash → read`, the ranking is `read=2, commands=1`; for `bash → read`, it is `commands=1, read=1`. No category has a fixed priority when counts tie.
 
 ### Tool-name classification
 
@@ -265,16 +262,7 @@ Classification uses the recorded tool name exactly: no case folding, namespace s
 | `write` | `write` |
 | `edit` | `edit`, `apply_patch` |
 | `commands` | `bash`, `pwsh` |
-| `code` | `run_code` |
 | `tools` | Every other name, including the browser tools (`browser_open`, `browser_read`, `browser_click`, `browser_fill`, `browser_screenshot`) and the learning tools (`show_card`, `run_snippet`, `submit_verification`, `submit_next_step`, `submit_goal_proposal`, `record_evidence`, `propose_goal_change`, `flag_gap`) |
-
-### Nested calls
-
-A `run_code` root counts once as `code`; its recorded PTC subcalls each count in their own categories. The wrapper is not replaced by leaf-call counts, and children are not all classified as `code`. With distinct call ids, `run_code → [read, bash]` produces `code=1, read=1, commands=1`, in that tie order. A subcall can supply the live category while the outer `run_code` remains running.
-
-| Case | Category and activity behavior |
-|---|---|
-| Tool calls recorded only in another Session | Do not include them in the parent group's counts or live detail. Only calls actually attached to a member's `subCalls` participate recursively. |
 
 Exact-name rules also mean that a recorded name such as `functions.read`, `mcp.read`, or `Read` falls into `tools`.
 
@@ -294,7 +282,7 @@ Live selection uses call start `time`, not the latest output/progress time. A ca
 |---|---|
 | `bash(time=10)` and `read(time=20)` both running | `read`, using the `read` arguments, regardless of which tool most recently emitted output. |
 | The newer `read` settles while the older `bash` remains running | Return to `commands`, using the `bash` arguments. A failed `read` result has the same selection effect. |
-| Running parent and child share the same start time | The child wins because it is visited later; later siblings win equal-time ties. |
+| Two running calls share the same start time | The later member in visiting order wins the tie. |
 | All tools settled; the group is not closed; a running Assistant has reasoning | No live tool category; use the latest nonempty reasoning paragraph as detail. |
 | No running tool or usable running reasoning; the group is not closed | No live tool category and empty detail, even when category counts are nonzero. |
 | A reply or another group boundary closes the group while a tool still lacks a result | Published live category and detail are cleared. Group closure takes precedence over the unfinished call. |
@@ -311,7 +299,7 @@ The priority list is shared by every tool, not specialized per category. For exa
 | `browser_open` with `{"url":"https://example.com"}` | The URL itself. |
 | `show_card` with `{"kind":"choice","question":"Which package?"}` | `Which package?`. |
 | `browser_click` with `{"target":"@12"}` | `@12`; `target` follows `path` in the priority order. |
-| `run_code` with only `{"code":"print(1)"}` | `run_code`; `code` is not in the detail-field list. |
+| `show_card` with only `{"kind":"choice"}` | `show_card`; `kind` is not in the detail-field list. |
 | `apply_patch` with raw patch text rather than a JSON object | `apply_patch`; no patch-path extraction. |
 | Any tool with `{"description":" ","command":42,"path":"src/app.ts"}` | `src/app.ts`; whitespace-only strings and numbers are skipped. |
 | No usable field yet | Empty while arguments can grow; otherwise the tool name. |

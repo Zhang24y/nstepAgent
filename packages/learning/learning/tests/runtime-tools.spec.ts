@@ -1,10 +1,11 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { EVIDENCE_CONTENT_CHARS } from '../src/constants.ts'
+import { pythonRunnerFor } from '../src/code-run.ts'
 import { createNextStepTool, createRunSnippetTool, createVerificationTool } from '../src/runtime-tools.ts'
 import type { RunSnippetOptions } from '../src/code-run.ts'
 import type { VerificationPort } from '../src/runtime-tools.ts'
@@ -181,6 +182,56 @@ describe('run_snippet', () => {
     }
     await expect(tool().execute({ language: 'javascript', code: "console.log('x'.repeat(5 * 1024 * 1024))" }, run()))
       .rejects.toThrow('the javascript runner printed more than could be kept')
+  })
+
+  it('finds the interpreter where the runtime keeps it on each platform, or takes the one on the PATH', () => {
+    expect(pythonRunnerFor('/runtime', 'darwin')).toEqual({ program: '/runtime/dependencies/python/bin/python3', bundled: true })
+    expect(pythonRunnerFor('/runtime', 'linux')).toEqual({ program: '/runtime/dependencies/python/bin/python3', bundled: true })
+    expect(pythonRunnerFor('/runtime', 'win32')).toEqual({ program: join('/runtime', 'dependencies', 'python', 'python.exe'), bundled: true })
+    expect(pythonRunnerFor('', 'darwin')).toEqual({ program: 'python3', bundled: false })
+    expect(pythonRunnerFor(undefined, 'darwin')).toEqual({ program: 'python3', bundled: false })
+  })
+
+  it('runs Python on the interpreter the Host names, alone with its own packages', async () => {
+    // A stand-in for the runtime the product ships: the interpreter where the payload keeps it says which one
+    // started and whether the two settings that could point it at another installation reached it, then hands
+    // the file to the real Python.
+    const bin = join(directory, 'runtime', 'dependencies', 'python', 'bin')
+    await mkdir(bin, { recursive: true })
+    await writeFile(join(bin, 'python3'), [
+      '#!/bin/sh',
+      'printf "shipped\\n"',
+      '[ -z "${PYTHONHOME-}" ] && [ -z "${PYTHONPATH-}" ] && printf "alone\\n"',
+      'exec python3 main.py',
+      '',
+    ].join('\n'), { mode: 0o755 })
+    vi.stubEnv('DSH_PRIMARY_RUNTIME', join(directory, 'runtime'))
+    vi.stubEnv('PYTHONHOME', join(directory, 'elsewhere'))
+    vi.stubEnv('PYTHONPATH', join(directory, 'elsewhere'))
+    try {
+      expect(await tool().execute({ language: 'python', code: "print('六七四十二')" }, run()))
+        .toMatchObject({ exitCode: 0, stdout: 'shipped\nalone\n六七四十二\n', stderr: '' })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('stops before it runs anything when the interpreter the Host names is not there', async () => {
+    vi.stubEnv('DSH_PRIMARY_RUNTIME', join(directory, 'no-runtime'))
+    try {
+      await expect(tool().execute({ language: 'python', code: 'print(1)' }, run()))
+        .rejects.toThrow("the python runner could not start (the product's Python is missing where DSH_PRIMARY_RUNTIME points)")
+      expect(await readdir(directory)).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    // An empty value means there is no shipped runtime: the run takes the Python on the PATH.
+    vi.stubEnv('DSH_PRIMARY_RUNTIME', '')
+    try {
+      expect(await tool().execute({ language: 'python', code: 'print(1)' }, run())).toMatchObject({ exitCode: 0, stdout: '1\n', stderr: '' })
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('ends with the reason it was cancelled, whether or not that is an Error', async () => {

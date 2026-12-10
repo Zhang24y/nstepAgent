@@ -18,8 +18,8 @@
   en: 8598bb1e29a37e02
   zh: d122146ab82568e9
 /chat-conversation-node-rules/how-one-turn-becomes-a-transcript/a-complete-example:
-  en: 42cab271580c5b42
-  zh: ff81eb1785e55455
+  en: 7578c98e79200670
+  zh: 21dad5a3390dac3f
 /chat-conversation-node-rules/how-one-turn-becomes-a-transcript/what-the-reader-sees:
   en: 75564701ecd3d1bd
   zh: 9c042288a15d441d
@@ -39,26 +39,23 @@
   en: 8e775c43878ae31a
   zh: 4c1063c0071ebdbd
 /chat-conversation-node-rules/display-modes/group-title-rules:
-  en: adb175225bd5ce9d
-  zh: 4dd056f2d05a7525
+  en: 9748b162e01f9a51
+  zh: 7b3e02a8e167c3a0
 /chat-conversation-node-rules/process-grouping:
   en: 170ddfb768831536
   zh: b5aa5c4d036c13d1
 /chat-conversation-node-rules/process-grouping/examples:
-  en: c2ef0ddc82037f7f
-  zh: 149b88142c6419e3
+  en: d137fc6fda56c00d
+  zh: 87ce3e5a3297bfa3
 /chat-conversation-node-rules/activity-summaries:
   en: 0e1861c354e73f98
   zh: 397ee5caa0b2e8be
 /chat-conversation-node-rules/activity-summaries/category-counts:
-  en: 131811a8a12c9d81
-  zh: f8a8c1e02a5787f8
+  en: 8e2861f106e8057a
+  zh: 789f3c670e1e45d9
 /chat-conversation-node-rules/activity-summaries/tool-name-classification:
-  en: 25d7f9b90f2dc8b0
-  zh: 78afbbcd7de9f877
-/chat-conversation-node-rules/activity-summaries/nested-calls:
-  en: f08a300a0e5cd6f8
-  zh: 784212d85eb517fd
+  en: d5405dcedbf9dcb8
+  zh: 99a83fb36717b8f5
 /chat-conversation-node-rules/activity-summaries/live-activity-and-detail:
-  en: 0c2784949810ffbd
-  zh: 6021d61e021037d2
+  en: 931920110056762d
+  zh: 3e37a1606fecd65a

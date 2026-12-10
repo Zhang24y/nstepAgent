@@ -11,9 +11,8 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import ApprovalService, { type ApprovalOutcome, type ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
-import ToolRuntime, { ToolContextUnavailableError, defineTool, projectToolSchema, JsonSchemaError, parameterSchemaSpecToJsonSchema, validateArgs, ToolArgsError, ToolNotFoundError, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, type InferArgs, type ParameterSchemaSpec, type PreToolDecision, type PostToolDecision, type JsonSchemaNode, type ToolDefinition, type ToolDispatchExecution, type ToolExecutionResult, type ToolExecutionToken } from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { ToolContextUnavailableError, defineTool, projectToolSchema, JsonSchemaError, parameterSchemaSpecToJsonSchema, validateArgs, ToolArgsError, ToolNotFoundError, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, type InferArgs, type ParameterSchemaSpec, type PreToolDecision, type PostToolDecision, type JsonSchemaNode, type ToolDefinition, type ToolDispatchExecution, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -54,15 +53,16 @@ const echoTool = defineTool({
 })
 
 describe('ToolRuntime', () => {
-  it.each([{ mode: 'ptc' }, { maxParallelSubCalls: 4 }])('rejects removed execution configuration %j during plugin mounting', async (config) => {
-    const ctx = new Context()
-    try {
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      // @ts-expect-error Removed fields can still arrive from untyped configuration files.
-      await expect(ctx.plugin(ToolRuntime, config).await()).rejects.toThrow('invalid config')
-    } finally { await ctx.fiber.dispose() }
-  })
+  it.each([{ mode: 'native' }, { maxParallelSubCalls: 4 }])(
+    'rejects removed execution configuration %j during plugin mounting', async (config) => {
+      const ctx = new Context()
+      try {
+        await ctx.plugin(SessionProjectionRegistry)
+        await ctx.plugin(SystemPrompt)
+        // @ts-expect-error Removed fields can still arrive from untyped configuration files.
+        await expect(ctx.plugin(ToolRuntime, config).await()).rejects.toThrow('invalid config')
+      } finally { await ctx.fiber.dispose() }
+    })
 
   it('settles accepted calls after the actual native root fiber unloads', async () => {
     const ctx = new Context()
@@ -671,7 +671,7 @@ describe('ToolRuntime', () => {
     expect(result).toMatchObject({ isError: false, value: 'replacement', content: [{ type: 'text', text: 'replacement' }] })
   })
 
-  it('projects presentation metadata for native and nested composite dispatches', async () => {
+  it('projects presentation metadata for a dispatched call', async () => {
     const ctx = await setup()
     ctx.tools.register({
       ...echoTool,
@@ -679,17 +679,9 @@ describe('ToolRuntime', () => {
       output: { ...echoTool.output, presentationMeta: () => ({ card: true }) },
     })
     const direct = await executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('direct'), name: 'meta-suppression', arguments: {} })
-    const nested = await executeToolFixture(ctx, {
-      signal: testToolSignal,
-      callId: brandString<ToolCallId>('nested'),
-      name: 'meta-suppression',
-      arguments: {},
-      parent: Symbol('outer') as ToolExecutionToken,
-    })
     expect(direct.meta).toEqual({ card: true })
-    expect(nested.meta).toEqual({ card: true })
-    expect(Object.isFrozen(nested.meta)).toBe(true)
-    expect(nested.isError ? undefined : nested.value).toBe('')
+    expect(Object.isFrozen(direct.meta)).toBe(true)
+    expect(direct.isError ? undefined : direct.value).toBe('')
   })
 
   it('carries a nested conclusion on the nested result for its composite to forward', async () => {
@@ -702,10 +694,10 @@ describe('ToolRuntime', () => {
         return 'terminal'
       },
     })
-    // A composite that forwards the marker from the nested result — the Code
-    // Mode dispatch shape. A recovering composite (nested failure swallowed)
-    // has no marker to forward: ToolExecutionFailure types concludesTurn as
-    // never, so only an authoritative nested success can conclude the run.
+    // A composite that forwards the marker from the nested result. A
+    // recovering composite (nested failure swallowed) has no marker to
+    // forward: ToolExecutionFailure types concludesTurn as never, so only an
+    // authoritative nested success can conclude the run.
     let call = 0
     ctx.tools.register({
       ...echoTool,
@@ -713,7 +705,8 @@ describe('ToolRuntime', () => {
       async execute(_args, exec) {
         call += 1
         const nested = await executeToolFixture(ctx, {
-          signal: exec.signal, callId: brandString<ToolCallId>(`nested-${call}`), name: 'terminal-nested', arguments: {}, parent: exec.token,
+          signal: exec.signal, callId: brandString<ToolCallId>(`nested-${call}`),
+          name: 'terminal-nested', arguments: {},
         })
         if (nested.concludesTurn) exec.concludeTurn()
         return nested.isError ? 'nested failed, composite recovered' : 'nested succeeded'
@@ -1952,32 +1945,6 @@ describe('ToolRuntime', () => {
       error: { message: 'tool execution arguments must be losslessly JSON-serializable' },
     })
     expect(observed).toBe(1)
-  })
-
-  it('reports cancellation before a registry refusal without entering policy', async ({ onTestFinished }) => {
-    const ctx = await setup()
-    onTestFinished(() => ctx.fiber.dispose())
-    let policyCalls = 0
-    ctx.on('tools/pre-execute', async (_exec, next) => { policyCalls += 1; return next() })
-    const pipeline = new ToolExecutionPipeline(ctx, {
-      get: () => echoTool,
-      reject: () => new ToolNotFoundError('echo', ['run_code']),
-    })
-    const cancelled = await pipeline.prepare({
-      callId: brandString<ToolCallId>('cancelled-refusal'), name: 'echo', arguments: {}, signal: AbortSignal.abort(),
-    })
-    expect(cancelled.kind).toBe('final-result')
-    if (cancelled.kind === 'dispatch') throw new Error('cancelled call was dispatched')
-    expect((await pipeline.complete(cancelled.exec, cancelled)).error?.info?.code).toBe(TOOL_ABORTED_BEFORE_DISPATCH)
-    const refused = await pipeline.prepare({
-      callId: brandString<ToolCallId>('refusal'), name: 'echo', arguments: {}, signal: testToolSignal,
-    })
-    if (refused.kind === 'dispatch') throw new Error('refused call was dispatched')
-    expect((await pipeline.complete(refused.exec, refused)).error).toEqual({
-      message: 'unknown tool "echo"; tools you can call directly: run_code',
-      info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' },
-    })
-    expect(policyCalls).toBe(0)
   })
 
   it('a pre-execute deny short-circuits before tools/execute (the seam never runs)', async () => {

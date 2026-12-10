@@ -189,7 +189,7 @@ export function settled(callId: string, card: LearningCard, patch: Partial<ToolR
   const argsRaw = JSON.stringify(card)
   return {
     kind: 'tool-result', seq: 40, time: TIME_MS, callId, name: 'show_card', args: PartialArguments.fromText(argsRaw),
-    call: { name: 'show_card', argsRaw }, callTime: TIME_MS, content: [{ type: 'text', text: '{"recorded":true}' }], isError: false, subCalls: [], ...patch,
+    call: { name: 'show_card', argsRaw }, callTime: TIME_MS, content: [{ type: 'text', text: '{"recorded":true}' }], isError: false, ...patch,
   }
 }
 

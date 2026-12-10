@@ -811,7 +811,7 @@ describe('boot manifest wire', () => {
       ],
       batches: [{ phase: 'application', url: 'batch.js', rev: 'batch', entries: ['a', 'b'] }],
     })
-    const isolation = { script: false, style: false }
+    const isolation = { style: false }
     expect(manifest.modules).toEqual([
       { id: 'a', url: 'plugins/a/client.js', initialUrl: 'batch.js', rev: '1', inject: ['b'], external: [], isolation },
       { id: 'b', url: 'plugins/b/client.js', initialUrl: 'batch.js', rev: '2', inject: [], external: ['react'], isolation },

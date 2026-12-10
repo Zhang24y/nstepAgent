@@ -14,6 +14,7 @@ DeepSeek Harness is an all-plugin Cordis agent harness. Read [docs/architecture.
 - 没有 PR 流程：PR 预览、PR 历史、标签分类、PR 描述、升级指南、官方图标评审、堆叠 PR 这些上游社区流程，在这里不适用。
 - 规则与 `.agents/notes/` 里的记录冲突时，以规则和当前代码为准；那些记录只回答「为什么」。
 - 上游的其余 profile、CI 配置（`.github/`、`.gitlab-ci.yml`）、npm 发布脚本、升级指南已随结构清理删除（2026-12-09）；`.agents/skills` 里关于 PR、CI、升级指南、基准测试的技能作为规则保留。
+- Computer Use 和实验性包这一层也已删除（2026-12-09、12-10）；`dsh-cua-macos-signing` 技能在这里不适用，它的脚本指向已删的包。
 
 ## Pre-stable APIs and released Session data
 
@@ -37,7 +38,6 @@ packages/    @deepseek-ai/dsh-<pkg> workspaces at packages/<group>/<pkg>/
   account/              DeepSeek request authentication (test fixture)
   shell/                command execution
   subprocess/           child-process management
-  ptc-runtime/          PTC execution (test fixture)
   sandbox/              process confinement
   fs/                   filesystem access
   skill/                skill loading
@@ -62,7 +62,6 @@ packages/    @deepseek-ai/dsh-<pkg> workspaces at packages/<group>/<pkg>/
   host/                 GUI host
   client/               GUI client
   learning/             the learning agent
-  experimental/         evaluated capabilities (empty)
   test-support/         test infrastructure
   util/                 zero-dependency utilities
 apps/        the dsh command line, the web app, the Desktop shell and its Host
@@ -71,10 +70,10 @@ native/      @deepseek-ai/node-addon-system source (native/README.md)
 docs/        Documentation (docs/AGENTS.md)
 scripts/     gates and generators
 website/     documentation website projection
-tools/       walkthrough tooling of the learning product (tools/walkthrough/README.md)
+tools/       walkthrough tooling of the learning product (tools/walkthrough/README.md) and desktop helpers (tools/desktop/README.md)
 ```
 
-Package groups: [packages/README.md](packages/README.md). [Experimental status](packages/experimental/README.md#status) is independent of optional delivery; nonexperimental packages need product use or an explicit [classification](scripts/product-package-policy.ts).
+Package groups: [packages/README.md](packages/README.md). A package needs product use or an explicit [classification](scripts/product-package-policy.ts).
 
 ## Commands
 
@@ -148,7 +147,7 @@ Real-API tests/demos read `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL`, and 
 - **Prefer symmetry for parallel values**; unexplained asymmetry usually signals a missed extraction.
 - **Tests describe behavior, not correctness.** Change obsolete behavior with its tests; explain why in the PR.
 - **Create Agent Notes only for durable decision rationale;** mechanical/local edits are exempt, including local UI changes ([scope](.agents/notes/README.md#when-to-write-one)). Archived notes are frozen: never edit or treat them as current authority ([archive policy](.agents/notes/README.md#archiving-and-deletion)).
-- **Official plugin artwork:** use [dsh-official-plugin-artwork](.agents/skills/dsh-official-plugin-artwork/SKILL.md) for official and official experimental plugin icons; obtain designer approval before landing new glyphs.
+- **Official plugin artwork:** use [dsh-official-plugin-artwork](.agents/skills/dsh-official-plugin-artwork/SKILL.md) for official plugin icons; obtain designer approval before landing new glyphs.
 - **Client UI copy is locale-owned.** Route product text through typed dictionaries and `t` or localized primitive props; `verify-client-ui-i18n` rejects hardcoded copy ([decision](.agents/notes/implemented/architecture/2026-08-23-locale-owned-client-ui-copy.md)). English copy, including plugin titles, uses sentence case ([rule](.agents/skills/dsh-prose-standard/SKILL.md#required-coverage-by-prose-location)).
 - **UI changes:** use [dsh-client-ui-ux](.agents/skills/dsh-client-ui-ux/SKILL.md) as the design and review entry point; load its references only as needed.
 - **Testing policy** — [docs/testing.md](docs/testing.md). Pin stable model-visible text verbatim, and dynamic behavior through end-to-end coverage. Fixtures replay on macOS/Linux; fix fixtures, not normalizers.

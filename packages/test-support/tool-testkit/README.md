@@ -38,7 +38,7 @@ const tool = defineContentToolFixture({
 })
 ```
 
-Register the returned definition through the caller's tool registry and mount a root registry, such as the native root. Use `executeToolFixture` for an already-parsed invocation, resolved to the entry `ctx.tools.get()` returns for the calling scope and, with `toolStep`, only when that step declared it, `executeDefinitionFixture` for a definition `ctx.tools.get()` does not resolve, such as a program binding under a PTC root, or `executeModelToolFixture` to pass one JSON-encoded call through `ctx.tools.execute()`. The latter rejects arguments that cannot be JSON-encoded or a batch without a result. See [`src/index.ts`](src/index.ts) for invocation fields.
+Register the returned definition through the caller's tool registry and mount a root registry, such as the native root. Use `executeToolFixture` for an already-parsed invocation, resolved to the entry `ctx.tools.get()` returns for the calling scope and, with `toolStep`, only when that step declared it, `executeDefinitionFixture` for a definition `ctx.tools.get()` does not resolve, or `executeModelToolFixture` to pass one JSON-encoded call through `ctx.tools.execute()`. The latter rejects arguments that cannot be JSON-encoded or a batch without a result. See [`src/index.ts`](src/index.ts) for invocation fields.
 
 -----
 

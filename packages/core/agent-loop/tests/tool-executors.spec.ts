@@ -18,7 +18,7 @@ import AgentLoop from '../src/index.ts'
 import { MockAdapter, textResponse, toolCallResponse } from './mock-adapter.ts'
 
 /**
- * A root with one transport entry of its own and no native or PTC registry behind it.
+ * A root with one transport entry of its own and no native registry behind it.
  * The entry runs `echo` from the registrations the root received.
  */
 function independent(name: string, trace: string[], before?: () => Promise<void>): ToolRegistry {

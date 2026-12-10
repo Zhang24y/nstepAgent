@@ -12,9 +12,9 @@ import type { JobChannel, JobChunk, JobKind, JobView } from './view.ts'
 export type { JobId } from './brand.ts'
 export type { JobChannel, JobChunk, JobKind, JobKindMap, JobStatus, JobView } from './view.ts'
 
-/** Tool dispatch that created a job; nested calls retain their root invocation. */
+/** Tool dispatch that created a job. */
 export interface JobToolCall {
-  /** Exact invocation, including a PTC sub-call when applicable. */
+  /** Exact invocation of the tool call. */
   readonly callId: SessionEventMap['tool/call']['callId']
   /** Root model-requested invocation owning this execution. */
   readonly rootCallId: SessionEventMap['tool/call']['callId']

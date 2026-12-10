@@ -59,7 +59,7 @@ describe('Tool presentation tails', () => {
       name: 'show_card', args: PartialArguments.fromText('{"note":"x"}'),
       call: { name: 'show_card', argsRaw: '{"note":"x"}' },
       callTime: 1_000,
-      content: [], isError: false, subCalls: [],
+      content: [], isError: false,
     }
     const props: GenericToolCardProps = {
       getFileTriggerProps: () => ({}),
@@ -77,7 +77,7 @@ describe('Tool presentation tails', () => {
       name: 'bash', args: PartialArguments.fromText('{"command":"make build","description":"Build"}'),
       call: { name: 'bash', argsRaw: '{"command":"make build","description":"Build"}' },
       callTime: 2_000,
-      content: [], isError: false, subCalls: [],
+      content: [], isError: false,
     }
     const view = render(<BashRow {...bashProps(settled)} />)
     const row = view.container.querySelector('[data-sample="bash"]')!
@@ -89,14 +89,14 @@ describe('Tool presentation tails', () => {
   it('BashRow retains its business icon for failed and stopped states', () => {
     const running: StartedToolCall = {
       phase: 'start' as const, args: PartialArguments.fromText('{"command":"ls","description":"List"}'), callId: 'c1', name: 'bash', argsRaw: '{"command":"ls","description":"List"}',
-      turn: 1, step: 1, time: 1_000, subCalls: [],
+      turn: 1, step: 1, time: 1_000,
     }
     const errorResult: ToolResultNode = {
       kind: 'tool-result', seq: 1, time: 1_000, callId: 'c1',
       name: 'bash', args: PartialArguments.fromText('{"command":"boom"}'),
       call: { name: 'bash', argsRaw: '{"command":"boom"}' },
       callTime: 500,
-      content: [], isError: true, subCalls: [],
+      content: [], isError: true,
     }
     const stoppedResult: ToolResultNode = {
       ...errorResult,

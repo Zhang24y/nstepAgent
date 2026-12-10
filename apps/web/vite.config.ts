@@ -4,7 +4,6 @@ import { defineConfig } from 'vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { clientBuildEnvironmentDefines } from '../../scripts/client-build-environment.ts'
-import { productWebBundleIsolation } from './product-isolation.ts'
 import { katexWoff2Fonts } from './katex-fonts.ts'
 
 const src = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url))
@@ -130,7 +129,6 @@ export default defineConfig({
   base: './',
   plugins: [
     rejectStandaloneServe(), clientDocumentTitle(), brandFontLicense(), katexWoff2Fonts(), react(),
-    productWebBundleIsolation(src('../..'), src('.')),
   ],
   build: {
     // The client library ships es2024 output (packages/client/tsdown.client.ts);

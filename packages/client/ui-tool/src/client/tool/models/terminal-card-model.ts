@@ -209,10 +209,10 @@ function parseExitStatus(text: string): { output: string; exitCode?: number | nu
 }
 
 /**
- * Derive terminal props for supported shell calls, including nested PTC dispatch
- * calls. Standard shell results parse their final status marker. Successful
- * background shell launches retain only their command after settlement; spill
- * previews, errors, and malformed input use the generic path.
+ * Derive terminal props for supported shell calls. Standard shell results parse
+ * their final status marker. Successful background shell launches retain only
+ * their command after settlement; spill previews, errors, and malformed input use
+ * the generic path.
  * @param block - running or settled Tool block.
  * @param sessionCwd - original workspace root used only for old results without recorded cwd.
  * @returns terminal-card data, or null for the generic path.
@@ -229,8 +229,7 @@ export function terminalCardModel(
   const { workdir } = call
   const absoluteRequestCwd = workdir !== undefined && isAbsoluteWorkspacePath(workdir) ? normalizeSegments(workdir) : undefined
   const cwd = 'kind' in block
-    ? recordedAbsolutePath(block.meta, 'cwd') ?? (block.parentCallId === undefined
-      ? resolveTerminalCwd(workdir, sessionCwd) : absoluteRequestCwd)
+    ? recordedAbsolutePath(block.meta, 'cwd') ?? resolveTerminalCwd(workdir, sessionCwd)
     : absoluteRequestCwd
   if (!('kind' in block)) {
     return {

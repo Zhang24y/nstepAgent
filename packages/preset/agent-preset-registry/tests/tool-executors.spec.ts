@@ -6,11 +6,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import AgentPreset from '@deepseek-ai/dsh-agent-preset'
-import FsLocal from '@deepseek-ai/dsh-fs-local'
-import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
-import { PtcRuntime, type PtcRunRequest, type PtcRunResult } from '@deepseek-ai/dsh-ptc-runtime'
-import * as PtcPlugin from '@deepseek-ai/dsh-tool-registry-ptc'
-import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native'
+import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { expect, it, onTestFinished } from 'vitest'
@@ -20,8 +16,8 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { agentOn, declare, harness } from './harness.ts'
 
 /** Native root with one entry of its own, `root_label`, which answers with the root's label. */
-function labeledRoot(label: string): NativeToolRegistry {
-  const root = new NativeToolRegistry()
+function labeledRoot(label: string): NativeRoot.NativeToolRegistry {
+  const root = new NativeRoot.NativeToolRegistry()
   root.register(defineTool({
     name: 'root_label', description: 'Name the root that runs this call.', parameters: {},
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
@@ -115,7 +111,8 @@ it('keeps one root per preset scope and leaves an unloaded root selected as unav
   const custom = await agentOn(ctx, 'custom-root', 'custom')
   const plain = await agentOn(ctx, 'plain-root', 'standard')
   const owner = state.owners[0]!
-  expect(() => owner.tools.setRoot(new NativeToolRegistry())).toThrow('Only one root tool registry may be installed in each scope')
+  expect(() => owner.tools.setRoot(new NativeRoot.NativeToolRegistry()))
+    .toThrow('Only one root tool registry may be installed in each scope')
   expect(await echo(ctx, custom)).toMatchObject({ value: 'shared', isError: false })
   expect(await rootLabel(ctx, custom)).toBe('root-1')
 
@@ -142,75 +139,40 @@ it('selects the new preset root when a blank Agent switches presets', async () =
   expect(await rootLabel(ctx, agent)).toBeUndefined()
 })
 
-/** A deterministic external program backend that invokes the provided tool binding. */
-class ProgramFixture extends PtcRuntime {
-  readonly language = 'typescript'
-  readonly isolation = 'fixture'
-
-  resolve(request: PtcRunRequest) {
-    return { ...request, cwd: request.cwd ?? process.cwd(), timeoutMs: request.timeoutMs ?? 120_000 }
-  }
-
-  async run(request: PtcRunRequest): Promise<PtcRunResult> {
-    expect(request.program).toBe('inspect(await tools.echo({ value: "ptc" }))')
-    const value = await request.bindings[0]!.functions.echo!({ value: 'ptc' })
-    if (typeof value !== 'string') throw new Error('expected a string echo result')
-    return { output: [{ type: 'text', text: value }] }
-  }
-}
-
-it.each([true, false])('loads cordis.yml root registry presets with runtime availability %s', async (hasRuntime) => {
+it('loads a root registry plugin declared by a cordis.yml preset', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-root-registry-packages-'))
   const ctx = await harness()
   onTestFinished(async () => {
     try { await ctx.fiber.dispose() } finally { await rm(root, { recursive: true, force: true }) }
   })
-  await ctx.plugin(FsLocal)
-  await ctx.plugin(WorkingDirectory, { defaultDirectory: root })
-  if (hasRuntime) await ctx.plugin(ProgramFixture)
   ctx.tools.register(defineTool({
     name: 'echo', description: 'Shared capability.', parameters: { value: { type: 'string', required: true } },
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     execute: async args => `echo:${args.value}`,
   }))
-  Object.assign(ctx.loader.builtins, { include: Include, preset: AgentPreset, ptc: PtcPlugin })
+  Object.assign(ctx.loader.builtins, { include: Include, preset: AgentPreset, native: NativeRoot })
   const path = join(root, 'cordis.yml')
   await writeFile(path, `- id: native-preset
   name: cordis:preset
   config:
     id: standard
     plugins: []
-- id: ptc-preset
+- id: rooted-preset
   name: cordis:preset
   config:
-    id: ptc
+    id: rooted
     plugins:
       - id: root
-        name: cordis:ptc
-        config:
-          maxParallelSubCalls: 2
+        name: cordis:native
 `)
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(path).href } })
   await ctx.loader.await()
   const native = await agentOn(ctx, 'native-package', 'standard')
   expect((await ctx.systemPrompt.assemble({ scope: native })).tools.map(tool => tool.name)).toEqual(['echo'])
-  if (!hasRuntime) {
-    const pending = agentOn(ctx, 'ptc-package', 'ptc')
-    await expect(pending).rejects.toMatchObject({ code: 'agent-preset/invalid' })
-    await expect(pending).rejects.toThrow('root (cordis:ptc): waiting for ptcRuntime')
-    return
-  }
-  const ptc = await agentOn(ctx, 'ptc-package', 'ptc')
-  expect((await ctx.systemPrompt.assemble({ scope: ptc })).tools.map(tool => tool.name)).toEqual(['run_code'])
+  const rooted = await agentOn(ctx, 'rooted-package', 'rooted')
+  expect((await ctx.systemPrompt.assemble({ scope: rooted })).tools.map(tool => tool.name)).toEqual(['echo'])
   const signal = new AbortController().signal
   expect(await executeModelToolFixture(ctx, {
-    agent: native, name: 'echo', arguments: { value: 'native' }, callId: brandString<ToolCallId>('native'), signal,
-  })).toMatchObject({ isError: false, value: 'echo:native' })
-  expect(await executeModelToolFixture(ctx, {
-    agent: ptc, name: 'run_code', callId: brandString<ToolCallId>('program'), signal,
-    arguments: { code: 'inspect(await tools.echo({ value: "ptc" }))', description: 'Echo through the program' },
-  })).toMatchObject({ isError: false, content: [{ type: 'text', text: 'echo:ptc' }] })
-  expect(ptc.session.snapshotEvents().find(event => event.type === 'tool/ptc-dispatch')).toMatchObject({
-    data: { name: 'echo', isError: false, content: [{ type: 'text', text: 'echo:ptc' }] },
-  })
+    agent: rooted, name: 'echo', arguments: { value: 'rooted' }, callId: brandString<ToolCallId>('rooted'), signal,
+  })).toMatchObject({ isError: false, value: 'echo:rooted' })
 })

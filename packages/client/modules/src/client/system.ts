@@ -7,7 +7,6 @@
 import { CLIENT_CHUNK_FILE } from '../chunks.ts'
 import { NO_ISOLATION, stripClientSuffix } from './manifest.ts'
 import { ClientEntries } from './entries.ts'
-import { PackageRealms } from './isolated-realms.ts'
 import { MainScriptRealm } from './main-realm.ts'
 import { notifySubscribers } from './notify.ts'
 import type {
@@ -120,8 +119,6 @@ export class ClientModuleSystem implements ClientModuleLoader {
   readonly entries: ClientEntries
   readonly loadCache = new Map<string, ClientModuleRecord>()
   readonly mainRealm: MainScriptRealm
-  private readonly packageRealms: PackageRealms
-  readonly installRealmRegistry: PackageRealms['installRealmRegistry']
   /** Previous records of packages under replacement, by package id, until their old runtime is released. */
   private readonly replaced = new Map<string, ClientModuleRecord[]>()
   private readonly moduleListeners = new Set<() => void>()
@@ -152,8 +149,6 @@ export class ClientModuleSystem implements ClientModuleLoader {
   constructor(options: ClientModuleSystemOptions) {
     this.manifest = options.manifest
     this.mainRealm = new MainScriptRealm(options.loadBundle)
-    this.packageRealms = new PackageRealms(this.mainRealm, { __ModuleLoader__: options.registrationTarget })
-    this.installRealmRegistry = this.packageRealms.installRealmRegistry
     this.entries = new ClientEntries(this, {
       update: (manifest, managed) => { this.updateManifest(manifest, managed) },
       invalidateForReplacement: (id, rev) => {
@@ -212,12 +207,9 @@ export class ClientModuleSystem implements ClientModuleLoader {
     notifySubscribers(this.moduleListeners, 'modules')
   }
 
-  /** Close the script environments and wait for any script already in flight. */
+  /** Stop accepting scripts and wait for any script already in flight. */
   async dispose(): Promise<void> {
-    const [main, packages] = await Promise.allSettled([
-      this.mainRealm.dispose(), this.packageRealms.dispose(), ...this.pendingArrival.values(),
-    ])
-    for (const result of [main, packages]) if (result.status === 'rejected') throw result.reason
+    await Promise.allSettled([this.mainRealm.dispose(), ...this.pendingArrival.values()])
   }
 
   private resolveModuleId(specifier: string): string {
@@ -239,7 +231,6 @@ export class ClientModuleSystem implements ClientModuleLoader {
       throw new Error(`client-modules: duplicate factory registration for "${registrationName}" (bundle executed twice without invalidate?)`)
     }
     const row = this.graphRows.get(ownerId)
-    if (row !== undefined) this.packageRealms.registered(ownerId)
     this.factories.set(id, {
       manifest: registration,
       factory: registration.factory,
@@ -250,10 +241,10 @@ export class ClientModuleSystem implements ClientModuleLoader {
   }
 
   /** Run one shared script transport per URL. */
-  private loadShared(url: string, row: BootModuleRow): Promise<void> {
+  private loadShared(url: string): Promise<void> {
     let transport = this.pendingArrival.get(url)
     if (transport === undefined) {
-      transport = this.packageRealms.execute(row, url)
+      transport = this.mainRealm.execute({ url })
         .then(() => { this.executedBundleUrls.add(url) })
         .finally(() => { this.pendingArrival.delete(url) })
       this.pendingArrival.set(url, transport)
@@ -302,9 +293,6 @@ export class ClientModuleSystem implements ClientModuleLoader {
    */
   private async arriveScript(row: BootModuleRow): Promise<void> {
     const { id } = row
-    if (row.isolation.script && this.staticIds.has(id)) {
-      throw new Error(`client-modules: "${id}" is loaded by the page shell and cannot isolate its scripts`)
-    }
     if (this.loadCache.has(id) || this.factories.has(id)) return
     const reload = this.reloadTargets.get(id)
     const preferred = reload?.url ?? row.initialUrl
@@ -313,7 +301,7 @@ export class ClientModuleSystem implements ClientModuleLoader {
     const attempt = async (url: string): Promise<'registered' | 'transport-failed' | 'not-registered'> => {
       this.arrivalRow(id)
       try {
-        await this.loadShared(url, row)
+        await this.loadShared(url)
       } catch (error) {
         failures.push(describeAttempt(url, error))
         return 'transport-failed'
@@ -517,7 +505,7 @@ export class ClientModuleSystem implements ClientModuleLoader {
       /* v8 ignore next -- the final fallback needs an impossible graph-owned factory with no recorded revision. */
       const revision = this.factories.get(ownerId)?.rev ?? this.reloadTargets.get(ownerId)?.rev ?? row.rev
       const url = chunkUrl(row, fileName, revision)
-      await this.loadShared(url, row)
+      await this.loadShared(url)
       if ((this.generations.get(ownerId) ?? 0) !== generation) {
         this.factories.delete(id)
         if (this.loadCache.delete(id)) this.publishModules()
@@ -656,7 +644,6 @@ export class ClientModuleSystem implements ClientModuleLoader {
     for (const id of this.graphRows.keys()) {
       if (retained.has(id)) continue
       this.graphRows.delete(id)
-      this.packageRealms.evict(id)
       this.invalidate(id)
     }
   }

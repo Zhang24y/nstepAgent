@@ -1,14 +1,63 @@
 /**
  * The one way the product runs written code: the agent's `run_snippet` and a code card's Run button both
- * come here. A run is confined to its directory and its time limit; nothing else confines it.
+ * come here. A run is confined to its directory and its time limit; nothing else confines it. Python runs on
+ * the interpreter that ships with the product when the Host names it, otherwise on the `python3` on the PATH.
  * @module @deepseek-ai/dsh-learning/code-run
  */
 
 import { execFile } from 'node:child_process'
-import { mkdir, realpath, writeFile } from 'node:fs/promises'
+import { access, constants, mkdir, realpath, writeFile } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { CodeLanguage, LearningCodeRun } from './types.ts'
+
+/** The Python interpreter one run starts. */
+export interface PythonRunner {
+  /** The program to start. */
+  readonly program: string
+  /** True when the program is the Python that ships with the product. Such a run gets an environment without
+   *  `PYTHONHOME` and `PYTHONPATH`, so that the interpreter uses its own packages alone. */
+  readonly bundled: boolean
+}
+
+/**
+ * Name the Python interpreter of a run: the product's own when the Host names the runtime it ships, otherwise
+ * the `python3` on the PATH. The Host sets `DSH_PRIMARY_RUNTIME` to the directory of that runtime; a value that
+ * is unset or empty means there is none (a launch from source, or a caller that opted out).
+ * @param runtime - Value of `DSH_PRIMARY_RUNTIME`.
+ * @param platform - Platform the run starts on; it decides where the runtime keeps its interpreter.
+ * @returns The interpreter to start.
+ */
+export function pythonRunnerFor(runtime: string | undefined, platform: NodeJS.Platform): PythonRunner {
+  if (runtime === undefined || runtime === '') return { program: 'python3', bundled: false }
+  return {
+    program: join(runtime, 'dependencies', 'python', ...(platform === 'win32' ? ['python.exe'] : ['bin', 'python3'])),
+    bundled: true,
+  }
+}
+
+/**
+ * Stop a run before anything is written when the interpreter the Host named is not there; another interpreter
+ * would run the learner's code with packages the product does not know about.
+ * @param program - Interpreter path inside the runtime.
+ * @throws A `HarnessError` that names the setting, with the file system's reason as its cause.
+ */
+async function assertProductPython(program: string): Promise<void> {
+  try {
+    await access(program, constants.X_OK)
+  } catch (error) {
+    throw new HarnessError(
+      'the python runner could not start (the product\'s Python is missing where DSH_PRIMARY_RUNTIME points)',
+      'LEARNING_RUN_SNIPPET',
+      { cause: error },
+    )
+  }
+}
+
+/** The run's environment without the two settings that would point the product's Python at another installation. */
+function withoutPythonOverrides(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(environment).filter(([name]) => name !== 'PYTHONHOME' && name !== 'PYTHONPATH'))
+}
 
 /** Where and how long the code runner lets code run. */
 export interface RunSnippetOptions {
@@ -37,16 +86,16 @@ export interface CodeRunResult {
   readonly stderr: string
 }
 
-/** Languages the code runner accepts and how each is launched: the program, then its arguments. */
+/** Languages the code runner accepts: the file each is written to, and how each is launched. */
 interface Runner {
   /** The file the code is written to, in the run directory. */
   readonly file: string
-  /** The program to start, then its arguments. */
-  readonly command: () => readonly [string, ...string[]]
+  /** The program to start, then its arguments; Python's program is the interpreter of the run. */
+  readonly command: (python: PythonRunner) => readonly [string, ...string[]]
 }
 
 const RUNNERS: Record<CodeLanguage, Runner> = {
-  python: { file: 'main.py', command: (): readonly [string, ...string[]] => ['python3', 'main.py'] },
+  python: { file: 'main.py', command: (python): readonly [string, ...string[]] => [python.program, 'main.py'] },
   javascript: { file: 'main.js', command: (): readonly [string, ...string[]] => [process.execPath, 'main.js'] },
   bash: { file: 'run.sh', command: (): readonly [string, ...string[]] => ['bash', 'run.sh'] },
 }
@@ -64,7 +113,9 @@ export async function runSnippet(
   language: CodeLanguage, code: string, timeoutSeconds: number, options: RunSnippetOptions, signal: AbortSignal,
 ): Promise<CodeRunResult> {
   const runner = RUNNERS[language]
-  const [program, ...arguments_] = runner.command()
+  const python = pythonRunnerFor(process.env.DSH_PRIMARY_RUNTIME, process.platform)
+  const [program, ...arguments_] = runner.command(python)
+  if (python.bundled) await assertProductPython(program)
   await mkdir(options.directory, { recursive: true })
   await writeFile(join(options.directory, runner.file), code, 'utf8')
   // A runner names the file it runs by the path the file system knows its directory as; the run starts in that
@@ -83,7 +134,7 @@ export async function runSnippet(
       timeout: timeoutSeconds * 1000,
       maxBuffer: 4 * 1024 * 1024,
       signal,
-      env: process.env,
+      env: python.bundled ? withoutPythonOverrides(process.env) : process.env,
     }, (error, stdout, stderr) => {
       if (signal.aborted) {
         reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)))
