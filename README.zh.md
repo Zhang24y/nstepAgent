@@ -35,3 +35,5 @@ pnpm run nstep
 [MIT](LICENSE)
 
 第三方依赖及其许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+nstepAgent 基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 源码的一个快照构建（2026-12-04 的 `master` 压缩包，版本 `0.2.3-alpha.3`），上游采用 MIT 许可证。上游的 `LICENSE`、`THIRD_PARTY_NOTICES.md` 和版权声明原样保留；nstepAgent 自己写的代码同样以 MIT 发布。nstepAgent 是独立项目，和 DeepSeek 没有隶属关系。要看快照之后改了什么，对着第一个提交比：`git diff --stat $(git rev-list --max-parents=0 HEAD)`。

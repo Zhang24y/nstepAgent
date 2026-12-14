@@ -10,7 +10,7 @@ DeepSeek Harness is an all-plugin Cordis agent harness. Read [docs/architecture.
 
 ### 本仓库的适用范围
 
-- 没有远端、没有 CI：规范里「CI 负责全量覆盖率、平台矩阵」的地方改为本地执行，验收命令见 `docs/nstep/实施记录.md` 第 4 节。
+- 远端在 GitHub（`Zhang24y/nstepAgent`，2026-12-14 起公开），没有 CI：规范里「CI 负责全量覆盖率、平台矩阵」的地方改为本地执行，验收命令见 `docs/nstep/实施记录.md` 第 4 节。
 - 没有 PR 流程：PR 预览、PR 历史、标签分类、PR 描述、升级指南、官方图标评审、堆叠 PR 这些上游社区流程，在这里不适用。
 - 规则与 `.agents/notes/` 里的记录冲突时，以规则和当前代码为准；那些记录只回答「为什么」。
 - 上游的其余 profile、CI 配置（`.github/`、`.gitlab-ci.yml`）、npm 发布脚本、升级指南已随结构清理删除（2026-12-09）；`.agents/skills` 里关于 PR、CI、升级指南、基准测试的技能作为规则保留。

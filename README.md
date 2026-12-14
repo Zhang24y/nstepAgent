@@ -35,3 +35,5 @@ The desktop client starts from the same checkout with `pnpm run dev:desktop`. Re
 [MIT](LICENSE)
 
 Third-party dependencies and their licenses are disclosed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+nstepAgent is built on a snapshot of the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) source (its `master` archive of 2026-12-04, version `0.2.3-alpha.3`), which is MIT licensed. The upstream `LICENSE`, `THIRD_PARTY_NOTICES.md` and copyright notices are kept as they are, and nstepAgent's own code is released under MIT as well. nstepAgent is an independent project and is not affiliated with DeepSeek. To list the changes made since the snapshot, compare against the first commit: `git diff --stat $(git rev-list --max-parents=0 HEAD)`.

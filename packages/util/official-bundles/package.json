@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-official-bundles",
   "description": "Installation-owned lists of dsh bundles (the shipped profile template, the default list, and the empty optional and on-demand lists)",
-  "version": "0.2.3-alpha.3",
+  "version": "0.1.0-alpha.1",
   "publishConfig": {
     "access": "public"
   },

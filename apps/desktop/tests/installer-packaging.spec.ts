@@ -41,8 +41,14 @@ describe('installer preparation preserves application dependencies', () => {
         metadata: { value: metadata },
       })
       const appInfo = new AppInfo(metadataPackager, undefined)
-      expect(appInfo.companyName).toBe('Hangzhou DeepSeek Artificial Intelligence Co., Ltd.')
+      expect(appInfo.companyName).toBe('nstepAgent')
       expect(appInfo.copyright).toBe(`Copyright © ${new Date().getFullYear()} nstepAgent`)
+      // The packaged application carries the license of the software and the notices of its dependencies.
+      for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+        const shipped = config.extraResources.find(resource => resource.to === `licenses/${name}`)
+        expect(shipped).toBeDefined()
+        expect(readFileSync(shipped!.from)).toEqual(readFileSync(new URL(`../../../${name}`, import.meta.url)))
+      }
       if (platform === 'win32') {
         expect(expandMacro(config.nsis.uninstallDisplayName, null, appInfo, {}, false)).toBe('nstepAgent')
         expect(config.nsis.installerLanguages).toEqual(readInstallerLocales().map(locale => locale.id))

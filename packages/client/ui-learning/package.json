@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-learning",
   "description": "nstepAgent learning surfaces: the Today page, the Goal page, the learning status column, recent learning, and the learning data settings page",
-  "version": "0.2.3-alpha.3",
+  "version": "0.1.0-alpha.1",
   "publishConfig": {
     "access": "public"
   },
