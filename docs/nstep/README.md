@@ -30,7 +30,7 @@ V1 做完了（2026-12-05）。模型默认走本机的喜鹊网关，不用密�
 | `docs/nstep/调研-学习方法论.md` | 学习方法论的调研，对照每个环节 | 有了新做法就更新 |
 | `docs/nstep/DESIGN.md` | 界面的审美标准（令牌、对比度实测、间距） | 结构性的界面改动之后回写 |
 | `docs/nstep/reference/` | 参考资料：原 Nextstep 的 PRD、技术规格、页面规格，两版原型页面 | 只读；和章程冲突时以章程为准 |
-| `docs/nstep/assets/` | 走查截图 | 界面变了就换图 |
+| `docs/nstep/assets/` | 走查截图；`readme-*.png` 是 README 用的六张，来自一次真实模型的场景（`python-reports`） | 界面变了就换图 |
 | `tools/walkthrough/` | 浏览器走查：不花模型钱的 26 步和浅深两套的对比度检查，和对着真实模型、目标各异的场景跑测（`scenarios/`，学习者也由一个模型扮演） | 见那里的 README |
 | `tools/desktop/` | 桌面版的辅助脚本：给外壳自带运行环境填下载缓存（`pnpm run clean` 之后要跑） | 见那里的 README |
 | `dist/` | 打出来的安装镜像（不进仓库） | 重打安装包后换新 |

@@ -3,8 +3,29 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /nstepagent:
-  en: 40bb34e8643385b5
-  zh: 7ae3343b11e3a0d5
+  en: 8c6fab39db493d1c
+  zh: 5c0db2ef54c2e70f
+/nstepagent/the-tiring-part-of-learning-is-usually-not-the-learning:
+  en: a7d1be6ca076dc55
+  zh: 4c3d7289fe92e55b
+/nstepagent/screenshots:
+  en: 9ad2dcb582e45b87
+  zh: 5bc414ce484b82dd
+/nstepagent/download-and-install:
+  en: f35b1b8b6ea9a4f8
+  zh: 30af38b98f578469
+/nstepagent/first-three-minutes:
+  en: 058a834f063d8451
+  zh: 195e55ff4369751e
+/nstepagent/how-it-does-it:
+  en: 7a6d1335bf0de5a6
+  zh: 36a32919d39a0d14
+/nstepagent/who-it-is-for:
+  en: 1504d36f9692d27e
+  zh: 3930d5bee4ea50bb
+/nstepagent/current-status:
+  en: f08c9fbb6e584485
+  zh: c911c2f578ea2437
 /nstepagent/run:
   en: 8bcfe486110004e4
   zh: 5491f0aa70750247
