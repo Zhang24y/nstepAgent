@@ -7,8 +7,9 @@
  * caption that marks a message the product itself sent, the row above a finished turn, which a turn
  * that ended well does not need, and the note under the conversation of a step that is over.
  */
-import type { ReactNode } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import clsx from 'clsx'
+import { Button, StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the node of the row above a finished turn, the caption chain above a user message bubble, and
 // the entries under a finished turn.
@@ -139,6 +140,18 @@ const STEP_TAIL_WORD: Record<StepTailState, LearningKey> = {
   'set-aside': 'turn.stepSetAside', replaced: 'turn.stepReplaced', 'branch-ended': 'turn.branchEnded', failed: 'turn.nextFailed',
 }
 
+/** The dot beside what the note says: green for what is done, neutral for what is at rest, red for what went wrong. */
+const STEP_TAIL_DOT: Record<StepTailState, StateDotState> = {
+  ready: 'done', deciding: 'done', waiting: 'done', over: 'done',
+  'set-aside': 'idle', replaced: 'idle', 'branch-ended': 'idle', failed: 'error',
+}
+
+/** The states that ask for the step to be finished, or follow what came of finishing it: the note is a card there. */
+const STEP_TAIL_CARD: ReadonlySet<StepTailState> = new Set<StepTailState>(['ready', 'deciding', 'failed'])
+
+/** What the note says under the card of a state that waits or went wrong. */
+const STEP_TAIL_NOTE: Partial<Record<StepTailState, LearningKey>> = { deciding: 'turn.nextDecidingHint', failed: 'blocked.hint' }
+
 /**
  * What the conversation of a step says about where the learner stands. While the step is in progress, it
  * says something only once passing evidence covers every standard: the step can be finished now. Once the
@@ -187,16 +200,21 @@ export function stepTailState(snapshot: LearningSnapshot | null, sessionId: Sess
  * What the note under a step's conversation changes: the way to finish the step, to decide the next step
  * again, to the Today page, and to the goal's.
  */
-export type StepTailInjected = Pick<LearningInjected, 'hooks' | 'complete' | 'retryDecision' | 'showToday' | 'showGoal'>
+export type StepTailInjected = Pick<LearningInjected, 'hooks' | 'complete' | 'retryDecision' | 'showToday' | 'showGoal' | 'pointToNextStep'>
 
 /** Full props of the note under the last turn of a step's conversation. */
 export type StepTailNoteProps = PropsLocale<'learning'> & PropsRuntime<'conversation.chat.turnTail'> & InjectFace<StepTailInjected>
 
 /**
- * Say under a step's conversation where the learner stands, and give the way on: the step's standards are all
- * met and it can be finished here; the step is over and its next step is on its way, was not decided and can
- * be asked for again, waits on the Today page, or the goal is over. The note stands under the last turn
- * alone, so that a learner who reads on finds it once.
+ * Say under a step's conversation where the learner stands, and give the way on. The step's standards are all
+ * met: the note is a card that asks for the step to be finished, and glows once as it arrives, from where the
+ * learner has been reading and writing. Finishing is followed in the same place: the card says that it is under
+ * way, then that the step is over and its next step is being decided, and how long that takes; a next step that
+ * was not decided is said there with the way to ask for it again. The other states are a line: the goal is over,
+ * or a step was set aside, replaced, or ended with its branch. A next step that waits is a line too: where the
+ * status column shows its sizes beside the conversation, the line sends the learner across to them and the column
+ * glows; where it cannot, or the step comes in one size, the Today page is the way. The note stands under the
+ * last turn alone, so that a learner who reads on finds it once.
  * @param props - whether the turn is the conversation's last, the conversation on screen, the learning hook, copy,
  *   and the ways on.
  * @returns the note, or nothing.
@@ -208,19 +226,60 @@ export function StepTailNote(props: StepTailNoteProps): ReactNode {
 }
 
 /** The note itself, for the turn it belongs to. */
-function StepTailOf({ sessionId, useLearning, complete, retryDecision, showToday, showGoal, t }: StepTailNoteProps): ReactNode {
+function StepTailOf({
+  sessionId, useLearning, complete, retryDecision, showToday, showGoal, pointToNextStep, t,
+}: StepTailNoteProps): ReactNode {
   const snapshot = useLearning(view => view.snapshot)
   const busy = useLearning(view => view.pending > 0)
+  const dockable = useLearning(view => view.dockable)
   const state = stepTailState(snapshot, sessionId)
+  const [glow, endGlow] = useArrivalGlow(state === 'ready')
   if (state === null) return null
+  // The sizes of the next step are on show in the status column: the note says what became of the step and sends
+  // the learner across to them. Where the column cannot dock, or the step comes in one size, the Today page is the way on.
+  const sizesOnShow = dockable && (snapshot?.recommendedAction?.alternatives.length ?? 0) > 0
+  const card = STEP_TAIL_CARD.has(state)
+  const note = STEP_TAIL_NOTE[state]
   return (
-    <div className={shared.stepOver} data-step-tail={state}>
-      <p className={shared.stepDone} role="status">{t(STEP_TAIL_WORD[state])}</p>
-      {state === 'ready' && <Button variant="primary" size="sm" disabled={busy} onClick={() => { void complete() }}>{t('panel.complete')}</Button>}
-      {state === 'deciding' && <Working text={t('turn.nextDeciding')} />}
-      {state === 'failed' && <Button variant="primary" size="sm" disabled={busy} onClick={() => { void retryDecision() }}>{t('blocked.retry')}</Button>}
-      {(state === 'waiting' || state === 'set-aside') && <Button variant="primary" size="sm" onClick={showToday}>{t('turn.nextChoose')}</Button>}
-      {state === 'over' && <Button variant="outline" size="sm" onClick={showGoal}>{t('done.viewGoal')}</Button>}
-    </div>
+    <>
+      <div
+        className={clsx(shared.stepOver, card && shared.stepCard)}
+        data-step-tail={state}
+        data-glow={glow ? '' : undefined}
+        onAnimationEnd={(event) => {
+          if (event.target === event.currentTarget) endGlow()
+        }}
+      >
+        <p className={shared.stepDone} role="status">
+          <StateDot state={busy && state === 'ready' ? 'ongoing' : STEP_TAIL_DOT[state]} />
+          {busy && state === 'ready' ? t('turn.completing') : t(STEP_TAIL_WORD[state])}
+        </p>
+        {state === 'ready' && <Button variant="primary" disabled={busy} onClick={() => { void complete() }}>{t('panel.complete')}</Button>}
+        {state === 'deciding' && <Working text={t('turn.nextDeciding')} />}
+        {state === 'failed' && <Button variant="primary" disabled={busy} onClick={() => { void retryDecision() }}>{t('blocked.retry')}</Button>}
+        {state === 'waiting' && sizesOnShow && <Button variant="outline" size="sm" onClick={pointToNextStep}>{t('turn.chooseNext')}</Button>}
+        {state === 'waiting' && !sizesOnShow && <Button variant="primary" size="sm" onClick={showToday}>{t('turn.nextChoose')}</Button>}
+        {state === 'set-aside' && <Button variant="primary" size="sm" onClick={showToday}>{t('turn.nextChoose')}</Button>}
+        {state === 'over' && <Button variant="outline" size="sm" onClick={showGoal}>{t('done.viewGoal')}</Button>}
+      </div>
+      {card && note !== undefined && <p className={shared.stepNote}>{t(note)}</p>}
+    </>
   )
+}
+
+/**
+ * Say once that the way to finish the step has arrived: the card glows as it appears, under a turn that closes
+ * on a step already met and under one that meets it while the note stands, and not on any later frame.
+ * @param arrived - whether the note asks for the step to be finished.
+ * @returns whether the card glows, and the way to say the glow has played.
+ */
+function useArrivalGlow(arrived: boolean): [boolean, () => void] {
+  const [glow, setGlow] = useState(arrived)
+  const before = useRef(arrived)
+  useEffect(() => {
+    const was = before.current
+    before.current = arrived
+    if (!was && arrived) setGlow(true)
+  }, [arrived])
+  return [glow, () => { setGlow(false) }]
 }

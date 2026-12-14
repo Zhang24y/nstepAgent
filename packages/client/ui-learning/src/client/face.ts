@@ -63,6 +63,8 @@ export interface LearningInjected {
   showToday: () => void
   /** Show the Goal panel. */
   showGoal: () => void
+  /** Draw the learner to the sizes of the next step on show in the status column. */
+  pointToNextStep: () => void
   /** Show one conversation in the main column. */
   openSession: (sessionId: SessionId) => void
   /** Open settings, on one section when it is named. */
@@ -142,6 +144,7 @@ export function learningFace(model: LearningModel, fileActions: FileActions): Le
     reconnect: () => { model.reconnect() },
     showToday: model.showToday,
     showGoal: model.showGoal,
+    pointToNextStep: model.callNextStep,
     openSession: (sessionId) => { model.open(sessionId) },
     openSettings: model.settings,
     setOverlay: model.setOverlay,

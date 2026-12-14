@@ -1,7 +1,10 @@
-/* The learning status column: a header, then one scrolling body that opens on the goal and the step and
-   ends with where the learner stands; the step's one action stays pinned beneath. Tokens only. */
+/* The learning status column: a header, then one scrolling body of flat blocks that opens on the goal and the
+   step and ends with where the learner stands. Every line of text starts on one axis, 20px in; a hairline sets
+   one block from the next; nothing is framed inside the column, so the column reads as one surface.
+   Tokens only. */
 
 .panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -28,15 +31,46 @@
 .scroll {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 0 12px 16px;
+  padding: 0 0 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* What the column says of the stream before its content: a failed request as a card of its own, the loading line. */
+.notices {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px 4px 0;
+}
+
+.notices .text {
+  padding: 4px 16px;
 }
 
 .body {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+}
+
+/* One flat block: the goal, the step, the sizes of the next one, or where the learner stands. Its text starts
+   20px in, as the heading above does; a hairline sets it from the block before it. What it holds takes its whole
+   width: the sizes of a step size themselves as a container, and would collapse with nothing to fill. */
+.block,
+.group,
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 16px 20px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.body > :is(.block, .group, .step):first-child,
+.body > .goal:first-child {
+  border-top: 0;
 }
 
 /* The goal the step on screen works towards: its name, then how far the learner has come. */
@@ -46,9 +80,9 @@
   gap: 4px;
   box-sizing: border-box;
   width: 100%;
-  padding: 4px 8px 12px;
+  padding: 8px 20px 16px;
   border: 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: inherit;
@@ -69,9 +103,11 @@
   }
 }
 
-.goalLabel {
+/* A label names a block in the column's own voice: it is set apart by its size and color, not by its letter spacing. */
+.goalLabel,
+.label {
+  margin: 0;
   font: var(--dsw-font-xxs-strong-12);
-  letter-spacing: 0.04em;
   color: var(--dsw-alias-label-secondary);
 }
 
@@ -100,30 +136,30 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* The step on screen: one surface, set off by a hairline rather than by a field of gray. */
-.step {
+/* A line the column says on its own: that no step is in progress, or where the answers of a verification go. */
+.body > :is(.text, .muted, .finished) {
   box-sizing: border-box;
-  min-width: 0;
-  padding: 16px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-layer-1);
+  width: 100%;
+  padding: 16px 20px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
 }
 
-/* Where the learner stands, and what else the column has to say: quiet groups under a small label. */
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 0 4px;
+.body > :is(.text, .muted):first-child {
+  border-top: 0;
 }
 
-/* A branch the step lies in: said once, beside a brand edge. */
+.finished {
+  margin: 0;
+  padding: 16px 20px;
+}
+
+/* A branch the step lies in: said once, on a surface of its own, beside a brand edge. */
 .branch {
   display: flex;
   flex-direction: column;
   gap: 8px;
   box-sizing: border-box;
+  margin: 0 4px 0 1px;
   padding: 12px 16px;
   border-left: 3px solid var(--dsw-alias-brand-primary);
   border-radius: var(--dsw-radius-sm);
@@ -133,11 +169,12 @@
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
-.label {
-  margin: 0;
-  font: var(--dsw-font-xxs-strong-12);
-  letter-spacing: 0.04em;
-  color: var(--dsw-alias-label-secondary);
+/* What an agent proposed, on cards above the rest: raised off the column, their text on the column's axis. */
+.raised {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px 4px 4px;
 }
 
 .text {
@@ -163,18 +200,36 @@
   gap: 8px;
 }
 
-/* The action of the step in progress: the last thing the column shows, and always within reach. */
-.foot {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: 8px;
-  box-sizing: border-box;
-  padding: 12px;
-  border-top: 0.5px solid var(--dsw-alias-border-l1);
-  background: var(--dsw-alias-bg-layer-1);
+/* The column glows when the next step that was being decided lands in it, and each time the conversation sends the
+   learner across to it, the way the frame's own right column draws the eye to what it holds: the frame's flash color,
+   held a moment and then let go. Only the opacity moves. */
+.panel[data-flash]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--dsw-specific-sidebar-right-flash) 48%, transparent),
+    inset 0 2px 4px 0 color-mix(in srgb, var(--dsw-specific-sidebar-right-flash) 16%, transparent),
+    inset 0 0 10px 0 color-mix(in srgb, var(--dsw-specific-sidebar-right-flash) 10%, transparent);
+  animation: column-flash calc(var(--ds-transition-duration-slow) * 2) var(--ds-ease-in-out) both;
 }
 
-.wide {
-  width: 100%;
+@keyframes column-flash {
+  0%,
+  30% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel[data-flash]::after {
+    opacity: 0;
+    animation: none;
+  }
 }

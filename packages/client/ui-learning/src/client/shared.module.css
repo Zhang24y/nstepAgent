@@ -269,7 +269,7 @@
   background: var(--dsw-alias-state-success-primary);
 }
 
-/* The note under the conversation of a step that is over: what is done, and the way to what comes next. */
+/* The note under the conversation of a step: what is done, and the way to what comes next. Its dot is dsh's own. */
 .stepOver {
   display: flex;
   flex-wrap: wrap;
@@ -294,28 +294,64 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.stepDone::before {
+/* The states that ask for the step to be finished, or follow what came of finishing it, are a card: the way dsh
+   asks a user for a decision inside a conversation, on the surface of its input and above a low shadow. */
+.stepCard {
+  position: relative;
+  gap: 8px 16px;
+  min-height: 56px;
+  padding: 8px 8px 8px 16px;
+  border: 0;
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-specific-input-major);
+  box-shadow: var(--dsw-shadow-lv2);
+}
+
+.stepCard .stepDone {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* What the card adds under itself: how long the wait is, or why the next step was not decided. */
+.stepNote {
+  margin: -4px 0 0;
+  padding: 0 16px;
+  font: var(--dsw-font-xxs-12);
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* The way to finish arrives once, and the eye should find it: the card glows as it appears, in the color the
+   frame's own right column flashes, holds a moment, then lets go. Only the opacity moves. */
+.stepCard[data-glow]::after {
   content: '';
-  flex: none;
-  box-sizing: border-box;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  corner-shape: round;
-  background: var(--dsw-alias-state-success-primary);
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--dsw-specific-sidebar-right-flash) 48%, transparent),
+    inset 0 2px 4px 0 color-mix(in srgb, var(--dsw-specific-sidebar-right-flash) 16%, transparent),
+    inset 0 0 10px 0 color-mix(in srgb, var(--dsw-specific-sidebar-right-flash) 10%, transparent);
+  animation: step-glow 1.2s var(--ds-ease-in-out) both;
 }
 
-/* The dot is green for a step that is done. A step set aside, replaced, or ended with its branch, and a
-   decision that waits, are at rest; a next step that was not decided went wrong. */
-.stepOver[data-step-tail='set-aside'] .stepDone::before,
-.stepOver[data-step-tail='replaced'] .stepDone::before,
-.stepOver[data-step-tail='branch-ended'] .stepDone::before,
-.stepOver[data-step-tail='decision'] .stepDone::before {
-  background: var(--dsw-alias-label-tertiary);
+@keyframes step-glow {
+  0%,
+  30% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
 }
 
-.stepOver[data-step-tail='failed'] .stepDone::before {
-  background: var(--dsw-alias-state-error-primary);
+@media (prefers-reduced-motion: reduce) {
+  .stepCard[data-glow]::after {
+    opacity: 0;
+    animation: none;
+  }
 }
 
 /* Sits first in the chat's user row, above the bubble it qualifies. */

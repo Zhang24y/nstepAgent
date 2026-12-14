@@ -7,7 +7,7 @@ import { cleanup, fireEvent, within } from '@testing-library/react'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { LearningAction, KnowledgeId } from '@deepseek-ai/dsh-learning/types'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { firstSentence, summaryOf } from '../src/client/present.ts'
 import { LearningPanel } from '../src/client/LearningPanel.tsx'
 import { RecentLearning } from '../src/client/RecentLearning.tsx'
@@ -180,30 +180,74 @@ describe('the learning status column', () => {
     expect(failed.learning.retryDecision).toHaveBeenCalledOnce()
   })
 
-  it('shows the step on screen, what it still needs, and how to finish it', async () => {
+  it('glows once when the next step lands in the column, and leaves a finished step’s decision to its conversation', async () => {
+    const done = { actionId: STARTED.id, title: STARTED.title, completedAt: TIME }
+    const finished = { ...STARTED, status: 'completed' as const }
+    const over = { goal: GOAL, lastCompleted: done, recentActions: [finished] }
+    const b = bench()
+    const view = show(LearningPanel, { ...common(b), inConversation: true, onScreenSession: ON_SCREEN, onToday: false, overlay: false })
+    // The step is over and its next step is being decided: the note under the conversation follows that, and the
+    // column does not say it a second time.
+    b.follow(baseline(snapshot({ ...over, state: 'awaiting_decision', decision: { phase: 'running', trigger: 'action_completed' } })))
+    await settle()
+    expect(view.queryByText(t('deciding.heading'))).toBeNull()
+    expect(view.container.querySelector('[data-flash]')).toBeNull()
+    // The decision lands: the sizes of the next step are on show in the column, which glows once.
+    const landed = snapshot({ ...over, state: 'waiting_for_action', recommendedAction: SIZED })
+    b.follow(baseline(landed))
+    await settle()
+    expect(view.getByRole('region', { name: t('panel.next') })).toBeTruthy()
+    const panel = view.container.querySelector<HTMLElement>('[data-flash]')
+    expect(panel).not.toBeNull()
+    // An animation that ends inside the column is not the glow: the column glows on until its own ends.
+    fireEvent(view.getByRole('region', { name: t('panel.next') }), new Event('webkitAnimationEnd', { bubbles: true }))
+    expect(view.container.querySelector('[data-flash]')).not.toBeNull()
+    // The glow leaves once it has played, and does not return on the next frame.
+    // jsdom has no `AnimationEvent`, so there React listens for the vendor-prefixed name of the event.
+    fireEvent(panel!, new Event('webkitAnimationEnd', { bubbles: true }))
+    expect(view.container.querySelector('[data-flash]')).toBeNull()
+    b.follow(baseline(landed))
+    await settle()
+    expect(view.container.querySelector('[data-flash]')).toBeNull()
+    // A next step that was not decided is said by the conversation's note, with the way to ask again.
+    b.follow(baseline(snapshot({ ...over, state: 'blocked', decision: { phase: 'failed', trigger: 'action_completed', error: 'x' } })))
+    await settle()
+    expect(view.queryByText(t('blocked.heading'))).toBeNull()
+    expect(view.queryByRole('button', { name: t('blocked.retry') })).toBeNull()
+  })
+
+  it('shows the step on screen, where it stands, and how to finish it ahead of the evidence', async () => {
     const { view, learning, navigation } = await column(snapshot(IN_PROGRESS), { inConversation: true, onScreenSession: ON_SCREEN })
     // The column opens on the goal, said by its name, and on how many steps lie behind.
     expect(view.getByRole('button', { name: `${t('panel.goal')}${GOAL.title}${t('panel.stepsDone', { n: 0 })}` })).toBeTruthy()
     expect(view.getByRole('heading', { level: 3 }).textContent).toBe(STARTED.title)
-    // The column shows the step by its one sentence and its standards: the things it has the learner do are the
-    // conversation's to say as they come, and the long brief its tutor reads is nowhere on the page.
-    // The sentence is shown without the mark it ends with, as every line of a list or a card is.
-    expect(view.getByText(summaryOf(STARTED))).toBeTruthy()
+    // The column keeps a step on hand to where it stands. What it is for, the things it has the learner do, how long
+    // and how hard it is, and the long brief its tutor reads are the conversation's and the Today page's to say.
+    expect(view.queryByText(summaryOf(STARTED))).toBeNull()
     expect(view.queryByText(STARTED.tasks[0]!)).toBeNull()
     expect(view.queryByRole('list', { name: t('action.tasksHeading') })).toBeNull()
     expect(view.queryByText(STARTED.description)).toBeNull()
+    expect(view.queryByText(t(`offer.difficulty.${STARTED.difficulty}`))).toBeNull()
+    expect(view.queryByText(t('action.minutes', { n: STARTED.estimatedMinutes }))).toBeNull()
+    // How many standards have evidence is said at a glance; the standards themselves wait behind a disclosure.
+    expect(view.getByText(t('step.covered', { done: 1, total: 2 }))).toBeTruthy()
+    const disclose = view.getByRole('button', { name: t('action.criteriaHeading') })
+    expect(disclose.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryByText(ACTION.successCriteria[0]!)).toBeNull()
+    fireEvent.click(disclose)
+    expect(disclose.getAttribute('aria-expanded')).toBe('true')
     expect(view.getByText(ACTION.successCriteria[0]!).textContent).toContain(t('panel.criterionCovered'))
     expect(view.getByText(ACTION.successCriteria[1]!).textContent).toContain(t('panel.criterionPending'))
-    expect(view.getByText(t('step.covered', { done: 1, total: 2 }))).toBeTruthy()
-    expect(view.getByText(t(`offer.difficulty.${STARTED.difficulty}`))).toBeTruthy()
-    // The way to finish the step is the last thing in the column, below everything that scrolls.
-    const foot = view.getByRole('contentinfo')
-    expect(foot.textContent).toContain(t('panel.complete'))
-    // One of the two standards has no evidence yet: the hint says how many, and what completing does about it.
-    expect(foot.textContent).toContain(t('panel.completeHint', { n: 1 }))
-    // A verification that starts takes the learner back to the conversation.
+    fireEvent.click(disclose)
+    expect(view.queryByText(ACTION.successCriteria[0]!)).toBeNull()
+    // The way to finish the step is the end of its conversation, not the column: nothing is pinned below what scrolls.
+    expect(view.queryByRole('contentinfo')).toBeNull()
+    expect(view.queryByRole('button', { name: t('panel.complete') })).toBeNull()
+    // The mark beside the step number says the step is at rest: nothing is running in it.
+    expect(view.getByText(t('status.in_progress')).parentElement?.querySelector('[data-state="idle"]')).toBeTruthy()
+    // A standard still has no evidence: the column offers to finish ahead of it, which starts the verification.
     learning.requestComplete.mockResolvedValueOnce(ok({ kind: 'verify', pendingCriteria: [1], sessionId: ON_SCREEN }))
-    fireEvent.click(within(foot).getByRole('button', { name: t('panel.complete') }))
+    fireEvent.click(view.getByRole('button', { name: t('panel.finishEarly') }))
     await settle()
     expect(learning.requestComplete).toHaveBeenCalledOnce()
     expect(navigation.openSession).toHaveBeenCalledWith('session-step')
@@ -243,12 +287,18 @@ describe('the learning status column', () => {
     expect(path.getByText('更早的一步')).toBeTruthy()
     expect(path.getByText(STARTED.title)).toBeTruthy()
     expect(laidOver.view.queryByText(t('panel.completed', { title: STARTED.title }))).toBeNull()
-    // With every standard covered the hint has nothing left to say: the way to finish stands alone.
+    // With every standard covered there is nothing left to finish ahead of: the way to finish is the conversation's alone.
     cleanup()
     const every = snapshot({ ...IN_PROGRESS, evidence: [PASSED, { ...PASSED, criterionIndexes: [1] }] })
     const covered = await column(every, { inConversation: true, onScreenSession: ON_SCREEN })
-    const alone = covered.view.getByRole('contentinfo')
-    expect(alone.textContent).toBe(t('panel.complete'))
+    expect(covered.view.queryByRole('button', { name: t('panel.finishEarly') })).toBeNull()
+    expect(covered.view.queryByRole('contentinfo')).toBeNull()
+    // A step being verified is asked about in its conversation: the column offers nothing to finish.
+    cleanup()
+    const verifying = await column(snapshot({ ...IN_PROGRESS, currentAction: { ...STARTED, status: 'awaiting_verification' } }), { inConversation: true, onScreenSession: ON_SCREEN })
+    expect(verifying.view.queryByRole('button', { name: t('panel.finishEarly') })).toBeNull()
+    // The mark beside the step number says a verification is under way.
+    expect(verifying.view.getByText(t('status.awaiting_verification')).parentElement?.querySelector('[data-state="ongoing"]')).toBeTruthy()
   })
 
   it('offers the sizes of a waiting step where the learner sits, and starts the one picked', async () => {
@@ -299,6 +349,64 @@ describe('the learning status column', () => {
     const next = within(branched.view.getByRole('region', { name: t('panel.next') }))
     expect(next.getByText(t('action.branchTag')).tagName).toBe('SPAN')
     expect(next.getByRole('heading', { level: 2 }).textContent).toBe(t('panel.next'))
+  })
+
+  it('sends the learner across to the sizes of the next step: into view, under the focus, with a glow', async () => {
+    const waiting = snapshot({ goal: GOAL, state: 'waiting_for_action', currentAction: null, recommendedAction: SIZED })
+    const { view, model } = await column(waiting, { inConversation: true, onScreenSession: ON_SCREEN })
+    const panel = view.getByRole('heading', { name: t('panel.heading') }).parentElement!.parentElement!
+    const next = within(view.getByRole('region', { name: t('panel.next') }))
+    const sizes = view.getByRole('region', { name: t('panel.next') }).parentElement
+    // The browser brings the sizes into view, and the focus goes to the first of them, so that the keyboard and a screen
+    // reader arrive too; the glow is the one the column gives when they land in it, and it leaves once it has played.
+    // Every further call glows again.
+    const into = vi.fn()
+    Element.prototype.scrollIntoView = into as never
+    try {
+      expect(panel.hasAttribute('data-flash')).toBe(false)
+      model.callNextStep()
+      await settle()
+      expect(into).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
+      expect(into.mock.instances[0]).toBe(sizes)
+      expect(document.activeElement).toBe(next.getAllByRole('button')[0])
+      expect(panel.hasAttribute('data-flash')).toBe(true)
+      fireEvent(panel, new Event('webkitAnimationEnd', { bubbles: true }))
+      expect(panel.hasAttribute('data-flash')).toBe(false)
+      model.callNextStep()
+      await settle()
+      expect(panel.hasAttribute('data-flash')).toBe(true)
+      expect(into).toHaveBeenCalledTimes(2)
+      // While a request is under way the sizes take no input: they are brought into view and the column glows, and the
+      // focus stays where it is.
+      cleanup()
+      const stuck = bench()
+      stuck.follow(baseline(waiting))
+      stuck.learning.chooseStep.mockImplementationOnce(() => new Promise(() => {}))
+      const busyView = show(LearningPanel, {
+        ...common(stuck), inConversation: true, onScreenSession: ON_SCREEN, onToday: false, overlay: false,
+      })
+      await settle()
+      void stuck.model.chooseStep('small')
+      await settle()
+      const held = busyView.getByRole('button', { name: t('panel.detailToday') })
+      held.focus()
+      stuck.model.callNextStep()
+      await settle()
+      expect(into).toHaveBeenCalledTimes(3)
+      expect(document.activeElement).toBe(held)
+      const busyPanel = busyView.getByRole('heading', { name: t('panel.heading') }).parentElement!.parentElement!
+      expect(busyPanel.hasAttribute('data-flash')).toBe(true)
+      // With no sizes on show, as on the Today page, there is nothing to bring into view; the glow is the answer still.
+      cleanup()
+      const today = await column(waiting, { onToday: true })
+      const todayPanel = today.view.getByRole('heading', { name: t('panel.heading') }).parentElement!.parentElement!
+      today.model.callNextStep()
+      await settle()
+      expect(into).toHaveBeenCalledTimes(3)
+      expect(todayPanel.hasAttribute('data-flash')).toBe(true)
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
   })
 
   it('starts no step of a paused goal, and says a failed request where it was made', async () => {
@@ -395,12 +503,19 @@ describe('the learning status column', () => {
     cleanup()
     const earlier: LearningAction = { ...STARTED, summary: '', tasks: [], size: null, difficulty: null, estimatedMinutes: null }
     const legacy = await column(snapshot({ ...IN_PROGRESS, currentAction: earlier }), { inConversation: true })
-    // Its one sentence is the first of what its tutor reads.
-    expect(legacy.view.getByText(firstSentence(earlier.description)).tagName).toBe('P')
+    // The column keeps a step on hand to where it stands: neither its one sentence nor what its tutor reads is there.
+    expect(legacy.view.queryByText(firstSentence(earlier.description))).toBeNull()
     expect(legacy.view.queryByText(earlier.description)).toBeNull()
     expect(legacy.view.queryByText(t('offer.difficulty.moderate'))).toBeNull()
     expect(legacy.view.queryByText(t('action.minutes', { n: ACTION.estimatedMinutes }))).toBeNull()
     expect(legacy.view.queryByRole('list', { name: t('action.tasksHeading') })).toBeNull()
+    // A step that waits to be started still says what it is; one stored without a difficulty or a time says neither.
+    cleanup()
+    const waiting = { ...earlier, status: 'recommended' as const, sessionId: null }
+    const unsizedYet = await column(snapshot({ goal: GOAL, recommendedAction: waiting }))
+    expect(unsizedYet.view.getByRole('heading', { level: 3 }).textContent).toBe(waiting.title)
+    expect(unsizedYet.view.getByText(firstSentence(waiting.description)).tagName).toBe('P')
+    expect(unsizedYet.view.queryByText(t('offer.difficulty.moderate'))).toBeNull()
     // A step that carries others but no size of its own lists them without naming its own.
     cleanup()
     const unsized = await column(snapshot({ goal: GOAL, recommendedAction: { ...SIZED, size: null } }), { inConversation: true })
@@ -576,9 +691,10 @@ describe('the frame’s right column', () => {
   })
 
   it('tells the panel which conversation and which page are on screen', async () => {
-    // A conversation on screen: the column carries the step's controls.
+    // A conversation on screen: the column carries the way to finish the step ahead of its evidence.
     const conversation = await occupied(snapshot({ goal: GOAL, state: 'action_in_progress', currentAction: STARTED }), {}, ON_SCREEN)
-    expect(conversation.view.getByRole('button', { name: t('panel.complete') })).toBeTruthy()
+    expect(conversation.view.getByRole('button', { name: t('panel.finishEarly') })).toBeTruthy()
+    expect(conversation.view.queryByRole('button', { name: t('panel.complete') })).toBeNull()
     // The Today page on screen: it carries the decisions itself, so the column sends nobody anywhere.
     cleanup()
     const page = await occupied(snapshot({ goal: GOAL, state: 'waiting_for_action', recommendedAction: ACTION }), {}, null, 'today')
@@ -602,13 +718,14 @@ describe('the recent-learning region', () => {
     { ...ACTION, id: 'row-6' as typeof ACTION.id, title: '没有对话的一步', status: 'recommended' as const },
   ]
 
-  /** The sidebar's region over a scripted backend. */
+  /** The sidebar's region over a scripted backend, on a frame that can dock the status column unless told otherwise. */
   async function region(
     wide: boolean, state: ReturnType<typeof snapshot> = snapshot({ recentActions: rows }), onScreen: SessionId | null = null,
-    retained: { mainView?: number } = { mainView: 1 }, onConversation = true,
+    retained: { mainView?: number } = { mainView: 1 }, onConversation = true, dockable = true,
   ) {
     const b = bench()
     b.model.reportConversation(onConversation)
+    if (!dockable) b.model.reportDockable(false)
     const [feed] = b.follow(baseline(state))
     const view = show(RecentLearning, { ...common(b), ...scroller, ...frame(null, onScreen, retained), wide })
     await settle()
@@ -641,28 +758,58 @@ describe('the recent-learning region', () => {
     expect(navigation.openSession).toHaveBeenCalledWith('session-2')
   })
 
-  it('shows the goal the learner is on, the step in hand, and how far along it is', async () => {
-    const learning = await region(true, snapshot({
+  it('shows the goal the learner is on, and the step in hand where nothing else on screen says it', async () => {
+    // Beside the conversation of the step on hand the status column has the step and how far along it is: the card
+    // keeps to the goal.
+    const beside = await region(true, snapshot({
       ...IN_PROGRESS, state: 'action_in_progress', path: [pathItem(1, ACTION.title, 'in_progress')], recentActions: [],
     }), ON_SCREEN)
-    const card = within(learning.view.getByText(t('sidebar.current')).parentElement!)
+    const card = within(beside.view.getByText(t('sidebar.current')).parentElement!)
     expect(card.getByRole('button', { name: GOAL.title })).toBeTruthy()
-    expect(card.getByText(`${t('sidebar.step', { n: 1 })} · ${t('type.learn')}`)).toBeTruthy()
-    // One of the step's two standards has evidence: the line is half full, and says so.
-    expect(card.getByText(t('step.covered', { done: 1, total: 2 }))).toBeTruthy()
-    expect(learning.view.container.querySelector('[style*="--step-progress: 50%"]')).toBeTruthy()
-    expect(learning.view.container.querySelector('[data-empty]')).toBeNull()
+    expect(card.queryByText(`${t('sidebar.step', { n: 1 })} · ${t('type.learn')}`)).toBeNull()
+    expect(card.queryByText(t('step.covered', { done: 1, total: 2 }))).toBeNull()
+    expect(beside.view.container.querySelector('[style*="--step-progress"]')).toBeNull()
     fireEvent.click(card.getByRole('button', { name: GOAL.title }))
-    expect(learning.navigation.selectPanel).toHaveBeenCalledWith('goal')
+    expect(beside.navigation.selectPanel).toHaveBeenCalledWith('goal')
+    // On a page the main column has the step: the card keeps to the goal there too.
+    cleanup()
+    const onPage = await region(
+      true, snapshot({ ...IN_PROGRESS, state: 'action_in_progress', recentActions: [] }), null, { mainView: 1 }, false,
+    )
+    const pageCard = within(onPage.view.getByText(t('sidebar.current')).parentElement!)
+    expect(pageCard.queryByText(t('step.covered', { done: 1, total: 2 }))).toBeNull()
+    // On a frame too narrow for the column, the card is the one place that says how far along the step is: one of
+    // its two standards has evidence, so the line is half full, and says so.
+    cleanup()
+    const narrow = await region(
+      true, snapshot({ ...IN_PROGRESS, state: 'action_in_progress', recentActions: [] }), ON_SCREEN, { mainView: 1 }, true, false,
+    )
+    const narrowCard = within(narrow.view.getByText(t('sidebar.current')).parentElement!)
+    expect(narrowCard.getByText(`${t('sidebar.step', { n: 1 })} · ${t('type.learn')}`)).toBeTruthy()
+    expect(narrowCard.getByText(t('step.covered', { done: 1, total: 2 }))).toBeTruthy()
+    expect(narrow.view.container.querySelector('[style*="--step-progress: 50%"]')).toBeTruthy()
+    expect(narrow.view.container.querySelector('[data-empty]')).toBeNull()
+    // Beside the conversation of another step the column shows that step, so the card says the one on hand again.
+    cleanup()
+    const earlier: LearningAction = {
+      ...STARTED, id: 'row-9' as typeof ACTION.id, title: '更早的一步', status: 'completed', sessionId: SessionId('session-earlier'),
+    }
+    const visiting = await region(
+      true, snapshot({ ...IN_PROGRESS, state: 'action_in_progress', recentActions: [earlier] }), earlier.sessionId,
+    )
+    const visitingCard = within(visiting.view.getByText(t('sidebar.current')).parentElement!)
+    expect(visitingCard.getByText(t('step.covered', { done: 1, total: 2 }))).toBeTruthy()
     // Before the first evidence, and for a step no standard was stored for, no line is drawn; the latter has no count to say either.
     cleanup()
     const bare = await region(true, snapshot({
       ...IN_PROGRESS, state: 'action_in_progress', currentAction: { ...STARTED, successCriteria: [] }, evidence: [], recentActions: [],
-    }), ON_SCREEN)
+    }), ON_SCREEN, { mainView: 1 }, true, false)
     expect(bare.view.container.querySelector('[data-empty][style*="--step-progress: 0%"]')).toBeTruthy()
     expect(bare.view.queryByText(/\d \/ \d/)).toBeNull()
     cleanup()
-    const untouched = await region(true, snapshot({ ...IN_PROGRESS, state: 'action_in_progress', evidence: [], recentActions: [] }), ON_SCREEN)
+    const untouched = await region(true, snapshot({ ...IN_PROGRESS, state: 'action_in_progress', evidence: [], recentActions: [] }), ON_SCREEN, {
+      mainView: 1,
+    }, true, false)
     expect(untouched.view.getByText(t('step.covered', { done: 0, total: STARTED.successCriteria.length }))).toBeTruthy()
     expect(untouched.view.container.querySelector('[data-empty][style*="--step-progress: 0%"]')).toBeTruthy()
     // Before a step starts there is nothing to measure: the card says the next step is ready and draws no line.
@@ -681,8 +828,11 @@ describe('the recent-learning region', () => {
     expect(exploring.view.container.querySelector('[style*="--step-progress"]')).toBeNull()
     // A paused goal says so; a completed one has no line at all.
     cleanup()
+    // The column has the step, so the card says the goal and its pause, and nothing of the step.
     const paused = await region(true, snapshot({ ...IN_PROGRESS, goal: { ...GOAL, status: 'paused' }, state: 'paused', recentActions: [] }))
-    expect(paused.view.getByText(t('goal.status.paused'))).toBeTruthy()
+    const pausedCard = within(paused.view.getByText(t('sidebar.current')).parentElement!)
+    expect(pausedCard.getByText(t('goal.status.paused'))).toBeTruthy()
+    expect(pausedCard.queryByText(t('step.covered', { done: 1, total: 2 }))).toBeNull()
     cleanup()
     const done = await region(true, snapshot({ goal: { ...GOAL, status: 'completed' }, state: 'goal_completed', recentActions: [] }))
     expect(done.view.getByText(t('goal.status.completed'))).toBeTruthy()

@@ -1,8 +1,8 @@
 /**
  * The sidebar's learning region: the goal the learner is on, with the step in hand and how far along it
- * is, then one row per learning conversation, newest first, opening that conversation. The collapsed
- * rail keeps the first few conversations as icons. It replaces the coding product's session browser:
- * every conversation the product has belongs to a learning step.
+ * is where nothing else on screen says it, then one row per learning conversation, newest first, opening
+ * that conversation. The collapsed rail keeps the first few conversations as icons. It replaces the coding
+ * product's session browser: every conversation the product has belongs to a learning step.
  */
 import type { CSSProperties, ReactNode } from 'react'
 import clsx from 'clsx'
@@ -35,40 +35,53 @@ function hasConversation(action: LearningAction): action is LearningAction & { s
 export type RecentLearningProps = PropsRuntime<'sidebar.workspaces'> & PropsLocale<'learning'> & InjectFace<LearningInjected>
 
 /** Full props of the goal the learner is on. */
-type CurrentProps = { goal: LearningGoal; snapshot: LearningSnapshot; showGoal: () => void; t: RecentLearningProps['t'] }
+type CurrentProps = {
+  goal: LearningGoal
+  snapshot: LearningSnapshot
+  /** Whether the step in hand, and how far along it is, are on show elsewhere on screen. */
+  stepOnShow: boolean
+  showGoal: () => void
+  t: RecentLearningProps['t']
+}
 
 /**
- * The goal the learner is on: its name, where it stands in one line, and how far the step in hand is along
- * its standards.
- * @param props - the learning state, the way to the goal's page, and copy.
+ * The goal the learner is on: its name, and where it stands in one line. How far the step in hand is along its
+ * standards is said here only where nothing else on screen says it: beside the step's conversation the status
+ * column has it, and on a page the main column has it.
+ * @param props - the learning state, whether the step is on show elsewhere, the way to the goal's page, and copy.
  * @returns the goal as a small card.
  */
-function Current({ goal, snapshot, showGoal, t }: CurrentProps): ReactNode {
+function Current({ goal, snapshot, stepOnShow, showGoal, t }: CurrentProps): ReactNode {
   const current = snapshot.currentAction
   const covered = coveredIndexes(snapshot.evidence)
   const total = current?.successCriteria.length ?? 0
   const done = current === null ? 0 : current.successCriteria.filter((_criterion, index) => covered.has(index)).length
+  // Nothing is left to say of the step in hand once it is on show elsewhere.
+  const stepOnHand = current !== null && !stepOnShow
+  const body = goal.status === 'completed'
+    ? t('goal.status.completed')
+    : goal.status === 'exploring'
+      ? t('sidebar.exploring')
+      : current === null
+        // A step that waits to be started is named as the next one; it is offered where it can be started.
+        ? snapshot.recommendedAction !== null
+          ? t('sidebar.next')
+          : t('panel.stepsDone', { n: snapshot.path.filter(step => step.status === 'completed').length })
+        : stepOnHand ? `${t('sidebar.step', { n: current.sequence })} · ${actionTypeLabel(t, current.actionType)}` : null
   return (
     <div className={css.current}>
       <p className={css.currentLabel}>{t(goal.status === 'exploring' ? 'sidebar.settling' : 'sidebar.current')}</p>
       <button type="button" className={css.currentTitle} onClick={showGoal} title={t('done.viewGoal')}>
         {item(goal.title)}
       </button>
-      <p className={css.currentBody}>
-        {goal.status === 'completed'
-          ? t('goal.status.completed')
-          : goal.status === 'exploring'
-            ? t('sidebar.exploring')
-            : current !== null
-              ? `${t('sidebar.step', { n: current.sequence })} · ${actionTypeLabel(t, current.actionType)}`
-              // A step that waits to be started is named as the next one; it is offered where it can be started.
-              : snapshot.recommendedAction !== null
-                ? t('sidebar.next')
-                : t('panel.stepsDone', { n: snapshot.path.filter(step => step.status === 'completed').length })}
-        {goal.status === 'paused' && <span>{t('goal.status.paused')}</span>}
-      </p>
-      {/* How far the step in hand is along its standards; with no step in hand, or no evidence yet, there is nothing to show. */}
-      {current !== null && (
+      {(body !== null || goal.status === 'paused') && (
+        <p className={css.currentBody}>
+          {body}
+          {goal.status === 'paused' && <span>{t('goal.status.paused')}</span>}
+        </p>
+      )}
+      {/* How far the step in hand is along its standards; not while it is on show elsewhere, nor with no evidence yet. */}
+      {stepOnHand && (
         <>
           <div
             className={css.currentBar}
@@ -120,12 +133,17 @@ export function RecentLearning({
   const snapshot = useLearning(view => view.snapshot)
   const connection = useLearning(view => view.connection)
   const onConversation = useLearning(view => view.onConversation)
+  const dockable = useLearning(view => view.dockable)
   const onScreen = useSessions(list =>
     Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)?.id ?? null)
-  // A conversation is the one on screen only while it fills the main column: a page can cover it without closing it.
   const rows = snapshot?.recentActions.filter(hasConversation) ?? []
   // A conversation is the one on screen only while it fills the main column: a page can cover it without closing it.
   const shown = onConversation ? onScreen : null
+  // Where the status column has room to dock it shows the step in hand and how far along it is, except beside the
+  // conversation of another step, where it shows that step. There, and on a frame too narrow to dock, this card is
+  // the one place that says it.
+  const onAnotherStep = rows.some(action => action.sessionId === shown && action.id !== snapshot?.currentAction?.id)
+  const stepOnShow = dockable && (shown === null || !onAnotherStep)
   return (
     <section
       ref={scroller.bindScrollerRef}
@@ -134,7 +152,7 @@ export function RecentLearning({
       data-learning-recent
     >
       {wide && connection === 'live' && snapshot !== null && (snapshot.goal !== null
-        ? <Current goal={snapshot.goal} snapshot={snapshot} showGoal={showGoal} t={t} />
+        ? <Current goal={snapshot.goal} snapshot={snapshot} stepOnShow={stepOnShow} showGoal={showGoal} t={t} />
         : snapshot.goalDialogue === null ? <NoGoal showToday={showToday} t={t} /> : <Settling t={t} />)}
       {/* No conversation to return to, no list: the column keeps quiet rather than say it is empty. */}
       {wide && rows.length > 0 && <h2 className={css.heading}>{t('recent.title')}</h2>}

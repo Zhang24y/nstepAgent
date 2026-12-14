@@ -296,10 +296,10 @@ describe('the learning surfaces plugin', () => {
     const m = await mounted()
     const note = m.slots.entries('conversation.chat.turnTail').find(item => item.component === StepTailNote)
     expect(note?.options.id).toBe('learning-step-tail')
-    // The note reads the learning state, finishes the step, asks for the next step again, and leads to the
-    // Today page and to the goal's.
+    // The note reads the learning state, finishes the step, asks for the next step again, sends the learner across
+    // to the sizes of the next step, and leads to the Today page and to the goal's.
     const injected = note?.inject?.() as Record<string, unknown>
-    expect(Object.keys(injected).sort()).toEqual(['complete', 'hooks', 'retryDecision', 'showGoal', 'showToday'])
+    expect(Object.keys(injected).sort()).toEqual(['complete', 'hooks', 'pointToNextStep', 'retryDecision', 'showGoal', 'showToday'])
   })
 
   it('keeps its card in the turn for exactly as long as it runs', async () => {

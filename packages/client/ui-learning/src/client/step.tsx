@@ -3,10 +3,12 @@
  * big a bite it is — and the sizes a waiting step comes in for the learner to choose from.
  * Presentation only: every value arrives through props.
  */
-import { Fragment, useId } from 'react'
+import { Fragment, useId, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { Button, IconChevronRightOutlineRegular, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { LearningAction, LearningStepDifficulty, LearningStepSize } from '@deepseek-ai/dsh-learning/types'
+import {
+  Button, DisclosureRow, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, StateDot, Tag,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { LearningAction, LearningActionStatus, LearningStepDifficulty, LearningStepSize } from '@deepseek-ai/dsh-learning/types'
 import type { LearningKey } from './locales.ts'
 import { actionTypeLabel, CriteriaList, TypeTag, type LearningT } from './parts.tsx'
 import { choicesOf, firstSentence, item, sizeRank, summaryOf, suitsOf } from './present.ts'
@@ -35,6 +37,8 @@ export interface StepFactsProps {
   depth: number | null
   /** How the step stands; only a step that was started shows it. */
   state?: string | undefined
+  /** The stored status behind `state`, for the mark that says whether something is going on. */
+  status?: LearningActionStatus | undefined
   /** Indexes of the success criteria that passing evidence covers. */
   covered: ReadonlySet<number>
   /** Which surface shows the step. */
@@ -50,30 +54,42 @@ export interface StepFactsProps {
 /**
  * Show one step: its kind and number, its title, the one sentence it comes down to, the standards that count
  * as done with the evidence on each, and its difficulty and time. A page has room for the few things the step
- * has the learner do beside the standards; the status column keeps to the standards.
+ * has the learner do beside the standards. The status column keeps a step on hand to where it stands: the title,
+ * how many standards have evidence, and the standards themselves behind a disclosure; a step that waits to be
+ * started still says what it is and how long and hard it is.
  * @param props - the step, the evidence on it, the surface, and copy.
  * @returns the step's facts.
  */
-export function StepFacts({ action, depth, state, covered, density, headingId, standards = true, t }: StepFactsProps): ReactNode {
+export function StepFacts({
+  action, depth, state, status, covered, density, headingId, standards = true, t,
+}: StepFactsProps): ReactNode {
   const criteriaId = useId()
+  const [open, setOpen] = useState(false)
   // The tag a surface's title takes: a page's step is its heading, the column's is one section's.
   const Tag = density === 'page' ? 'h1' : 'h3'
   const summary = summaryOf(action)
   const tasks = action.tasks.map(item).filter(task => task !== '')
   const total = action.successCriteria.length
-  const done = action.successCriteria.filter((_, index) => covered.has(index)).length
+  const done = action.successCriteria.filter((_criterion, index) => covered.has(index)).length
+  const progress = { '--step-progress': `${total === 0 ? 0 : Math.round((done / total) * 100)}%` } as CSSProperties
+  // What the step is for is said before it starts; once it is on hand the conversation carries that.
+  const onHand = state !== undefined
+  const introduce = density === 'page' || !onHand
   return (
     <div className={css.facts} data-density={density}>
       <div>
         <p className={css.eyebrow}>
           <TypeTag type={action.actionType} label={actionTypeLabel(t, action.actionType)} />
+          {onHand && status !== undefined && (
+            <StateDot state={status === 'awaiting_verification' ? 'ongoing' : 'idle'} />
+          )}
           <span>{t('action.step', { n: action.sequence })}</span>
           {depth !== null && <span>{t('action.branchTag')}</span>}
           {state !== undefined && <span>{state}</span>}
         </p>
         <Tag className={css.title} id={headingId}>{item(action.title)}</Tag>
       </div>
-      {summary !== '' && <p className={css.summary}>{summary}</p>}
+      {introduce && summary !== '' && <p className={css.summary}>{summary}</p>}
       {tasks.length > 0 && density === 'page' && (
         <ul className={css.tasks} aria-label={t('action.tasksHeading')}>
           {tasks.map((task, index) => (
@@ -84,7 +100,7 @@ export function StepFacts({ action, depth, state, covered, density, headingId, s
           ))}
         </ul>
       )}
-      {standards && <div className={css.criteria} role="group" aria-labelledby={criteriaId}>
+      {standards && density === 'page' && <div className={css.criteria} role="group" aria-labelledby={criteriaId}>
         <p className={css.criteriaHead} id={criteriaId}>
           <span className={shared.label}>{t('action.criteriaHeading')}</span>
           <span className={css.count}>{t('step.covered', { done, total })}</span>
@@ -98,17 +114,47 @@ export function StepFacts({ action, depth, state, covered, density, headingId, s
         />
         {/* How far the step is along its standards: one line, told in words beside it.
             With no evidence yet it draws nothing and keeps its room. */}
-        <div
-          className={css.bar}
-          data-empty={done === 0 ? '' : undefined}
-          aria-hidden="true"
-          style={{ '--step-progress': `${total === 0 ? 0 : Math.round((done / total) * 100)}%` } as CSSProperties}
-        >
-          <span />
-        </div>
+        <Bar progress={progress} empty={done === 0} />
       </div>}
-      <StepMeta step={action} t={t} />
+      {/* The column: how many standards have evidence on one line, and the standards themselves behind a
+          disclosure, so that the column reads at a glance and is read into only when the learner asks. */}
+      {standards && density === 'panel' && (
+        <div className={css.standards}>
+          <p className={css.progress}>
+            <Bar progress={progress} empty={done === 0} />
+            <span className={css.count}>{t('step.covered', { done, total })}</span>
+          </p>
+          <DisclosureRow
+            className={css.disclose}
+            icon={<IconChevronDownOutlineRegular />}
+            title={t('action.criteriaHeading')}
+            open={open}
+            expandable
+            expandOnRowClick
+            previewChevron={false}
+            onToggle={() => { setOpen(!open) }}
+          >
+            <CriteriaList
+              criteria={action.successCriteria}
+              covered={covered}
+              coveredLabel={t('panel.criterionCovered')}
+              pendingLabel={t('panel.criterionPending')}
+              density={density}
+            />
+          </DisclosureRow>
+        </div>
+      )}
+      {introduce && <StepMeta step={action} t={t} />}
     </div>
+  )
+}
+
+/** How far a step is along its standards: one thin line; none drawn before the first evidence. */
+function Bar({ progress, empty }: { progress: CSSProperties; empty: boolean }): ReactNode {
+  return (
+    <span className={css.bar} data-empty={empty ? '' : undefined} aria-hidden="true" style={progress}>
+      <span />
+    </span>
   )
 }
 

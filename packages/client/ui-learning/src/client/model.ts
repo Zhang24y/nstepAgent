@@ -50,6 +50,8 @@ export interface LearningView {
   readonly overlayOpen: boolean
   /** Whether a conversation fills the main column, as against the Today page and the Goal page. */
   readonly onConversation: boolean
+  /** How many times the learner asked for the way to the sizes of the next step on show in the column; the column answers each. */
+  readonly nextStepCall: number
 }
 
 /** How the frame shows the learning status column. */
@@ -85,7 +87,7 @@ const CARRIER_LOST: RemoteStreamCarrierFailure['code'] = 'gateway/carrier-lost'
 export class LearningModel implements HostObservable<LearningView> {
   private view: LearningView = {
     connection: 'connecting', snapshot: null, pending: 0, notice: null, dockable: true, overlayOpen: false,
-    onConversation: false,
+    onConversation: false, nextStepCall: 0,
   }
   private readonly listeners = new Set<() => void>()
   private control: RemoteSnapshotStream<LearningBaselineFrame, LearningChangedFrame> | null = null
@@ -206,6 +208,12 @@ export class LearningModel implements HostObservable<LearningView> {
   readonly reportConversation = (onConversation: boolean): void => {
     if (onConversation !== this.view.onConversation) this.publish({ onConversation })
   }
+
+  /**
+   * Draw the learner to the sizes of the next step that are on show in the status column: the column scrolls to
+   * them and glows once, as it does when they land in it. Nothing is asked of the backend.
+   */
+  readonly callNextStep = (): void => { this.publish({ nextStepCall: this.view.nextStepCall + 1 }) }
 
   /** Clear the last failure. */
   readonly dismissNotice = (): void => { this.publish({ notice: null }) }

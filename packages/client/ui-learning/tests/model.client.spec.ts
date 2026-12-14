@@ -26,7 +26,7 @@ describe('following the learning state', () => {
     b.model.subscribe(heard)
     expect(b.model.getSnapshot()).toEqual({
       connection: 'connecting', snapshot: null, pending: 0, notice: null, dockable: true, overlayOpen: false,
-      onConversation: false,
+      onConversation: false, nextStepCall: 0,
     })
     const [feed] = b.follow(baseline(snapshot()))
     await settle()
@@ -273,6 +273,16 @@ describe('moving the learner', () => {
     b.model.reportDockable(false)
     b.model.setOverlay(true)
     expect(b.model.getSnapshot()).toBe(before)
+  })
+
+  it('counts each time the conversation sends the learner to the sizes of the next step', () => {
+    const b = bench()
+    const heard = vi.fn()
+    b.model.subscribe(heard)
+    b.model.callNextStep()
+    b.model.callNextStep()
+    expect(b.model.getSnapshot().nextStepCall).toBe(2)
+    expect(heard).toHaveBeenCalledTimes(2)
   })
 })
 

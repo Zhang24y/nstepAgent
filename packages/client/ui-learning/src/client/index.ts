@@ -172,7 +172,8 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
     name: 'conversation.chat.turnTail', id: 'learning-step-tail', order: 10, locale: NS,
     inject: (): StepTailInjected => ({
-      hooks: face.hooks, complete: face.complete, retryDecision: face.retryDecision, showToday: model.showToday, showGoal: model.showGoal,
+      hooks: face.hooks, complete: face.complete, retryDecision: face.retryDecision, pointToNextStep: face.pointToNextStep,
+      showToday: model.showToday, showGoal: model.showGoal,
     }),
   }, StepTailNote))
   // Each turn of a learning conversation ends with a card. It stays in the turn, outside the process

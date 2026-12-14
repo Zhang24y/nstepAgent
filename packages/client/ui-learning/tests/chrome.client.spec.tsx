@@ -2,7 +2,7 @@
 /** What a learning conversation keeps of the coding product's controls, the product's mark, and the pieces every surface shares. */
 import { cleanup, fireEvent } from '@testing-library/react'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ActionId, EvidenceId, LearningActionType, LearningPathItem } from '@deepseek-ai/dsh-learning/types'
+import type { ActionId, CompleteResult, EvidenceId, LearningActionType, LearningPathItem } from '@deepseek-ai/dsh-learning/types'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LearningBrandMark, LearningBrandName } from '../src/client/Brand.tsx'
@@ -15,9 +15,18 @@ import {
   CriteriaList, KnowledgeList, Notice, PathList, Prose, Skeleton, StreamStatus, TypeTag, UnavailableCard, Working,
   actionStatusLabel, actionTypeLabel, byStanding, coveredIndexes, formatDate, masteryLabel, pathStateOf,
 } from '../src/client/parts.tsx'
-import { ACTION, BRANCH, GAP, GOAL, KNOWLEDGE, PASSED, PROPOSAL, STARTED, TIME, baseline, bench, common, pathItem, redraw, settle, show, snapshot, t } from './bench.client.ts'
+import { ACTION, BRANCH, GAP, GOAL, KNOWLEDGE, PASSED, PROPOSAL, SIZED, STARTED, TIME, baseline, bench, common, ok, pathItem, redraw, settle, show, snapshot, t } from './bench.client.ts'
 
 afterEach(cleanup)
+
+/**
+ * Say that a glow has played. jsdom has no `AnimationEvent`, so there React listens for the vendor-prefixed
+ * name of the event; a browser sends the plain one.
+ * @param element - the element whose animation ended.
+ */
+function playGlow(element: HTMLElement): void {
+  fireEvent(element, new Event('webkitAnimationEnd', { bubbles: true }))
+}
 
 describe('what a learning conversation keeps', () => {
   const session = SessionId('session-42')
@@ -137,23 +146,62 @@ describe('what a learning conversation keeps', () => {
     expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision', goalProposal: PROPOSAL }), STARTED.sessionId!)).toBeNull()
 
     const b = bench()
-    b.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, evidence: both })))
+    b.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, evidence: [PASSED] })))
     await settle()
     const tail = { turn: { status: 'closed' } as never, seq: 9, openFile: () => {}, last: true }
     // A turn that is not the conversation's last says nothing.
     expect(show(StepTailNote, { ...common(b), ...tail, last: false, sessionId: STARTED.sessionId! }).container.textContent).toBe('')
     cleanup()
     const note = show(StepTailNote, { ...common(b), ...tail, sessionId: STARTED.sessionId! })
-    // Every standard is met: the step is finished from where the conversation ends.
+    // A standard still lacks evidence: nothing asks for the step to be finished.
+    expect(note.container.textContent).toBe('')
+    // Every standard is met: the step is finished from where the conversation ends. The way arrives once, and the
+    // card that carries it glows as it appears; the glow leaves once it has played and does not return.
+    b.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, evidence: both })))
+    await settle()
+    const card = () => note.container.querySelector<HTMLElement>('[data-step-tail]')!
     expect(note.getByText(t('turn.stepReady')).getAttribute('role')).toBe('status')
+    expect(card().hasAttribute('data-glow')).toBe(true)
+    // An animation that ends inside the card is not the glow: the card glows on until its own ends.
+    fireEvent(note.getByRole('button', { name: t('panel.complete') }), new Event('webkitAnimationEnd', { bubbles: true }))
+    expect(card().hasAttribute('data-glow')).toBe(true)
+    playGlow(card())
+    expect(card().hasAttribute('data-glow')).toBe(false)
+    // While the request is under way the card says so in the same place and its button waits: a second click
+    // sends nothing.
+    let release: ((value: ReturnType<typeof ok<CompleteResult>>) => void) | undefined
+    b.learning.requestComplete.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    fireEvent.click(note.getByRole('button', { name: t('panel.complete') }))
+    await settle()
+    expect(note.getByText(t('turn.completing')).getAttribute('role')).toBe('status')
+    expect((note.getByRole('button', { name: t('panel.complete') }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(note.getByRole('button', { name: t('panel.complete') }))
     expect(b.learning.requestComplete).toHaveBeenCalledOnce()
-    // The step is over and its next step is being decided.
+    release?.(ok<CompleteResult>({ kind: 'completed' }))
+    await settle()
+    expect(note.getByText(t('turn.stepReady'))).toBeTruthy()
+    // The step is over and its next step is being decided; the card says how long that takes.
     b.follow(baseline(snapshot({ ...over, state: 'awaiting_decision', decision: { phase: 'running', trigger: 'action_completed' } })))
     await settle()
     expect(note.getByText(t('turn.stepDone'))).toBeTruthy()
     expect(note.container.textContent).toContain(t('turn.nextDeciding'))
+    expect(note.getByText(t('turn.nextDecidingHint'))).toBeTruthy()
     expect(note.queryByRole('button')).toBeNull()
+    // The sizes of the next step are on show in the status column: the note says the step is over and offers the
+    // way across to them, and to nowhere else. Where the column cannot dock, the Today page is still the way to them.
+    b.follow(baseline(snapshot({ ...over, state: 'waiting_for_action', recommendedAction: SIZED })))
+    await settle()
+    expect(note.getByText(t('turn.stepDone'))).toBeTruthy()
+    expect(note.getAllByRole('button').map(button => button.textContent)).toEqual([t('turn.chooseNext')])
+    fireEvent.click(note.getByRole('button', { name: t('turn.chooseNext') }))
+    expect(b.model.getSnapshot().nextStepCall).toBe(1)
+    expect(b.navigation.selectPanel).not.toHaveBeenCalledWith('today')
+    b.model.reportDockable(false)
+    await settle()
+    fireEvent.click(note.getByRole('button', { name: t('turn.nextChoose') }))
+    expect(b.navigation.selectPanel).toHaveBeenCalledWith('today')
+    b.model.reportDockable(true)
+    await settle()
     // The next step waits: the way to it is the Today page.
     b.follow(baseline(snapshot({ ...over, state: 'waiting_for_action', recommendedAction: ACTION })))
     await settle()
@@ -163,6 +211,7 @@ describe('what a learning conversation keeps', () => {
     b.follow(baseline(snapshot({ ...over, state: 'blocked', decision: { phase: 'failed', trigger: 'action_completed', error: 'no model' } })))
     await settle()
     expect(note.getByText(t('turn.nextFailed'))).toBeTruthy()
+    expect(note.getByText(t('blocked.hint'))).toBeTruthy()
     fireEvent.click(note.getByRole('button', { name: t('blocked.retry') }))
     expect(b.learning.retryDecision).toHaveBeenCalledOnce()
     // The goal ended with the step: the way on is the goal's page.
@@ -195,6 +244,13 @@ describe('what a learning conversation keeps', () => {
     b.follow(baseline(snapshot({ ...over, state: 'paused', goal: { ...GOAL, status: 'paused' } })))
     await settle()
     expect(note.container.textContent).toBe('')
+    // A conversation opened while its step is already met shows the card glowing once, as it appears.
+    b.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, evidence: both })))
+    await settle()
+    const reopened = show(StepTailNote, { ...common(b), ...tail, sessionId: STARTED.sessionId! })
+    expect(reopened.container.querySelector('[data-step-tail="ready"][data-glow]')).not.toBeNull()
+    playGlow(reopened.container.querySelector<HTMLElement>('[data-step-tail]')!)
+    expect(reopened.container.querySelector('[data-glow]')).toBeNull()
   })
 
   it('hands the settings shell’s way of opening a section to the learning model', () => {

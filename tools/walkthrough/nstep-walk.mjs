@@ -121,6 +121,13 @@ const sizedInColumn = async () => {
   const count = await rows.count()
   if (count !== 3) throw new Error(`the column offers ${count} sizes of the next step, not three`)
 }
+/** The sidebar's card keeps to the goal: beside the conversation the status column has the step and how far along it is. */
+const cardKeepsToGoal = async () => {
+  const card = (await page.locator('[data-learning-recent]').first().innerText()).replace(/\s+/g, ' ')
+  if (/条有证据|第 \d+ 步 ·/.test(card)) throw new Error(`the sidebar's card says again what the column beside the conversation says: ${card.slice(0, 160)}`)
+}
+/** Wait until the Today page itself shows a text, whatever else on screen may say it already. */
+const todaySees = (text) => page.locator('[data-learning-today]').getByText(text, { exact: false }).first().waitFor({ timeout: 45000 })
 /** Wait until the Today page offers the next step in its sizes, and count them. */
 const sizedOnToday = async () => {
   const cards = page.locator('[data-learning-today] article')
@@ -244,6 +251,7 @@ const steps = [
     await see('这两条你都能凭自己的话讲出来了')
     await settle(800)
     await shot('14-teaching')
+    await cardKeepsToGoal()
   }],
   ['a code card runs the learner’s code on the page, and hands it in', async () => {
     // The card that ends a step offers no reply: the way on is the page's own. The learner asks for code in their own words.
@@ -267,9 +275,13 @@ const steps = [
     await shot('14f-code-run')
     await card.getByRole('button', { name: '交给智能体', exact: true }).click()
     await see('已交给智能体')
-    // The scripted tutor records the code as evidence, as it does a right answer, and ends on its last card.
+    // The scripted tutor records the code as evidence, as it does a right answer. With the last standard met, the way to
+    // finish the step arrives at the end of the conversation and glows once, as it appears.
+    await page.locator('[data-step-tail="ready"][data-glow]').waitFor({ timeout: 15000 })
+    await shot('14g-ready-glow')
+    // The tutor ends on its last card.
     await settle(1500)
-    await shot('14g-code-handed-in')
+    await shot('14h-code-handed-in')
   }],
   ['the conversation takes text only', async () => {
     if (await page.getByRole('button', { name: '添加文件或调用指令' }).count()) throw new Error('the add button is still in the composer')
@@ -287,7 +299,11 @@ const steps = [
     // Every standard has evidence: the conversation ends with the way to finish the step, where its last card says so.
     const tail = page.locator('[data-step-tail="ready"]')
     await tail.waitFor({ timeout: 15000 })
+    // The glow played as it arrived (step 7 caught it) and is gone: it is the one way to finish the step, and the column offers no other.
+    if ((await tail.getAttribute('data-glow')) !== null) throw new Error('the way to finish the step still glows long after it arrived')
     if ((await tail.getByRole('button', { name: '完成这一步', exact: true }).count()) !== 1) throw new Error('the conversation does not offer to complete the step at its end')
+    if (await column().getByRole('button', { name: '完成这一步', exact: true }).count()) throw new Error('the column offers to complete the step as well as the conversation')
+    await shot('15-ready-to-finish')
     await tail.getByRole('button', { name: '完成这一步', exact: true }).click()
     await see('写一个记录工作时段的小脚本')
     await settle(700)
@@ -295,25 +311,50 @@ const steps = [
   }],
   ['the next step is offered in its sizes right where the learner sits, and the size picked starts it', async () => {
     await sizedInColumn()
-    // The end of the conversation says the step is over, and the way to the next one.
-    await page.locator('[data-step-tail="waiting"]').waitFor({ timeout: 15000 })
+    // The end of the conversation says the step is over, and offers the way across to the sizes on show in the
+    // column: one outlined control, and nowhere else to go.
+    const waiting = page.locator('[data-step-tail="waiting"]')
+    await waiting.waitFor({ timeout: 15000 })
+    const across = waiting.getByRole('button')
+    if ((await across.count()) !== 1 || (await across.innerText()).trim() !== '挑下一步') {
+      throw new Error(`the end of the conversation offers ${await across.count()} ways on: ${(await waiting.innerText()).slice(0, 120)}`)
+    }
     await settle(500)
     await shot('16-second-step-column')
     await dark('16c-second-step-column-dark')
-    // The largest size: the step keeps its number and takes that size's content.
-    await column().getByRole('region', { name: '下一步', exact: true }).getByRole('button', { name: /整段/ }).click()
+    // It draws the eye to the sizes: the column glows as it does when they land in it, and the glow leaves once played.
+    await across.click()
+    await column().locator('[data-flash]').waitFor({ timeout: 5000 })
+    await shot('16e-across-glow')
+    // The keyboard follows as well as the eye: the focus is on the first of the sizes.
+    const focused = await page.evaluate(() => document.activeElement?.matches('[data-rows] button') ?? false)
+    if (!focused) throw new Error('the keyboard focus did not follow the learner across to the sizes of the next step')
+    await settle(1300)
+    if (await column().locator('[data-flash]').count()) throw new Error('the column still glows long after the learner was sent across')
+    // The largest size: the step keeps its number and takes that size's content, the one sentence only it has.
+    const largest = column().getByRole('region', { name: '下一步', exact: true }).getByRole('button', { name: /整段/ })
+    const offered = await largest.innerText()
+    if (!offered.includes('再多走一步')) throw new Error(`the largest size does not carry the one sentence only it has: ${offered.slice(0, 200)}`)
+    await largest.click()
     await page.waitForSelector('[data-composer-input]', { timeout: 30000 })
-    // The step keeps its number and takes that size's content: the one sentence only the largest size has.
     await column().getByText('进行中', { exact: true }).waitFor({ timeout: 30000 })
     const started = await column().innerText()
     if (!started.includes('第 2 步')) throw new Error(`the size picked did not keep the step's number: ${started.slice(0, 200)}`)
-    if (!started.includes('再多走一步')) throw new Error(`the step did not take the size picked: ${started.slice(0, 200)}`)
+    // The column keeps a step on hand to where it stands: what it is for is the conversation's to say now.
+    if (started.includes('再多走一步')) throw new Error(`the column still says what the step on hand is for: ${started.slice(0, 200)}`)
     await settle(900)
     await shot('16b-second-step-large')
   }],
-  ['completing with a criterion uncovered starts a verification', async () => {
+  ['finishing ahead of the evidence starts a verification', async () => {
     await learnThrough()
-    await column().getByRole('button', { name: '完成这一步' }).click()
+    // A standard still has no evidence: the conversation offers nothing, and the column offers to finish ahead of it,
+    // where the way to finish used to be pinned under everything that scrolls.
+    if (await page.locator('[data-step-tail]').count()) throw new Error('the conversation offers a way to finish a step a standard of which is uncovered')
+    const early = column().getByRole('button', { name: '提前完成', exact: true })
+    if (await early.count() !== 1) throw new Error(`the column offers ${await early.count()} ways to finish the step ahead of its evidence, not one`)
+    if (await column().getByRole('button', { name: '完成这一步', exact: true }).count()) throw new Error('the column still offers to complete the step')
+    await shot('16d-finish-ahead')
+    await early.click()
     await see('先验证一下')
     await settle(800)
     await shot('17-verifying')
@@ -336,6 +377,8 @@ const steps = [
     await click('都不合适？换一步')
     await page.locator('[data-learning-today] textarea').fill('这部分我已经会了')
     await click('重新定')
+    // The cards on show are the ones declined until the next step is decided again: wait for the text that replaces them.
+    await todaySees('换一步：速览')
     await sizedOnToday()
     await see('换一步：速览')
     await settle(600)

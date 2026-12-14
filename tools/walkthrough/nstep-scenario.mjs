@@ -547,8 +547,13 @@ for (let index = 0; walked < scenario.steps && index < scenario.steps + 2; index
   if (failed) break
 
   await run(`${name}: completing the step, through a verification when one starts, decides the next step`, async () => {
-    const complete = column().getByRole('button', { name: '完成这一步', exact: true })
-    if (await complete.count() === 0) throw new Error('the column offers no way to complete the step')
+    // The way to finish a step whose standards are all met is the end of its conversation; a step a standard of which is
+    // uncovered is finished ahead of the evidence from the column, which starts a verification.
+    const ready = () => page.locator('[data-step-tail="ready"]').getByRole('button', { name: '完成这一步', exact: true })
+    const ahead = () => column().getByRole('button', { name: '提前完成', exact: true })
+    const way = async () => ((await ready().count()) > 0 ? ready() : ((await ahead().count()) > 0 ? ahead() : null))
+    const complete = await way()
+    if (complete === null) throw new Error('nothing offers a way to finish the step')
     await complete.click()
     // A verification asks its questions on cards in the same conversation; answer them until the decision is in.
     // A verification that does not pass every standard hands the step back to tutoring: the tutor teaches what is missing, then
@@ -560,17 +565,17 @@ for (let index = 0; walked < scenario.steps && index < scenario.steps + 2; index
       await answered(DECIDE_TIMEOUT)
       if (await columnOffers().getByRole('button').first().count()) break
       // The step is over and its next step is being decided: nothing is left to work; the next one is only waited for.
-      if ((await column().getByText('正在定下一步', { exact: true }).count()) > 0) break
+      if ((await page.locator('[data-step-tail="deciding"]').count()) > 0) break
       if (await passGap()) continue
-      const way = (await complete.count()) > 0
+      const again = await way()
       // A verification that just ended handed the step back to tutoring: the tutor teaches what is missing first,
       // and the learner clicks again only after it has worked one of its cards.
-      if (way && !shown) worked = false
-      shown = way
-      if (way && worked) {
-        await complete.click()
+      if (again !== null && !shown) worked = false
+      shown = again !== null
+      if (again !== null && worked) {
+        await again.click()
         worked = false
-        note(`${name}, verifying: clicked 完成这一步 again, as the tutor said`)
+        note(`${name}, verifying: clicked the way to finish again, as the tutor said`)
         continue
       }
       const done = await work('verifying')
