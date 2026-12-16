@@ -16,8 +16,8 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import DefaultModel from '@deepseek-ai/dsh-agent-default-model'
 import { DSH_HOME_ENV, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { createUserMessage, LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, LlmModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, LlmAdapter, LlmError, ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, LlmDiscoveredModel, LlmModelDiscoveryOperation, LlmModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import * as Jsonl from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionTitle from '@deepseek-ai/dsh-session-title'
@@ -143,6 +143,54 @@ export class ScriptedModel extends LlmAdapter {
   }
 }
 
+/** How the gateway behind the route answers the next probe of its model listing. */
+export type GatewayAnswer = 'lists' | 'down' | 'unsupported'
+
+/**
+ * The gateway behind the scripted route, as its model listing: what the service's connectivity probe asks. It
+ * settles like pi-ai's discovery does — a listing, a refusal that names the endpoint, or a protocol it cannot
+ * list — and honors the caller's signal, so a probe the service times out fails the way a real one would.
+ */
+export class ScriptedGateway {
+  /** The provider each probe named, in order. */
+  readonly asked: string[] = []
+  /** How the next probe settles; tests change it to take the gateway down or bring it back. */
+  answer: GatewayAnswer = 'lists'
+  /** While set, a probe settles only once this promise resolves. */
+  hold: Promise<void> | null = null
+  /** Whether each probe's signal was aborted before it settled. */
+  readonly aborted: boolean[] = []
+
+  /**
+   * Answer one probe as the registered discovery of the pi-ai adapter would.
+   * @param request - the route the probe named.
+   * @param signal - the probe's cancellation, which its timeout aborts.
+   * @returns the route's models.
+   */
+  async discover(request: LlmModelDiscoveryOperation, signal?: AbortSignal): Promise<readonly LlmDiscoveredModel[]> {
+    this.asked.push(request.provider ?? '')
+    const outcome = await this.settle(signal)
+    if (outcome === 'aborted') throw new LlmError('model discovery aborted by caller', 'ABORTED')
+    if (this.answer === 'down') throw new LlmError('could not reach http://127.0.0.1:3425/v1/models', 'DISCOVERY_FAILED')
+    if (this.answer === 'unsupported') {
+      throw new LlmError('pi-ai protocol "azure" has no model listing this build can read', 'DISCOVERY_UNSUPPORTED')
+    }
+    return [{ id: MODEL, name: MODEL }]
+  }
+
+  /** Wait for the hold, or for the signal to abort first; the signal wins when both are ready. */
+  private async settle(signal?: AbortSignal): Promise<'settled' | 'aborted'> {
+    const hold = this.hold
+    if (hold === null) return 'settled'
+    const aborted = new Promise<'aborted'>((resolve) => {
+      signal?.addEventListener('abort', () => { resolve('aborted') }, { once: true })
+    })
+    const outcome = await Promise.race([hold.then(() => 'settled' as const), aborted])
+    if (outcome === 'aborted') this.aborted.push(true)
+    return outcome
+  }
+}
+
 /** A stand-in for the preset registry: it mounts the product's tool plugins of one conversation world. */
 function presetStandIn() {
   const shell = defineTool({
@@ -198,6 +246,11 @@ export interface HarnessOptions {
   readonly script?: Partial<Record<World, Reply[]>>
   /** Leave the service's paths to its defaults under `DSH_HOME`, which must name the harness directory. */
   readonly bare?: boolean
+  /**
+   * The gateway behind the scripted route. Given, the route is declared as one the adapter ships no catalog
+   * for and this gateway answers the service's connectivity probe; absent, the route is never probed.
+   */
+  readonly gateway?: ScriptedGateway
 }
 
 /** A mounted learning service with its model script, its context, and cleanup. */
@@ -205,6 +258,8 @@ export interface Harness {
   readonly ctx: Context
   readonly service: LearningService
   readonly model: ScriptedModel
+  /** The gateway behind the route, when the harness mounted one. */
+  readonly gateway: ScriptedGateway | null
   readonly plugin: Fiber
   readonly root: string
   /** Resolves when every agent is idle. */
@@ -260,6 +315,13 @@ export async function startLearning(options: HarnessOptions = {}): Promise<Harne
   ctx.llm.registerAdapter([PROVIDER], model)
   await ctx.plugin(DefaultModel, { provider: PROVIDER, model: MODEL, ...options.selection })
   if (options.titles === true) await ctx.plugin(SessionTitle, { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 })
+  const gateway = options.gateway ?? null
+  if (gateway !== null) {
+    // The route the adapter declares without a catalog, as a pi-ai provider row declares a local gateway, and
+    // the discovery the adapter's own row registers for every such route.
+    ctx.llm.registerConfigurableProviders([{ provider: PROVIDER, displayName: 'Scripted gateway', settingsNs: 'llm-pi-ai-learn', settingsPath: [], declared: true }])
+    ctx.llm.registerModelDiscovery('llm-pi-ai', (request, signal) => gateway.discover(request, signal))
+  }
   const presets = presetStandIn()
   ctx.provide('agentPresets', presets as never)
   // The loop mounts before the service, as a profile loads it: the service decides a next step as it starts.
@@ -279,6 +341,7 @@ export async function startLearning(options: HarnessOptions = {}): Promise<Harne
     ctx,
     service: ctx.learning,
     model,
+    gateway,
     plugin,
     root,
     presets,

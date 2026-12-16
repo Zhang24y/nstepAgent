@@ -66,23 +66,63 @@ export function pendingCriteria(action: Pick<LearningAction, 'successCriteria'>,
 
 /**
  * Indexes of a branch's minimum success criteria covered by passing evidence of the actions inside that branch.
+ *
+ * Evidence names the step's own criteria by index, and a step's criteria are its own wording: the branch's minimum
+ * criteria are separate wording on the branch, not the step's list. A criterion of the step therefore counts toward
+ * the branch only when it stands for a branch minimum criterion, as {@link standsFor} says. Counting by index alone
+ * would let the third standard of a step stand for the third minimum of a branch that never named it; comparing
+ * alike wording would let a standard that names something else stand for a minimum. The decision that names a step
+ * inside a branch has to make every size of it carry each minimum still open, so a step that ends has met them all.
  * @param branch - the branch whose minimum criteria are the standard
- * @param actions - the actions to count
+ * @param actions - the actions to count, each with its own criteria
  * @param evidenceOf - the evidence of one action, by action id
  * @returns the branch criteria that the evidence covers, as indexes into the branch's list.
  */
-export function branchCoverage(branch: Pick<LearningBranch, 'id' | 'minimumSuccessCriteria'>, actions: readonly Pick<LearningAction, 'id' | 'branchId'>[], evidenceOf: (actionId: ActionId) => readonly LearningEvidence[]): number[] {
+export function branchCoverage(
+  branch: Pick<LearningBranch, 'id' | 'minimumSuccessCriteria'>,
+  actions: readonly Pick<LearningAction, 'id' | 'branchId' | 'successCriteria'>[],
+  evidenceOf: (actionId: ActionId) => readonly LearningEvidence[],
+): number[] {
   const covered = new Set<number>()
   for (const action of actions) {
     if (action.branchId !== branch.id) continue
     for (const record of evidenceOf(action.id)) {
       if (record.outcome !== 'pass') continue
       for (const index of record.criterionIndexes) {
-        if (index >= 0 && index < branch.minimumSuccessCriteria.length) covered.add(index)
+        const named = action.successCriteria[index]
+        // A criterion that stands for no branch minimum is not covered: the step proved something else.
+        if (named === undefined) continue
+        branch.minimumSuccessCriteria.forEach((minimum, at) => {
+          if (standsFor(named, minimum)) covered.add(at)
+        })
       }
     }
   }
   return [...covered].sort((a, b) => a - b)
+}
+
+/**
+ * Whether a step's success criterion stands for a minimum success criterion of the branch the step lies in: it says
+ * the same, on trimmed and whitespace-collapsed text, or it says the same and asks more. A rewording does not stand
+ * for it, and neither does a criterion that says only part of it.
+ * @param criterion - the criterion of a step inside the branch, as stored.
+ * @param minimum - a minimum criterion of the branch, as stored.
+ * @returns whether evidence for the step's criterion stands for the branch minimum.
+ */
+export function standsFor(criterion: string, minimum: string): boolean {
+  const named = normalizeCriterion(criterion)
+  const wanted = normalizeCriterion(minimum)
+  // A blank minimum says nothing a criterion could carry.
+  return wanted !== '' && (named === wanted || named.includes(wanted))
+}
+
+/**
+ * One criterion's text for matching, independent of incidental spacing.
+ * @param text - the criterion as stored.
+ * @returns the criterion with trimmed, collapsed whitespace.
+ */
+function normalizeCriterion(text: string): string {
+  return text.trim().replace(/\s+/gu, ' ')
 }
 
 /**
@@ -378,7 +418,45 @@ function branchProposalViolations(submission: NextStepSubmission): string[] {
   if (!nonBlank(proposal.exitCondition)) violations.push('branchProposal.exitCondition must not be blank')
   if (!nonBlank(proposal.returnPoint)) violations.push('branchProposal.returnPoint must not be blank')
   if (proposal.successCriteria.length === 0) violations.push('branchProposal.successCriteria needs at least one criterion')
+  if (proposal.successCriteria.length > MAX_STEP_CRITERIA) {
+    violations.push(`branchProposal.successCriteria needs at most ${MAX_STEP_CRITERIA} entries`)
+  }
+  proposal.successCriteria.forEach((criterion, index) => {
+    if (!nonBlank(criterion)) violations.push(`branchProposal.successCriteria[${index}] must not be blank`)
+    // A minimum is met only by a step's criterion that carries it, and a step's criterion has its own cap.
+    if (criterion.length > STEP_CRITERION_CHARS) {
+      violations.push(`branchProposal.successCriteria[${index}] is longer than ${STEP_CRITERION_CHARS} characters`)
+    }
+  })
   return violations
+}
+
+/**
+ * Check that every size of the step a decision names inside a branch carries each minimum of the branch that no
+ * passing evidence covers yet. Evidence of a step counts toward a minimum only through a criterion that stands for
+ * it, and a step ends only once each of its criteria has evidence: a size that leaves an open minimum out could be
+ * walked to its end with the branch no nearer its end. A question is no step to do: it proves nothing.
+ * @param submission - the model's output, already schema-valid.
+ * @param open - the minimum criteria of the branch that no passing evidence covers yet.
+ * @returns violations in reading order.
+ */
+function branchStepViolations(submission: NextStepSubmission, open: readonly string[]): string[] {
+  if (open.length === 0 || submission.decision === 'clarify_goal' || submission.nextAction === null) return []
+  const leftOut = (step: Pick<LearningAction, 'successCriteria'>): readonly string[] =>
+    open.filter(minimum => !step.successCriteria.some(criterion => standsFor(criterion, minimum)))
+  const listed = (left: readonly string[]): string => left.map(criterion => `"${criterion}"`).join(', ')
+  return [submission.nextAction, ...submission.alternativeActions].flatMap((step, index) => {
+    const left = leftOut(step)
+    return left.length === 0 ? [] : [
+      `${index === 0 ? 'nextAction' : `alternativeActions[${index - 1}]`}.successCriteria must carry, word for word, each minimum success criterion `
+      + `of the branch that no passing evidence covers yet; missing: ${listed(left)}`,
+    ]
+  })
+}
+
+/** The minimum criteria of a branch that no passing evidence covers yet. */
+function openMinimums(branch: NonNullable<NextStepFacts['topBranch']>): string[] {
+  return branch.minimumSuccessCriteria.filter((_, index) => !branch.coveredCriteria.includes(index))
 }
 
 /**
@@ -403,6 +481,8 @@ export function validateNextStep(submission: NextStepSubmission, facts: NextStep
     case 'start_branch':
       violations.push(
         ...branchProposalViolations(submission), ...nextActionViolations(submission), ...alternativeActionsViolations(submission),
+        // The first step of the new branch is a step inside it, and none of its minimums is met yet.
+        ...branchStepViolations(submission, submission.branchProposal?.successCriteria ?? []),
       )
       if (facts.nextBranchDepth > MAX_BRANCH_DEPTH) {
         violations.push(`branches nest at most ${MAX_BRANCH_DEPTH} deep; choose another decision`)
@@ -413,14 +493,25 @@ export function validateNextStep(submission: NextStepSubmission, facts: NextStep
       const top = facts.topBranch
       if (top === null) violations.push('there is no active branch to leave')
       else if (top.coveredCriteria.length < top.minimumSuccessCriteria.length) {
-        violations.push('the current branch has not met its minimum success criteria yet; continue inside it or start a nested branch')
+        // Name what is missing: the decision can only meet a minimum it can see, word for word.
+        const listed = openMinimums(top).map(criterion => `"${criterion}"`).join(', ')
+        violations.push(
+          `the current branch has not met its minimum success criteria yet; no passing evidence covers ${listed}. `
+          + 'A step inside the branch counts toward a minimum only when one of its successCriteria carries it word for word: '
+          + 'name a step inside the branch whose successCriteria carry every one of them, or start a nested branch',
+        )
       }
       break
     }
     case 'pause':
       break
-    default:
+    default: {
       violations.push(...nextActionViolations(submission), ...alternativeActionsViolations(submission))
+      // A step named while a branch is open lies inside that branch.
+      const top = facts.topBranch
+      violations.push(...branchStepViolations(submission, top === null ? [] : openMinimums(top)))
+      break
+    }
   }
   return violations
 }
@@ -466,14 +557,16 @@ const CARD_RULES: Record<LearningCardKind, (card: LearningCard) => string[]> = {
 /**
  * The learner's turn that carries what they wrote on a code card, and what its run printed, to the agent.
  * The conversation shows a learner's turn as it is written, so the code and what it printed are indented
- * rather than fenced: a fence would reach the page as three backticks.
+ * rather than fenced: a fence would reach the page as three backticks. How the run ended is said the way
+ * the page's status line says it; the exit status itself stays out of the learner's words.
  * @param run - the run the learner handed in.
  * @returns the text the agent reads as the learner's own message.
  */
 export function codeRunTurn(run: LearningCodeRun): string {
+  const seconds = `用时 ${(run.durationMs / 1000).toFixed(1)} 秒。`
   const outcome = run.timedOut
-    ? '运行超时，被终止了。'
-    : run.exitCode === null ? '代码没能运行。' : `退出码 ${run.exitCode}，用时 ${(run.durationMs / 1000).toFixed(1)} 秒。`
+    ? '运行超时，已经停了。'
+    : run.exitCode === null ? '代码没能运行。' : run.exitCode === 0 ? `运行完了，${seconds}` : `程序出错了，${seconds}`
   // Four spaces in front of every line set the code, and what it printed, apart from the learner's words.
   const quoted = (text: string): string[] => text.replace(/\n$/, '').split('\n').map(line => `    ${line}`)
   return [

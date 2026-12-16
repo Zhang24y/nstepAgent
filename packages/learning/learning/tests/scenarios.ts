@@ -8,12 +8,13 @@ import { join } from 'node:path'
  */
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import { vi } from 'vitest'
 import type {
   AlternativeActionProposal, GoalProposalSubmission, LearningAction, LearningDecision, LearningToolTier, NextActionProposal,
   NextStepSubmission,
 } from '../src/types.ts'
 import type { Harness, HarnessOptions, Reply } from './harness.ts'
-import { callsTool, learnerSays, says, startLearning, wire } from './harness.ts'
+import { PROVIDER, callsTool, learnerSays, says, startLearning, wire } from './harness.ts'
 
 /** A request that is never cancelled, as the pages send. */
 export const signal = (): AbortSignal => new AbortController().signal
@@ -105,6 +106,20 @@ export function step(
 export async function settleDecision(h: Harness): Promise<void> {
   await h.until(() => h.service.read().decision.phase !== 'running')
   await h.idle()
+}
+
+/**
+ * Choose the learning model, as the Models page does, and make the choice the model in use. The harness mounts
+ * no configuration editor, so the service that keeps the default model would keep the old one after a save.
+ * @param h - the harness.
+ * @param model - the model to choose, on the scripted route.
+ */
+export async function chooseModel(h: Harness, model: string): Promise<void> {
+  const inUse = vi.spyOn(h.ctx.agentDefaultModel, 'currentSelection')
+  vi.spyOn(h.ctx.agentDefaultModel, 'saveSelection').mockImplementation(async (selection) => {
+    inUse.mockReturnValue({ ...selection })
+  })
+  await h.service.selectModel({ provider: PROVIDER, model }, signal())
 }
 
 /** The report of the decision that failed; a decision in another phase fails the test. */

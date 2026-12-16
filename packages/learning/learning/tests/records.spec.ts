@@ -75,11 +75,36 @@ describe('recording and reading', () => {
       declined({ ...CHANGE, reason: ' ' }, 'reason must not be blank')
       expect(h.service.read().gapFlags).toEqual([])
       expect(h.service.read().goalProposal).toBeNull()
-      // Once the goal is completed the conversation is history, and takes no more evidence.
+      // Once the goal is completed the conversation is history: evidence filed for it changes nothing. The call
+      // is answered with the coverage the records hold, so that the agent is not sent back for a retry.
       await h.service.completeGoal(signal())
-      expect(() => record(EVIDENCE)).toThrow(
-        expect.objectContaining({ code: 'LEARNING_NOT_TEACHING', message: 'this action no longer takes evidence' }),
-      )
+      expect(h.service.exportData().evidence).toHaveLength(1)
+      expect(record(EVIDENCE)).toEqual({ coveredCriteria: [0], pendingCriteria: [1], allCovered: false })
+      expect(h.service.exportData().evidence).toHaveLength(1)
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('stores no evidence for a step that was set aside or replaced, and still refuses an index the step does not have', async () => {
+    const h = await startLearning()
+    try {
+      const mainline = await toFirstStep(h)
+      const outer = await openBranch(h, mainline.sessionId!)
+      // Set aside for a branch: the coverage the step has, and nothing stored.
+      const setAside = { coveredCriteria: [], pendingCriteria: [0, 1], allCovered: false }
+      expect(h.service.recordEvidence(mainline.sessionId!, EVIDENCE)).toEqual(setAside)
+      // Replaced by a revision of the goal: the same answer, by the coverage of its own single standard.
+      h.service.proposeGoalChange(outer.sessionId!, CHANGE)
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('practice', '练一道题'))))
+      await h.service.confirmGoal(signal())
+      await settleDecision(h)
+      const replaced = { coveredCriteria: [], pendingCriteria: [0], allCovered: false }
+      expect(h.service.recordEvidence(outer.sessionId!, EVIDENCE)).toEqual(replaced)
+      // The arguments are checked as they are for a step in progress.
+      expect(() => { h.service.recordEvidence(outer.sessionId!, { ...EVIDENCE, criteria: [1] }) })
+        .toThrow(refused(["criteria index 1 is outside the action's 1 success criteria"]))
+      expect(h.service.exportData().evidence).toEqual([])
     } finally {
       await h.close()
     }

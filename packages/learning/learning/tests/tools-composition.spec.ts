@@ -52,7 +52,6 @@ function runContext(name: string): ToolRunContext {
     token: Symbol('tool-execution') as ToolExecutionToken,
     signal: new AbortController().signal,
     concludeTurn: () => {},
-    deferContext: () => {},
   }
 }
 

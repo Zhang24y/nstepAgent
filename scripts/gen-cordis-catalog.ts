@@ -718,6 +718,7 @@ export const FOUNDATION_TYPE_NAMES: ReadonlySet<string> = new Set([
 /** Project types deliberately documented outside the subsystems catalog. */
 export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   // The learning agent's wire types: the product's own domain, documented by its package README.
+  ActionId: 'packages/learning/learning/README.md',
   CardId: 'packages/learning/learning/README.md',
   CompleteResult: 'packages/learning/learning/README.md',
   EvidenceResult: 'packages/learning/learning/README.md',
@@ -728,9 +729,11 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   GoalProposalSubmission: 'packages/learning/learning/README.md',
   LearningCard: 'packages/learning/learning/README.md',
   LearningCardAnswer: 'packages/learning/learning/README.md',
+  LearningCardRecord: 'packages/learning/learning/README.md',
   LearningCodeRun: 'packages/learning/learning/README.md',
   LearningExport: 'packages/learning/learning/README.md',
   LearningFrame: 'packages/learning/learning/README.md',
+  LearningGoalHistory: 'packages/learning/learning/README.md',
   LearningModelChoice: 'packages/learning/learning/README.md',
   LearningPreferences: 'packages/learning/learning/README.md',
   LearningSnapshot: 'packages/learning/learning/README.md',

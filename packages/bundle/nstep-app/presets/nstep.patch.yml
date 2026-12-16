@@ -88,6 +88,9 @@
           - id: tool-pwsh
             name: '@deepseek-ai/dsh-tool-pwsh'
             disabled: !!js process.platform !== 'win32'
+          # A command that reads or writes outside the working directory, or reaches the network, asks the learner first.
+          - id: learning-command-gate
+            name: '@deepseek-ai/dsh-learning/command-gate'
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
           - id: tool-fs-search

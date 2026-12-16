@@ -422,7 +422,7 @@ const STEP_FIELDS = {
   successCriteria: {
     type: 'array',
     items: { type: 'string' },
-    description: '2 到 4 条完成标准（最多 4 条），每条一句话、不超过 30 个字，写成不看资料时能做到的事（比如「不看资料，能说出医疗险怎么赔」），必须可以验证：能凭他在对话里写下或选出的内容来判，不写「脱口而出」「不卡壳」这种看不出来的。纯文字。这些字是摆给用户看的：用「你」或者不写人称，不要把他叫「用户」。',
+    description: '2 到 4 条完成标准（最多 4 条），每条一句话、不超过 30 个字，写成不看资料时能做到的事（比如「不看资料，能说出医疗险怎么赔」），必须可以验证：能凭他在对话里写下或选出的内容来判，不写「脱口而出」「不卡壳」这种看不出来的。纯文字。这些字是摆给用户看的：用「你」或者不写人称，不要把他叫「用户」。在补课支线里，这里逐字照抄支线的最低要求。',
   },
   relatedKnowledge: { type: 'array', items: { type: 'string' }, description: '这一步会练到的知识点，每个一个短名字（两到八个字），按验证了什么来起（「断点自诊」，不是「口语能力」）。还没开始学的内容不列进来。' },
   toolTier: { type: 'string', enum: TOOL_TIERS, description: '这一步允许的工具档位，默认 none。' },
@@ -490,7 +490,10 @@ export const NEXT_STEP_PARAMETERS = {
       knowledgeGap: { type: 'string', required: true, description: '缺什么。' },
       whyRequired: { type: 'string', required: true, description: '为什么必须补。' },
       minimumScope: { type: 'string', required: true, description: '最低补到什么程度。' },
-      successCriteria: { type: 'array', items: { type: 'string' }, description: '支线的最低掌握要求。' },
+      successCriteria: {
+        type: 'array', items: { type: 'string' }, required: true,
+        description: '支线的最低掌握要求，1 到 4 条，每条一句话、不超过 60 个字，写成不看资料时能做到的事。支线里每定一步，三种步子的 successCriteria 都逐字照抄这些要求，可以再各加一条自己的：一步的证据只算到原样带着的最低要求上。',
+      },
       exitCondition: { type: 'string', required: true, description: '什么时候结束支线。' },
       returnPoint: { type: 'string', required: true, description: '回主线之后从哪里继续。' },
     },

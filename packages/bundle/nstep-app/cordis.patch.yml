@@ -110,10 +110,15 @@
     sessionControls: false
 
 # The sidebar offers no New Session: not its row, not the brand button, not
-# the window-chrome control.
+# the window-chrome control. On the Mac desktop, where a sidebar narrower than
+# 1024px collapses into nothing (no rail), the hidden shell leaves the page:
+# no toggle of its own outside the window or under another control, and no
+# hidden control in the tab order. The one opener is the control the frame
+# seats beside the traffic lights.
 - id: ui-sidebar
   config:
     newSession: false
+    hiddenCollapsed: true
 
 # A learning conversation shows no context-usage meter under the composer and takes
 # text only: no add button, and no picked, dropped, or pasted file.
@@ -121,6 +126,11 @@
   config:
     contextMeter: false
     attachments: false
+    # A card answer reaches the agent as a queued message and is taken at once, but its
+    # arrival and its being taken reach the browser as two updates: for a moment the strip
+    # of queued messages flashed above the composer. A queued message no composer sent now
+    # waits this long before it shows.
+    queuedRowDelayMs: 400
 
 # Replies are read, not inspected: tool calls fold behind one row per turn.
 # (The settings row for it is shadowed by the learning UI, so this value is
@@ -128,6 +138,9 @@
 - id: ui-chat
   config:
     transcriptView: compact
+    # The learner's own wording: a running turn says it is thinking and counts the seconds,
+    # and a turn that cannot reach the model service says so in place of the provider's text.
+    wording: learner
 
 # The right Sidebar (ui-sidebar-right) stays mounted: the Conversation's chat
 # renderer requires the service it provides. Its column and header control are

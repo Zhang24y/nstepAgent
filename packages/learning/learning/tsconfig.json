@@ -36,6 +36,9 @@
       "path": "../../core/tools"
     },
     {
+      "path": "../../workspace/workspace"
+    },
+    {
       "path": "../../credentials/credentials"
     },
     {
@@ -49,6 +52,12 @@
     },
     {
       "path": "../../session/session-title"
+    },
+    {
+      "path": "../../session/working-directory"
+    },
+    {
+      "path": "../../test-support/tool-testkit"
     },
     {
       "path": "../../typert/protocol"

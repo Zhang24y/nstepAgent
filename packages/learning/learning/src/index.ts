@@ -28,6 +28,7 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-title'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { WorkspaceUnknownSessionError } from '@deepseek-ai/dsh-workspace'
 import {
   branchCoverage,
   buildDecisionContext,
@@ -45,9 +46,12 @@ import {
 import type { NextStepFacts } from './domain.ts'
 import { runLearningCode } from './code-run.ts'
 import {
-  DECISION_NUDGE, DECISION_PROMPT, GOAL_PROMPT, STANDARDS_MET_NOTE, VERIFICATION_PASSED_NOTE, cardVerdictNote, renderDecisionInput,
-  teachContext, teachPrompt, verificationInstruction,
+  DECISION_NUDGE, DECISION_PROMPT, GOAL_CHANGE_DECLINED_NOTE, GOAL_CHANGE_PROPOSED_NOTE, GOAL_PROMPT, STANDARDS_MET_NOTE,
+  STEP_ASIDE_NOTE, STEP_ENDED_NOTE, STEP_RETURNED_NOTE,
+  VERIFICATION_PASSED_NOTE, cardVerdictNote, renderDecisionInput,
+  stepWordOf, teachContext, teachPrompt, verificationInstruction,
 } from './prompts.ts'
+import type { StepWord } from './prompts.ts'
 import { createNextStepTool, createRunSnippetTool, createVerificationTool } from './runtime-tools.ts'
 import { openLearningDatabase } from './schema.ts'
 import { LearningStore } from './store.ts'
@@ -79,11 +83,14 @@ import type {
   LearningEvidence,
   LearningExport,
   LearningFrame,
+  LearningGapFlag,
   LearningGoal,
   LearningGoalChange,
+  LearningGoalHistory,
   LearningKnowledgeItem,
   LearningMastery,
   LearningModelChoice,
+  LearningPathItem,
   LearningPreferences,
   LearningProfileText,
   LearningSessionMode,
@@ -92,6 +99,7 @@ import type {
   LearningStepSize,
   LearningTrigger,
   NextStepSubmission,
+  VerificationResult,
   VerificationVerdict,
 } from './types.ts'
 import {
@@ -100,6 +108,7 @@ import {
   DIALOGUE_TAIL_CHARS,
   EVIDENCE_CONTENT_CHARS,
   MAX_VERIFY_FAILURES,
+  MOST_PAST_GOALS,
   PRESET_FULL,
   PRESET_GOAL,
   PRESET_LEARN,
@@ -134,6 +143,12 @@ const COMPLETE_REQUEST = '我觉得这一步做到了。'
 const PERSONA_SECTION = 'nstep:persona'
 /** Every branch status; used when the path needs all branches. */
 const ALL_BRANCH_STATUSES = ['in_progress', 'awaiting_verification', 'finished', 'abandoned'] as const
+/**
+ * Settings namespace the pi-ai adapter answers model discovery under: the entry id of its row in the base
+ * bundle, which is also the plugin's own default. A provider row has its own entry id, but its discovery is
+ * served by the adapter's registration, not by its row.
+ */
+const PI_AI_DISCOVERY_NS = 'llm-pi-ai'
 
 /** One open verification of an action. */
 interface VerificationRun {
@@ -230,10 +245,12 @@ export class LearningService extends TypertRemoteService {
     workspaceDirectory: z.string(),
     reviewIntervalDays: z.number().step(1).min(1).default(7),
     maxDecisionRetries: z.number().step(1).min(0).default(2),
-    decisionTimeoutMs: z.number().step(1).min(1000).default(300_000),
+    decisionTimeoutMs: z.number().step(1).min(1000).default(600_000),
     codeTimeoutSeconds: z.number().step(1).min(1).default(30),
     codeMaxTimeoutSeconds: z.number().step(1).min(1).default(120),
     codeMaxOutputChars: z.number().step(1).min(200).default(8000),
+    probeTimeoutMs: z.number().step(1).min(100).default(3000),
+    probeRetryMs: z.number().step(1).min(1000).default(30_000),
   })
 
   private readonly resolved: ResolvedConfig
@@ -247,14 +264,40 @@ export class LearningService extends TypertRemoteService {
   /** Counts the changes the learner made to the goal; a decision that was deciding while one happened is discarded. */
   private learnerChanges = 0
   private readonly verifications = new Map<ActionId, VerificationRun>()
+  /** Conversations whose next card is stored without its replies, one card each: one that just proposed a goal change. */
+  private readonly repliesCleared = new Set<SessionId>()
+  /**
+   * The tutoring conversation that proposed each waiting goal change, by the proposal's event id. A proposal the
+   * goal dialogue submits is not here: only the tutoring proposes through a tool, so an absent entry says the
+   * dialogue made it. This is what lets a declined proposal be reported to the conversation that made it, rather
+   * than guessing from an open dialogue that a learner may have left behind.
+   */
+  private readonly goalProposers = new Map<string, SessionId>()
   /** The last run of each code card the learner ran in this server's life; what they hand in must be the code of that run. */
   private readonly lastRuns = new Map<CardId, LearningCodeRun>()
   private readonly followers = new Set<Follower>()
   private readonly handles = new Set<AgentHandle>()
+  /**
+   * The open conversations that were given the persona of a revisit because their step had ended when they opened.
+   * A step a branch set aside comes back while such a conversation can still be open: it is then made a tutor again.
+   */
+  private readonly revisits = new WeakSet<Agent>()
   /** Last answer to whether the model in use is offered by its route, with the route and model asked about. */
   private modelRoute: { key: string; ready: boolean } | null = null
   /** When the model route was last asked about; a publish asks again at most this often. */
   private modelRouteCheckedAt = 0
+  /**
+   * Last answer about the selected route's own endpoint, with the route asked about: reachable, unreachable,
+   * or null for a route that declares no endpoint of its own. Null while no probe has answered for the route
+   * in use.
+   */
+  private gateway: { key: string; reachable: boolean | null } | null = null
+  /** The last probe that went out: its route and when, so a publish asks the same route again only past the retry interval. */
+  private lastProbe: { provider: string; at: number } | null = null
+  /** The probe in flight, aborted by its timeout and by shutdown. */
+  private probing: { provider: string; controller: AbortController } | null = null
+  /** The retry a failed probe scheduled, so a gateway that comes back clears the warning without a write. */
+  private probeRetry: ReturnType<typeof setTimeout> | null = null
 
   /** @param ctx - Host services supplying agents, sessions, the default model, and presets. */
   constructor(ctx: Context, config: Config = {}) {
@@ -267,6 +310,7 @@ export class LearningService extends TypertRemoteService {
     this.store = new LearningStore(db)
     await mkdir(this.resolved.workspaceDirectory, { recursive: true })
     this.ctx.effect(() => () => {
+      this.stopProbe()
       for (const handle of this.handles) void handle.dispose()
       this.handles.clear()
       for (const follower of this.followers) follower.close()
@@ -275,10 +319,13 @@ export class LearningService extends TypertRemoteService {
       this.store = null
     }, 'learning: close store and agents')
     this.ctx.on('agent/created', ({ agent }) => { this.composeWorld(agent) })
-    // A key typed on the Models page and a route edited there both change whether the model can be called.
-    this.ctx.on('credentials/reference-updated', () => { this.askModelRoute() })
-    this.ctx.on('llm/adapters-updated', () => { this.askModelRoute() })
+    // A key typed on the Models page and a route edited there both change whether the model can be called, and
+    // may have moved the route's endpoint or replaced the key its probe authenticates with.
+    const routeChanged = (): void => { this.askModelRoute(); this.askGateway(true) }
+    this.ctx.on('credentials/reference-updated', routeChanged)
+    this.ctx.on('llm/adapters-updated', routeChanged)
     this.askModelRoute()
+    this.askGateway()
     this.recoverAfterRestart()
   }
 
@@ -316,6 +363,7 @@ export class LearningService extends TypertRemoteService {
         revision: this.revision,
         state: dialogue === null ? 'onboarding' : 'exploring_goal',
         ...blank,
+        ...this.reachability(),
         goal: null,
         goalDialogue: dialogue === null ? null : { sessionId: dialogue.dshSessionId, kind: 'create' },
         recommendedAction: null,
@@ -328,13 +376,13 @@ export class LearningService extends TypertRemoteService {
     const current = this.currentAction(goal.id)
     const actions = store.actionsForGoal(goal.id)
     const branches = store.branchesWithStatus(goal.id, ALL_BRANCH_STATUSES)
-    const depthOf = new Map(branches.map(branch => [branch.id, branch.depth]))
     const focus = current ?? recommended
     const finished = actions.filter(action => action.status === 'completed').at(-1) ?? null
     return {
       revision: this.revision,
       state: this.stateOf(goal, goalProposal, recommended, current),
       modelConfigured: this.modelConfigured(),
+      ...this.reachability(),
       profile: store.getProfile(),
       preferences: store.getPreferences(),
       goal,
@@ -350,15 +398,7 @@ export class LearningService extends TypertRemoteService {
         }
         : null,
       branchStack: branches.filter(branch => branch.status === 'in_progress' || branch.status === 'awaiting_verification'),
-      path: actions.map(action => ({
-        actionId: action.id,
-        branchId: action.branchId,
-        depth: action.branchId === null ? 0 : depthOf.get(action.branchId) ?? 0,
-        title: action.title,
-        actionType: action.actionType,
-        status: action.status,
-        sequence: action.sequence,
-      })),
+      path: this.pathOf(goal.id),
       knowledge: store.knowledgeForGoal(goal.id),
       recentActions: actions.filter(action => action.status !== 'recommended' && action.id !== current?.id).slice(-8).reverse(),
       evidence: focus === null ? [] : store.evidenceForAction(focus.id),
@@ -396,6 +436,27 @@ export class LearningService extends TypertRemoteService {
       this.followers.delete(follower)
       follower.close()
     }
+  }
+
+  /**
+   * Read the goals the learner finished before the current one, for the Goal page's history. A completed goal
+   * is the current goal until the learner starts the next one, and history from then on.
+   * @returns the finished goals that are not the current one, newest first, at most {@link MOST_PAST_GOALS};
+   * each with its path, its knowledge, and its newest changes.
+   */
+  @Remote
+  pastGoals(): LearningGoalHistory[] {
+    const store = this.requireStore()
+    return store.pastGoals(store.currentGoal()?.id ?? null, MOST_PAST_GOALS).map((goal) => {
+      const events = store.goalEvents(goal.id)
+      return {
+        goal,
+        path: this.pathOf(goal.id),
+        knowledge: store.knowledgeForGoal(goal.id),
+        goalEvents: events.slice(0, 10),
+        completedAt: events.find(event => event.kind === 'complete')?.confirmedAt ?? goal.updatedAt,
+      }
+    })
   }
 
   // ---- the goal ----------------------------------------------------------------
@@ -462,16 +523,20 @@ export class LearningService extends TypertRemoteService {
         store.updateGoal({ ...goal, status: 'paused', updatedAt: now })
         store.settleGoalEvent(proposed.id, 'confirmed', now)
       })
+      this.goalProposers.delete(proposed.id)
       this.publish()
       return
     }
     const proposal = proposed.proposal
+    // Written inside the transaction; a holder keeps the values visible after it.
+    const givenWay: { step: string | null; branches: number } = { step: null, branches: 0 }
     store.transaction(() => {
       // Confirming a revision of a paused goal resumes it: the learner just restated what they want.
       store.updateGoal(proposed.kind === 'revise' && proposed.after.status === 'paused'
         ? { ...proposed.after, status: 'active' }
         : proposed.after)
       store.settleGoalEvent(proposed.id, 'confirmed', now)
+      this.goalProposers.delete(proposed.id)
       const previous = store.getProfile()
       if (proposal !== null) {
         store.setProfile({
@@ -481,19 +546,37 @@ export class LearningService extends TypertRemoteService {
         }, now)
       }
       store.closeOpenDialogue(now)
-      if (proposed.kind === 'revise') this.replaceRecommended(store, goal.id)
+      if (proposed.kind !== 'revise') return
+      // The branches and the step in progress were decided for the goal as it was: they give way, the branches
+      // innermost first, and the next step is decided for the revised goal.
+      const branches = this.activeBranches(goal.id)
+      for (const branch of branches.reverse()) this.abandonBranch(branch, now)
+      this.replaceRecommended(store, goal.id)
+      const current = this.currentAction(goal.id)
+      if (current !== null) {
+        this.setAside(current, 'replaced', now)
+        givenWay.step = current.title
+      }
+      givenWay.branches = branches.length
     })
     // The dialogue that settled the goal now carries the goal's own title.
     const dialogueSession = dialogue !== null ? this.ctx.sessions.get(dialogue.dshSessionId) : undefined
     if (dialogueSession !== undefined) this.title(dialogueSession, proposed.after.title)
     this.learnerChanges += 1
     this.publish()
-    this.requestDecision(proposed.kind === 'create' ? 'goal_confirmed' : 'goal_revised',
-      proposed.kind === 'create' ? '用户刚确认了目标，这是第一步。' : '用户把目标修订成了现在的版本，已有成果要尽量复用。')
+    this.requestDecision(proposed.kind === 'create' ? 'goal_confirmed' : 'goal_revised', proposed.kind === 'create'
+      ? '用户刚确认了目标，这是第一步。'
+      : [
+        '用户把目标修订成了现在的版本，已有成果要尽量复用。',
+        ...(givenWay.step === null ? [] : [`修订前正在进行的「${givenWay.step}」没有完成，就此收掉。`]),
+        ...(givenWay.branches === 0 ? [] : [`修订前打开的 ${givenWay.branches} 条补课支线也一并收掉。`]),
+      ].join(''))
   }
 
   /**
-   * Decline the waiting goal proposal; the goal dialogue continues with the learner's note.
+   * Decline the waiting goal proposal; the goal dialogue continues with the learner's note. Without a note, a
+   * revision the tutoring proposed is reported to that same tutoring conversation ahead of its next turn, and
+   * nothing else is said; a revision the goal dialogue submitted says nothing.
    * @param note - what the learner wants changed.
    * @param signal - request cancellation.
    */
@@ -502,14 +585,23 @@ export class LearningService extends TypertRemoteService {
     signal.throwIfAborted()
     const store = this.requireStore()
     const { goal, proposed } = this.waitingGoalChange(store)
+    // Read before the entry is dropped: this is the conversation a wordless decline is reported to.
+    const proposer = this.goalProposers.get(proposed.id)
     store.settleGoalEvent(proposed.id, 'rejected', this.now())
+    this.goalProposers.delete(proposed.id)
     this.publish()
     // A pause the learner declines leaves the goal without a next step, as proposing it replaced the decision's.
     if (proposed.kind === 'pause') {
       const said = note.trim() === '' ? '没有说明原因' : `说的是「${note.trim()}」`
       this.requestDecisionWhenIdle(store, goal, 'adjust', `上一个决定建议暂停目标（${proposed.changeReason}），用户不同意，${said}。请另给下一步。`)
     }
-    if (note.trim() === '') return
+    if (note.trim() === '') {
+      // A revision the tutoring proposed is declined without a word: the tutor hears of it ahead of its next turn,
+      // so that it goes on under the goal as it is. A proposal of the goal dialogue has no proposer and says nothing,
+      // as the dialogue settles it.
+      if (proposer !== undefined) this.ctx.agents.get(proposer)?.inject(this.learningNote(GOAL_CHANGE_DECLINED_NOTE))
+      return
+    }
     // The note continues whichever conversation proposed the change: the goal dialogue, or the action's tutoring.
     const open = store.openDialogue()
     if (open !== null) {
@@ -623,6 +715,8 @@ export class LearningService extends TypertRemoteService {
     const recommended = store.actionsWithStatus(goal.id, ['recommended']).at(-1) ?? null
     if (recommended === null) throw new RemoteError('learning/no-action', 'There is no action to adjust.', {})
     store.updateAction({ ...recommended, status: 'replaced' })
+    // A step back from a branch keeps its conversation, and that conversation last heard that the step is back.
+    this.tellConversation(recommended, STEP_ENDED_NOTE)
     this.publish()
     this.requestDecision('adjust', `用户拒绝了「${recommended.title}」。原因：${reason.trim() === '' ? '没有说明' : reason.trim()}`)
   }
@@ -708,8 +802,9 @@ export class LearningService extends TypertRemoteService {
   }
 
   /**
-   * Choose the model every next-step decision and every new learning conversation uses. A
-   * conversation already open keeps the model it started with.
+   * Choose the model every next-step decision and every learning conversation uses. A conversation that is
+   * already open takes it from its next step; a step that has begun preparing, and a request already sent,
+   * finish on the model they started with.
    * @param choice - provider route and model id, as the Models page lists them.
    * @param signal - request cancellation.
    * @throws RemoteError when the choice is blank or the provider does not offer the model.
@@ -724,6 +819,13 @@ export class LearningService extends TypertRemoteService {
       throw new RemoteError('learning/unknown-model', `"${model}" is not a model that "${provider}" offers.`, {})
     }
     await this.ctx.agentDefaultModel.saveSelection({ provider, model } satisfies ModelSelection)
+    // The open conversations take the default as the save left it, which is what a conversation opened later
+    // takes: a save that changed nothing changes nothing here either.
+    const selection = this.ctx.agentDefaultModel.currentSelection()
+    const store = this.requireStore()
+    for (const agent of this.ctx.agents.list()) {
+      if (store.learningSession(agent.session.id) !== null) this.useModel(agent, selection)
+    }
     this.modelRoute = null
     this.askModelRoute()
     this.publish()
@@ -779,7 +881,8 @@ export class LearningService extends TypertRemoteService {
   }
 
   /**
-   * Mark the goal completed; its records stay for the Goal page.
+   * Mark the goal completed; its records stay for the Goal page. Nothing waits for the learner on its pages
+   * afterwards: a reported gap and a goal change or pause that still waited are closed.
    * @param signal - request cancellation.
    */
   @Remote
@@ -792,10 +895,13 @@ export class LearningService extends TypertRemoteService {
       throw new RemoteError('learning/no-goal', 'There is no goal to complete.', {})
     }
     const now = this.now()
+    const replaced: LearningAction[] = []
     store.transaction(() => {
       for (const action of store.actionsWithStatus(goal.id, ['recommended', 'in_progress', 'awaiting_verification'])) {
         store.updateAction({ ...action, status: 'replaced' })
+        replaced.push(action)
       }
+      this.closeWhatWaits(store, goal, now)
       store.updateGoal({ ...goal, status: 'completed', updatedAt: now })
       store.insertGoalEvent({
         id: randomUUID(), goalId: goal.id, kind: 'complete', fromVersion: goal.version, toVersion: goal.version,
@@ -805,7 +911,11 @@ export class LearningService extends TypertRemoteService {
       store.closeOpenDialogue(now)
     })
     this.decision = { phase: 'idle' }
+    // Every verification ends with the goal: its tool unregisters, and a live tutoring agent hears that its step is set
+    // aside, so neither keeps asking about a step the page has closed.
+    for (const run of this.verifications.values()) run.dispose()
     this.verifications.clear()
+    for (const action of replaced) this.tellConversation(action, STEP_ENDED_NOTE)
     this.learnerChanges += 1
     this.publish()
   }
@@ -829,7 +939,8 @@ export class LearningService extends TypertRemoteService {
   // ---- data --------------------------------------------------------------------
 
   /**
-   * Read every learning record for a backup file. Conversation transcripts are not included.
+   * Read every learning record for a backup file: the cards of started steps come with the answers they
+   * took. Conversation transcripts are not included.
    * @returns every learning record, for a backup file. Conversation transcripts are not included.
    */
   @Remote
@@ -865,8 +976,9 @@ export class LearningService extends TypertRemoteService {
   }
 
   /**
-   * Replace every learning record with a backup's contents. The database as it
-   * was is copied beside itself first.
+   * Replace every learning record with a backup's contents. A card comes back with the conversation record
+   * of its step and its answer, so a conversation opened again shows its cards as answered; a card of a goal
+   * dialogue does not, as goal dialogues are not restored. The database as it was is copied beside itself first.
    * @param data - a backup produced by `exportData`.
    * @param signal - request cancellation.
    */
@@ -907,6 +1019,73 @@ export class LearningService extends TypertRemoteService {
     this.lastTail = null
     this.learnerChanges += 1
     this.publish()
+  }
+
+  /**
+   * Forget the conversations of past steps: the cards each showed and the record that binds its Harness session
+   * to the step. The steps keep their learning records, evidence included, and their place on the path. Each
+   * Harness session is archived first, so a turn running in it stops and it can no longer be run; its log is not
+   * deleted. The step in hand, in progress or being verified, is refused, and so is a step that is not known. A
+   * conversation the Harness could not archive stays listed with its step; the others are forgotten all the same,
+   * and the refusal says how many stayed.
+   * @param actionIds - the steps whose conversations to forget; a step whose conversation was forgotten already is left as it is.
+   * @param signal - request cancellation.
+   */
+  @Remote
+  async deleteConversations(actionIds: readonly ActionId[], signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const store = this.requireStore()
+    const goal = store.currentGoal()
+    const inHand = goal === null ? null : this.currentAction(goal.id)
+    const actions = actionIds.map((id) => {
+      const action = store.action(id)
+      if (action === null) throw new RemoteError('learning/no-action', 'There is no such step.', {})
+      if (action.id === inHand?.id) {
+        throw new RemoteError('learning/conversation-in-hand', 'The conversation of the step in hand cannot be deleted.', {})
+      }
+      return action
+    })
+    const registry = this.ctx.get('workspaceRegistry')
+    // A conversation is archived before it is forgotten; with no registry to archive with, none is.
+    if (registry === undefined && actions.some(action => action.sessionId !== null)) {
+      throw new RemoteError('learning/not-archived', 'The Harness registry is not mounted, so no conversation can be archived.', {
+        kept: actions.length, asked: actions.length,
+      })
+    }
+    /** The steps whose conversations are archived, and so are to be forgotten; one forgotten already needs no archive. */
+    const archived: ActionId[] = []
+    /** The steps whose conversations the Harness could not archive. They stay listed, as they were. */
+    const kept: LearningAction[] = []
+    for (const action of actions) {
+      if (action.sessionId === null || registry === undefined) {
+        archived.push(action.id)
+        continue
+      }
+      try {
+        await registry.archiveSession(action.sessionId, { stopActivity: true })
+        archived.push(action.id)
+      } catch (error) {
+        // A session the Harness holds no more can no longer be run; its records are forgotten all the same.
+        if (!(error instanceof WorkspaceUnknownSessionError)) {
+          kept.push(action)
+          continue
+        }
+        this.ctx.logger.warn('The conversation %s is no longer held by the Harness; its records are forgotten all the same.', action.sessionId)
+        archived.push(action.id)
+      }
+    }
+    // An archived conversation can no longer be run, so it must not stay listed even when another one could not be archived.
+    store.transaction(() => {
+      for (const action of actions) {
+        if (action.sessionId !== null && archived.includes(action.id)) store.forgetConversation(action.sessionId)
+      }
+    })
+    this.publish()
+    if (kept.length > 0) {
+      throw new RemoteError('learning/not-archived', `The Harness could not archive ${kept.length} of ${actions.length} conversations.`, {
+        kept: kept.length, asked: actions.length,
+      })
+    }
   }
   /* oxlint-enable typescript/require-await */
 
@@ -984,7 +1163,8 @@ export class LearningService extends TypertRemoteService {
   }
 
   /**
-   * Record something the learner produced during tutoring.
+   * Record something the learner produced during tutoring. A step that ended takes no more evidence: the call
+   * is answered with the coverage its records hold and nothing is stored.
    * @param sessionId - the tutoring session.
    * @param submission - the evidence.
    * @returns how the action's success criteria stand now.
@@ -1003,9 +1183,9 @@ export class LearningService extends TypertRemoteService {
         throw new ToolArgsError([`criteria index ${index} is outside the action's ${action.successCriteria.length} success criteria`])
       }
     }
-    if (action.status !== 'in_progress' && action.status !== 'awaiting_verification') {
-      throw new HarnessError('this action no longer takes evidence', 'LEARNING_NOT_TEACHING')
-    }
+    // The conversation of a step that ended is history: what the agent files for it changes nothing, so the
+    // call is answered with the coverage the records hold and stores no evidence.
+    if (ended(action)) return coverageOf(action, store.evidenceForAction(action.id))
     const now = this.now()
     let result: EvidenceResult = { coveredCriteria: [], pendingCriteria: [], allCovered: false }
     // Written inside the transaction; a holder keeps the value visible after it.
@@ -1062,7 +1242,8 @@ export class LearningService extends TypertRemoteService {
   }
 
   /**
-   * Store a goal change the tutoring agent proposed; it waits for the learner.
+   * Store a goal change the tutoring agent proposed; it waits for the learner. The tutoring conversation is
+   * told in its own turn that the goal is unchanged until then, and the next card it shows comes without replies.
    * @param sessionId - the tutoring session.
    * @param submission - the proposed change.
    */
@@ -1101,6 +1282,12 @@ export class LearningService extends TypertRemoteService {
         status: 'proposed', createdAt: now, confirmedAt: null,
       })
     })
+    // The tutoring agent hears in its own turn that its proposal waits for the learner, so that the turn does not
+    // speak as though the goal had changed; the card it ends that turn with comes without replies. The proposal
+    // records the conversation that made it, so a later decline reaches that conversation and no other.
+    this.goalProposers.set(eventId, sessionId)
+    this.repliesCleared.add(sessionId)
+    this.ctx.agents.get(sessionId)?.inject(this.learningNote(GOAL_CHANGE_PROPOSED_NOTE))
     this.publish()
   }
 
@@ -1122,9 +1309,12 @@ export class LearningService extends TypertRemoteService {
     // reply would be an answer the agent wrote.
     const verifying = record.actionId !== null && this.verifications.has(record.actionId)
     const asked = verifying && (card.kind === 'fill' || card.kind === 'choice')
+    // So does the first card after the tutoring proposed a goal change: whether the goal changes is for the
+    // learner to settle on the page, and a reply would only send the agent's words into the conversation.
+    const proposed = this.repliesCleared.delete(sessionId)
     store.insertCard({
       callId, actionId: record.actionId, sessionId: record.id, dshSessionId: sessionId, preset,
-      card: asked ? { ...card, chips: [] } : card, createdAt: this.now(),
+      card: asked || proposed ? { ...card, chips: [] } : card, createdAt: this.now(),
     })
   }
 
@@ -1231,11 +1421,16 @@ export class LearningService extends TypertRemoteService {
 
   // ---- conversation worlds -----------------------------------------------------
 
-  /** Give a newly created or resumed learning agent its persona and its tier's extra tools. */
+  /**
+   * Give a newly created or resumed learning agent its persona, its tier's extra tools, and the model in use.
+   * A learning conversation arrives here however it opens: through the service's own resume, or through the
+   * conversation page.
+   */
   private composeWorld(agent: Agent): void {
     const store = this.requireStore()
     const record = store.learningSession(agent.session.id)
     if (record === null) return
+    this.useModel(agent, this.ctx.agentDefaultModel.currentSelection())
     const action = record.actionId === null ? null : store.action(record.actionId)
     if (record.mode === 'decide') {
       this.addPersona(agent, DECISION_PROMPT)
@@ -1245,14 +1440,14 @@ export class LearningService extends TypertRemoteService {
       this.addPersona(agent, GOAL_PROMPT)
       return
     }
-    // A step the learner only revisits takes no more evidence: say so, or the tutor would keep filing it.
-    // A step not yet started is written as in progress right after its conversation opens, so only a step that
-    // ended counts as a revisit.
-    const ended = action.status === 'completed' || action.status === 'paused' || action.status === 'replaced'
-    const revisited = ended
-      ? '\n\n【回看】这一步已经结束或暂时搁置，用户只是回看当时的对话、顺便提问。照常回答，不要再记证据、不要再提交验证。'
-      : ''
-    this.addPersona(agent, teachPrompt(action, this.tutoringContext(action)) + revisited)
+    // A step back from a branch is not a revisit: the conversation goes on where it stood. One whose last word about
+    // the step says it was set aside hears that it is back before its first turn. A step the learner only revisits
+    // takes no more evidence: its conversation says so, or the tutor would keep filing it. A step not yet started is
+    // written as in progress right after its conversation opens, so only a step that ended counts as a revisit.
+    const revisited = ended(action)
+    if (revisited) this.revisits.add(agent)
+    else this.tellStepBack(agent)
+    this.addPersona(agent, this.teachingPersona(action, revisited))
     if (action.toolTier === 'code') {
       const directory = join(this.resolved.workspaceDirectory, 'scratch', action.id)
       agent.ctx.effect(() => agent.ctx.tools.register(createRunSnippetTool({
@@ -1264,8 +1459,21 @@ export class LearningService extends TypertRemoteService {
     }
   }
 
+  /** Register a conversation's complete persona. A later registration of the same conversation replaces the earlier one. */
   private addPersona(agent: Agent, text: string): void {
     agent.ctx.effect(() => agent.ctx.systemPrompt.section({ name: PERSONA_SECTION, order: 0, text, complete: true }), 'learning: persona')
+  }
+
+  /**
+   * The persona of a step's conversation: its tutoring prompt and learning context, with what a revisit adds when the
+   * step has ended.
+   * @param action - the step the conversation belongs to.
+   * @param revisited - whether the step has ended and the learner only reads and asks.
+   * @returns the complete persona.
+   */
+  private teachingPersona(action: LearningAction, revisited: boolean): string {
+    const revisit = revisited ? '\n\n【回看】这一步已经结束或暂时搁置，用户只是回看当时的对话、顺便提问。照常回答，不要再记证据、不要再提交验证。' : ''
+    return teachPrompt(action, this.tutoringContext(action)) + revisit
   }
 
   /** The "学习上下文" block of one action. */
@@ -1374,6 +1582,18 @@ export class LearningService extends TypertRemoteService {
     return { ...this.ctx.agentDefaultModel.currentSelection() }
   }
 
+  /**
+   * Put a learning conversation on the model in use. A conversation records the model its requests used and keeps
+   * it when it resumes, so it is told the model each time it opens and whenever a model is chosen. The model is
+   * read again at the start of each step, so a step that has begun preparing is not touched.
+   * @param agent - the conversation's live agent.
+   * @param selection - the model to use; a choice that names no route leaves the conversation alone.
+   */
+  private useModel(agent: Agent, selection: Readonly<ModelSelection>): void {
+    if (selection.provider.trim() === '' || selection.model.trim() === '') return
+    agent.model.select(selection)
+  }
+
   private modelConfigured(): boolean {
     const selection = this.ctx.agentDefaultModel.currentSelection()
     if (selection.provider.trim() === '' || selection.model.trim() === '') return false
@@ -1407,6 +1627,92 @@ export class LearningService extends TypertRemoteService {
     if (this.modelRoute?.key === key && this.modelRoute.ready === ready) return
     this.modelRoute = { key, ready }
     if (this.store !== null) this.publish()
+  }
+
+  /** The snapshot's reachability field; absent while no probe has answered, and for a route with nothing to ask. */
+  private reachability(): { modelReachable?: boolean } {
+    const reachable = this.gateway?.reachable
+    return reachable === undefined || reachable === null ? {} : { modelReachable: reachable }
+  }
+
+  /**
+   * Ask whether the selected route's endpoint answers, and publish when the answer changed. Only a route the
+   * adapter declares without a catalog of its own — a local gateway, a self-hosted server — is asked, by its
+   * model listing: that is the one request the product makes to it before a conversation, and a catalog
+   * route would answer from the catalog without a network call. A probe in flight or an answer of reachable keeps a
+   * second one from going out unless forced; a failure is asked again when the retry it schedules fires, and when a
+   * snapshot is published after the retry interval. The answer reaches the pages with the next snapshot; the probe
+   * itself never throws to a page.
+   * @param force - probe again at once, for an event that may have moved the endpoint or its key.
+   */
+  private askGateway(force = false): void {
+    const provider = this.ctx.agentDefaultModel.currentSelection().provider.trim()
+    if (provider === '' || !this.declaresEndpoint(provider)) {
+      this.setGateway(provider, null, null)
+      return
+    }
+    const answered = this.gateway?.key === provider ? this.gateway.reachable : null
+    const inFlight = this.probing?.provider === provider
+    if (!force && (inFlight || answered === true)) return
+    this.stopProbe()
+    const controller = new AbortController()
+    this.probing = { provider, controller }
+    this.lastProbe = { provider, at: Date.now() }
+    const timeout = setTimeout(() => { controller.abort() }, this.resolved.probeTimeoutMs)
+    void this.ctx.llm.discoverModels(PI_AI_DISCOVERY_NS, { provider }, controller.signal).then(() => {
+      this.setGateway(provider, true, controller)
+    }, (error: unknown) => {
+      // Only a request that could not be completed counts as unreachable: a failure of the listing itself
+      // (an unregistered discovery, an unusable stored key, a protocol with no listing) says nothing about
+      // the endpoint, so the last answer stands, and keeps its retry when that answer is a failure.
+      const failed = error instanceof HarnessError && (error.code === 'ABORTED' || error.code === 'DISCOVERY_FAILED')
+      this.ctx.logger.debug(`learning: the model route "${provider}" ${failed ? 'did not answer its probe' : 'could not be probed'}: ${String(error)}`)
+      this.setGateway(provider, failed ? false : answered, controller)
+    }).finally(() => { clearTimeout(timeout) })
+  }
+
+  /** Whether the adapter declares the route without a catalog of its own, so that it has an endpoint to ask. */
+  private declaresEndpoint(provider: string): boolean {
+    return this.ctx.llm.listConfigurableProviders().some(route => route.provider === provider && route.declared === true)
+  }
+
+  /**
+   * Record the probe's answer for its route, schedule the retry a failure calls for, and publish a changed
+   * answer. An answer that arrives after a newer probe went out, or after shutdown, is dropped.
+   * @param key - the route the probe asked about.
+   * @param reachable - whether its endpoint answered; null for a route with no endpoint of its own to ask.
+   * @param probe - the probe that answered; null when no request went out.
+   */
+  private setGateway(key: string, reachable: boolean | null, probe: AbortController | null): void {
+    if (probe !== null && this.probing?.controller !== probe) return
+    this.probeDone(probe)
+    const changed = this.gateway?.key !== key || this.gateway.reachable !== reachable
+    this.gateway = { key, reachable }
+    /* v8 ignore next -- shutdown aborts the probe and its retry first, so no caller reaches a closed store here */
+    if (this.store === null) return
+    // A failure is asked again on its own, so a gateway that comes back clears the warning without a write.
+    if (reachable === false && this.probeRetry === null) {
+      this.probeRetry = setTimeout(() => {
+        this.probeRetry = null
+        this.askGateway()
+      }, this.resolved.probeRetryMs)
+    }
+    if (changed) this.publish()
+  }
+
+  /** Note the probe as finished; a null probe, or one already replaced, has nothing to finish. */
+  private probeDone(probe: AbortController | null): void {
+    if (probe !== null && this.probing?.controller === probe) this.probing = null
+  }
+
+  /** Abort the probe in flight and drop the retry a failure scheduled; shutdown and a new probe call this. */
+  private stopProbe(): void {
+    if (this.probeRetry !== null) {
+      clearTimeout(this.probeRetry)
+      this.probeRetry = null
+    }
+    this.probing?.controller.abort()
+    this.probing = null
   }
 
   private presetFor(action: LearningAction): string {
@@ -1461,11 +1767,13 @@ export class LearningService extends TypertRemoteService {
 
   private settleVerification(
     actionId: ActionId, verdicts: VerificationVerdict[], userAnswer: string,
-  ): { completed: boolean; pendingCriteria: number[] } {
+  ): VerificationResult {
     const store = this.requireStore()
     const run = this.verifications.get(actionId)
     const action = store.action(actionId)
-    if (run === undefined || action === null) throw new HarnessError('no verification is open for this action', 'LEARNING_NOT_VERIFYING')
+    if (action === null) throw new HarnessError('no verification is open for this action', 'LEARNING_NOT_VERIFYING')
+    // The verdicts of a verification that is no longer in memory are taken after its records.
+    if (run === undefined) return this.settleLateVerdicts(action, verdicts, userAnswer)
     // A verdict on a standard that passing evidence already covers says nothing the page does not show, so it
     // is dropped: an agent that files the evidence of its own question and then judges every standard would
     // otherwise wait out a refusal.
@@ -1488,14 +1796,7 @@ export class LearningService extends TypertRemoteService {
     // Written inside the transaction; a holder keeps the declared type visible after it.
     const outcome = { completed: false, failed: false, open: false }
     store.transaction(() => {
-      for (const verdict of fresh) {
-        const item = this.knowledgeAfterEvidence(action.goalId, verdict.concept, verdict.passed ? 'pass' : 'fail', now)
-        store.insertEvidence({
-          id: brandString<EvidenceId>(randomUUID()), actionId: action.id, knowledgeId: item.id, concept: item.concept,
-          evidenceType: action.toolTier === 'none' ? 'recall' : 'code', content: userAnswer,
-          outcome: verdict.passed ? 'pass' : 'fail', criterionIndexes: [verdict.index], createdAt: now,
-        })
-      }
+      this.fileVerdicts(action, fresh, userAnswer, now)
       remaining = pendingCriteria(action, store.evidenceForAction(action.id))
       waiting = asking(remaining)
       if (remaining.length === 0) {
@@ -1530,6 +1831,61 @@ export class LearningService extends TypertRemoteService {
     return { completed: outcome.completed, pendingCriteria: [] }
   }
 
+  /**
+   * Take the verdicts of a verification that is no longer in memory. A step that ended keeps its records as
+   * they are: nothing is filed, and the answer says whether the step is completed and what its evidence covers.
+   * A step still in tutoring, as after a restore, files them as a verification does; a failed standard is not
+   * counted, as no verification is open to count it in.
+   * @param action - the action the verdicts were submitted for.
+   * @param verdicts - the verdicts, one per standard the agent judged.
+   * @param userAnswer - the learner's answer, quoted.
+   * @returns whether the action is completed and which of its criteria still lack passing evidence.
+   * @throws ToolArgsError when a verdict names a standard the step does not have.
+   */
+  private settleLateVerdicts(action: LearningAction, verdicts: readonly VerificationVerdict[], userAnswer: string): VerificationResult {
+    const store = this.requireStore()
+    if (ended(action)) {
+      // A step that ended asks no more questions, so it names no pending criterion: an agent that hears of uncovered
+      // criteria here would keep putting questions to a step the page has already closed.
+      return { completed: action.status === 'completed', pendingCriteria: [] }
+    }
+    for (const verdict of verdicts) {
+      if (verdict.index < 0 || verdict.index >= action.successCriteria.length) {
+        throw new ToolArgsError([`criterion ${verdict.index} is outside the action's ${action.successCriteria.length} success criteria`])
+      }
+    }
+    // A verdict on a standard that passing evidence already covers is dropped, as it is in an open verification.
+    const covered = new Set(coveredCriteria(action, store.evidenceForAction(action.id)))
+    store.transaction(() => { this.fileVerdicts(action, verdicts.filter(verdict => !covered.has(verdict.index)), userAnswer, this.now()) })
+    const remaining = pendingCriteria(action, store.evidenceForAction(action.id))
+    if (remaining.length > 0) {
+      this.publish()
+      return { completed: false, pendingCriteria: remaining }
+    }
+    this.complete(action, 'action_completed', `验证通过：行动「${action.title}」已完成。`)
+    return { completed: true, pendingCriteria: [] }
+  }
+
+  /**
+   * File each verdict as the evidence of the learner's answer, moving the knowledge item it is filed under
+   * as {@link masteryAfterEvidence} says. Run inside a transaction.
+   * @param action - the action whose standards were judged.
+   * @param verdicts - the verdicts to file.
+   * @param userAnswer - the learner's answer, quoted.
+   * @param now - the time of the change, in ISO form.
+   */
+  private fileVerdicts(action: LearningAction, verdicts: readonly VerificationVerdict[], userAnswer: string, now: string): void {
+    const store = this.requireStore()
+    for (const verdict of verdicts) {
+      const item = this.knowledgeAfterEvidence(action.goalId, verdict.concept, verdict.passed ? 'pass' : 'fail', now)
+      store.insertEvidence({
+        id: brandString<EvidenceId>(randomUUID()), actionId: action.id, knowledgeId: item.id, concept: item.concept,
+        evidenceType: action.toolTier === 'none' ? 'recall' : 'code', content: userAnswer,
+        outcome: verdict.passed ? 'pass' : 'fail', criterionIndexes: [verdict.index], createdAt: now,
+      })
+    }
+  }
+
   // ---- finishing an action -----------------------------------------------------
 
   /** Mark an action completed, grant demonstrated mastery, close its dialogue, and decide what is next. */
@@ -1559,6 +1915,8 @@ export class LearningService extends TypertRemoteService {
     const now = this.now()
     store.transaction(() => {
       store.updateAction({ ...action, status: 'replaced', verifyFailedCount: action.verifyFailedCount + 1 })
+      // A tutoring conversation still open has the persona it was made with: tell it that the step is set aside.
+      this.tellConversation(action, STEP_ENDED_NOTE)
       this.rememberDialogueTail(action, now)
     })
     this.publish()
@@ -1572,6 +1930,24 @@ export class LearningService extends TypertRemoteService {
     if (sessionId === null) return
     this.lastTail = { actionId: action.id, sessionId, tail: this.dialogueTailOf(sessionId) }
     store.closeLearningSession(sessionId, '', now)
+  }
+
+  /**
+   * Set an action aside: a verification open on it ends, its status becomes `status`, and the end of its
+   * dialogue is kept for the next decision. Run inside a transaction.
+   * @param action - the action that gives way.
+   * @param status - what the action becomes: `replaced`, or `paused` for a step that comes back later.
+   * @param now - the time of the change, in ISO form.
+   */
+  private setAside(action: LearningAction, status: 'replaced' | 'paused', now: string): void {
+    const store = this.requireStore()
+    this.verifications.get(action.id)?.dispose()
+    this.verifications.delete(action.id)
+    store.updateAction({ ...action, status })
+    this.rememberDialogueTail(action, now)
+    // A live tutoring agent has the persona it was made with: tell it in its own conversation that the step is set
+    // aside, so it stops asking about a step the page has closed instead of reading the next turn as tutoring.
+    this.tellConversation(action, status === 'paused' ? STEP_ASIDE_NOTE : STEP_ENDED_NOTE)
   }
 
   private dialogueTailOf(sessionId: SessionId): string {
@@ -1792,10 +2168,7 @@ export class LearningService extends TypertRemoteService {
       for (const action of store.actionsWithStatus(goal.id, ['in_progress', 'awaiting_verification'])) {
         /* v8 ignore next -- only the innermost open step is ever in progress, and it lies in the branch being closed */
         if (action.branchId !== top.id) continue
-        this.verifications.get(action.id)?.dispose()
-        this.verifications.delete(action.id)
-        store.updateAction({ ...action, status: 'replaced' })
-        this.rememberDialogueTail(action, now)
+        this.setAside(action, 'replaced', now)
       }
       this.replaceRecommended(store, goal.id)
       this.restoreReturnAction(store, top)
@@ -1819,10 +2192,7 @@ export class LearningService extends TypertRemoteService {
       }
       if (source.status === 'in_progress' || source.status === 'awaiting_verification') {
         // A verification open on the step set aside ends with it; the step comes back to its tutoring when it returns.
-        this.verifications.get(source.id)?.dispose()
-        this.verifications.delete(source.id)
-        store.updateAction({ ...source, status: 'paused' })
-        this.rememberDialogueTail(source, now)
+        this.setAside(source, 'paused', now)
       }
       store.insertBranch(branch)
       this.insertAction(store, goal.id, submission, branch.id, now)
@@ -1924,13 +2294,56 @@ export class LearningService extends TypertRemoteService {
     return name === undefined ? null : store.knowledgeByConcept(goalId, name)
   }
 
-  /** Put a finished or abandoned branch's saved action back as the next step. */
+  /**
+   * Put a finished or abandoned branch's saved action back as the next step. Run inside a transaction.
+   * @param store - the goal's store.
+   * @param branch - the branch that ended.
+   */
   private restoreReturnAction(store: LearningStore, branch: LearningBranch): void {
     if (branch.returnActionId === null) return
     const returned = store.action(branch.returnActionId)
-    if (returned !== null && returned.status === 'paused') {
-      store.updateAction({ ...returned, status: 'recommended', verifyFailedCount: 0 })
+    if (returned === null || returned.status !== 'paused') return
+    const back = { ...returned, status: 'recommended' as const, verifyFailedCount: 0 }
+    store.updateAction(back)
+    // A conversation still open heard, or still waits to hear, that the step was set aside: it hears now that the
+    // step is back. One opened later is told as it opens.
+    /* v8 ignore next -- only a step in progress is set aside for a branch, and a step in progress has a conversation */
+    if (returned.sessionId !== null) {
+      this.tellConversation(back, STEP_RETURNED_NOTE)
+      // A conversation opened while the step was set aside was made the guide of a revisit: it is a tutor again.
+      const agent = this.ctx.agents.get(returned.sessionId)
+      if (agent !== undefined && this.revisits.delete(agent)) this.addPersona(agent, this.teachingPersona(back, false))
     }
+  }
+
+  /**
+   * Send an instruction into the open conversation of a step. A conversation that is not open hears nothing: what it
+   * heard is in its history, and a conversation that opens again is told what it needs as it opens.
+   * @param action - the step whose conversation is told.
+   * @param text - the instruction.
+   */
+  private tellConversation(action: LearningAction, text: string): void {
+    if (action.sessionId === null) return
+    this.ctx.agents.get(action.sessionId)?.inject(this.learningNote(text))
+  }
+
+  /**
+   * Tell a conversation opening on a step that is not ended that the step is back, when the last word it heard about
+   * the step says the step was set aside. A conversation open while a branch opens hears that word, and one open
+   * while the branch is left hears that the step is back. A conversation closed before the branch is left is told
+   * nothing in between, and one closed with a word still waiting loses that word: told nothing here, it answers its
+   * next turn as if the step were still away.
+   * @param agent - the conversation's agent, before its first turn.
+   */
+  private tellStepBack(agent: Agent): void {
+    let last: StepWord | undefined
+    // A word still waiting in the inbox is said by the turn about to start, before any word added now.
+    const waiting = [...agent.inbox.nextStep, ...agent.inbox.nextTurn.slice(0, 1)]
+    for (const message of agent.session.deriveMessages()) {
+      if (message.role === 'user') last = stepWordOf(message) ?? last
+    }
+    for (const note of waiting) last = stepWordOf(note) ?? last
+    if (last === 'away') agent.inject(this.learningNote(STEP_RETURNED_NOTE))
   }
 
   private abandonBranch(branch: LearningBranch, now: string): void {
@@ -1938,17 +2351,24 @@ export class LearningService extends TypertRemoteService {
     store.updateBranch({ ...branch, status: 'abandoned', closedAt: now })
     for (const action of store.actionsWithStatus(branch.goalId, ['in_progress', 'awaiting_verification', 'recommended'])) {
       if (action.branchId !== branch.id) continue
-      this.verifications.get(action.id)?.dispose()
-      this.verifications.delete(action.id)
-      store.updateAction({ ...action, status: 'replaced' })
-      this.rememberDialogueTail(action, now)
+      this.setAside(action, 'replaced', now)
     }
     this.replaceRecommended(store, branch.goalId)
     this.restoreReturnAction(store, branch)
   }
 
+  /**
+   * Replace the recommended actions of a goal: the learner or a decision named another step. A step a branch set
+   * aside and put back keeps its conversation, and that conversation last heard that the step is back: it hears now
+   * that the step ended.
+   * @param store - the goal's store.
+   * @param goalId - the goal.
+   */
   private replaceRecommended(store: LearningStore, goalId: GoalId): void {
-    for (const action of store.actionsWithStatus(goalId, ['recommended'])) store.updateAction({ ...action, status: 'replaced' })
+    for (const action of store.actionsWithStatus(goalId, ['recommended'])) {
+      store.updateAction({ ...action, status: 'replaced' })
+      this.tellConversation(action, STEP_ENDED_NOTE)
+    }
   }
 
   /** A gap report the decision answered without branching is closed as declined. */
@@ -1956,6 +2376,34 @@ export class LearningService extends TypertRemoteService {
     for (const flag of store.gapFlagsForGoal(goalId)) {
       if (flag.status === 'accepted') store.updateGapFlag({ ...flag, status: 'dismissed' })
     }
+  }
+
+  /**
+   * Close what waits for the learner on the pages of a goal that is completed: a reported gap blocked a step that
+   * is over, and a goal change or a pause was proposed for a goal that no longer continues.
+   * @param store - the learning store, inside a transaction.
+   * @param goal - the goal being completed, or completed before.
+   * @param now - the time the proposal is settled at.
+   */
+  private closeWhatWaits(store: LearningStore, goal: LearningGoal, now: string): void {
+    // A report closed as declined already is written again for nothing.
+    for (const flag of store.gapFlagsForGoal(goal.id).filter(flag => flag.status !== 'dismissed')) {
+      store.updateGapFlag({ ...flag, status: 'dismissed' })
+    }
+    const proposed = store.proposedGoalEvent(goal.id)
+    if (proposed !== null) store.settleGoalEvent(proposed.id, 'rejected', now)
+  }
+
+  /**
+   * Whether a branch of the goal was opened since the gap was reported: the next-step decision that came of the
+   * learner's agreement to fill it.
+   * @param store - the learning store.
+   * @param goalId - the goal the gap was reported in.
+   * @param flag - the gap report the learner agreed to fill.
+   * @returns whether such a branch exists.
+   */
+  private gapFilled(store: LearningStore, goalId: GoalId, flag: LearningGapFlag): boolean {
+    return store.branchesWithStatus(goalId, ALL_BRANCH_STATUSES).some(branch => branch.createdAt >= flag.createdAt)
   }
 
   /** Mark demonstrated knowledge that went unassessed for too long as due for review. */
@@ -1980,7 +2428,12 @@ export class LearningService extends TypertRemoteService {
     this.requestDecision(trigger, detail)
   }
 
-  /** Repair state a restart interrupted, then finish a decision that never ran. */
+  /**
+   * Repair state a restart interrupted, then finish a decision that never ran. A gap the learner agreed to fill is
+   * decided by one next-step decision; when the restart interrupts that decision, the gap is open again, so the
+   * page asks the learner once more instead of keeping an agreement nothing came of. One that the decision
+   * answered with a branch stays accepted.
+   */
   private recoverAfterRestart(): void {
     const store = this.requireStore()
     const now = this.now()
@@ -1989,6 +2442,16 @@ export class LearningService extends TypertRemoteService {
       for (const goal of store.listGoals()) {
         for (const action of store.actionsWithStatus(goal.id, ['awaiting_verification'])) {
           store.updateAction({ ...action, status: 'in_progress' })
+        }
+        // A goal completed while something still waited for the learner on its pages has nothing waiting now.
+        if (goal.status === 'completed') {
+          this.closeWhatWaits(store, goal, now)
+          continue
+        }
+        for (const flag of store.gapFlagsForGoal(goal.id)) {
+          if (flag.status === 'accepted' && !this.gapFilled(store, goal.id, flag)) {
+            store.updateGapFlag({ ...flag, status: 'open' })
+          }
         }
       }
       store.closeStaleDecisionSessions(now)
@@ -2020,6 +2483,22 @@ export class LearningService extends TypertRemoteService {
 
   private currentAction(goalId: GoalId): LearningAction | null {
     return this.requireStore().actionsWithStatus(goalId, ['in_progress', 'awaiting_verification']).at(-1) ?? null
+  }
+
+  /** The steps of one goal as the path lists them, in proposal order, each with the depth of its branch. */
+  private pathOf(goalId: GoalId): LearningPathItem[] {
+    const store = this.requireStore()
+    const depthOf = new Map(store.branchesWithStatus(goalId, ALL_BRANCH_STATUSES).map(branch => [branch.id, branch.depth]))
+    return store.actionsForGoal(goalId).map(action => ({
+      actionId: action.id,
+      branchId: action.branchId,
+      depth: action.branchId === null ? 0 : depthOf.get(action.branchId) ?? 0,
+      title: action.title,
+      actionType: action.actionType,
+      status: action.status,
+      sequence: action.sequence,
+      sessionId: action.sessionId,
+    }))
   }
 
   private activeBranches(goalId: GoalId): LearningBranch[] {
@@ -2065,8 +2544,10 @@ export class LearningService extends TypertRemoteService {
   }
 
   private publish(): void {
-    // The default route can change under the product; it is asked about again now and then.
+    // The default route can change under the product; it is asked about again now and then, and a route whose
+    // endpoint failed is probed again once its retry interval has passed.
     if (Date.now() - this.modelRouteCheckedAt > 5_000) this.askModelRoute()
+    if (this.lastProbe === null || Date.now() - this.lastProbe.at > this.resolved.probeRetryMs) this.askGateway()
     this.revision += 1
     const state = this.snapshot()
     for (const follower of this.followers) follower.push({ type: 'changed', state })
@@ -2100,6 +2581,11 @@ function coverageOf(action: LearningAction, evidence: readonly LearningEvidence[
   const covered = coveredCriteria(action, evidence)
   const rest = pendingCriteria(action, evidence)
   return { coveredCriteria: covered, pendingCriteria: rest, allCovered: rest.length === 0 }
+}
+
+/** Whether an action ended — completed, set aside, or replaced — so that its conversation takes no more evidence. */
+function ended(action: LearningAction): boolean {
+  return action.status === 'completed' || action.status === 'paused' || action.status === 'replaced'
 }
 
 /** What the goal-dialogue agent is told when the learner revises an existing goal. */

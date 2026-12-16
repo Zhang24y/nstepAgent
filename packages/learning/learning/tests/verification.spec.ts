@@ -103,6 +103,10 @@ describe('verification', () => {
         recommendedAction: { title: '换一种练法' },
       })
       expect(after.path.map(item => [item.title, item.status])).toEqual([['读懂一张表', 'replaced'], ['换一种练法', 'recommended']])
+      // The conversation that was verifying is still open: told that the step ended, it asks no further question.
+      h.agent(sessionId)?.followup(learnerSays('再来一题？'))
+      await h.idle()
+      expect(JSON.stringify(h.model.requests.filter(item => item.sessionId === sessionId).at(-1)?.messages)).toContain('【这一步已结束】')
       // The decision that followed was told why, and read the end of the conversation.
       const request = h.model.requests.filter(item => (item.tools ?? []).some(tool => tool.name === 'submit_next_step')).at(-1)
       const text = JSON.stringify(request?.messages)
@@ -324,21 +328,7 @@ describe('verification', () => {
     }
   })
 
-  it('refuses the verdict of a verification that no longer runs', async () => {
-    // Completing the goal while a verification waits ends every verification.
-    const completed = await startLearning()
-    try {
-      const action = await toFirstStep(completed)
-      const sessionId = action.sessionId!
-      await askToComplete(completed)
-      await completed.service.completeGoal(signal())
-      await answer(completed, sessionId, PASS_BOTH)
-      expect(completed.service.read()).toMatchObject({ state: 'goal_completed', goal: { status: 'completed' } })
-      expect(completed.service.exportData().evidence).toEqual([])
-    } finally {
-      await completed.close()
-    }
-    // A verification whose step record is gone cannot be settled either.
+  it('refuses the verdict of a verification whose step record is gone', async () => {
     const lost = await startLearning()
     try {
       const action = await toFirstStep(lost)
@@ -352,6 +342,98 @@ describe('verification', () => {
       expect(lost.service.exportData().evidence).toEqual([])
     } finally {
       await lost.close()
+    }
+  })
+
+  it('answers a verdict that comes after its verification ended, and changes nothing', async () => {
+    // Completing the goal while a verification waits ends every verification: the step is replaced, and a verdict
+    // submitted after that files nothing. The agent is answered instead of refused, so the learner waits out no retry.
+    const completed = await startLearning()
+    try {
+      const action = await toFirstStep(completed)
+      const sessionId = action.sessionId!
+      await askToComplete(completed)
+      await completed.service.completeGoal(signal())
+      await answer(completed, sessionId, PASS_BOTH)
+      expect(completed.service.read()).toMatchObject({ state: 'goal_completed', goal: { status: 'completed' } })
+      expect(completed.service.exportData().evidence).toEqual([])
+      // Completing the goal took the verification tool away and told the tutoring conversation that its step is set
+      // aside: the late verdict reaches an unregistered tool, so the agent cannot keep asking about a closed step.
+      const reply = completed.model.requests.filter(request => request.sessionId === sessionId).at(-1)
+      expect(JSON.stringify(reply?.messages.at(-1))).toContain('unknown tool \\"submit_verification\\"')
+    } finally {
+      await completed.close()
+    }
+    // A verdict on a step that completed reads as completed, with nothing left to cover; nothing is filed again.
+    const passed = await startLearning()
+    try {
+      const action = await toFirstStep(passed)
+      const sessionId = action.sessionId!
+      await askToComplete(passed)
+      passed.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('practice', '练一道题'))))
+      await answer(passed, sessionId, PASS_BOTH)
+      expect(passed.service.read()).toMatchObject({ state: 'waiting_for_action', lastCompleted: { actionId: action.id } })
+      expect(passed.service['settleVerification'](action.id, [
+        { index: 0, concept: 'DataFrame', passed: true, feedback: '对' }, { index: 1, concept: 'DataFrame', passed: true, feedback: '对' },
+      ], '再答一次。')).toEqual({ completed: true, pendingCriteria: [] })
+      expect(passed.service.exportData().evidence).toHaveLength(2)
+    } finally {
+      await passed.close()
+    }
+  })
+
+  it('files the verdicts of a verification a restore took out of memory, for a step that still goes on', async () => {
+    const h = await startLearning()
+    try {
+      const action = await toFirstStep(h)
+      const sessionId = action.sessionId!
+      // The first standard is covered while the verification waits for the second.
+      await askToComplete(h)
+      await tutorCalls(h, sessionId, 'record_evidence', {
+        concept: 'DataFrame', evidenceType: 'recall', content: '内存里的一张表', outcome: 'pass', criteria: [0],
+      })
+      const backup = h.service.exportData()
+      await h.service.restoreData(backup, signal())
+      expect(h.service.read()).toMatchObject({ state: 'awaiting_verification', currentAction: { id: action.id } })
+      // The conversation still offers the verification tool, and the agent judges the learner's answer with it.
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('practice', '练一道题'))))
+      await answer(h, sessionId, PASS_BOTH)
+      // The verdict on the covered standard was dropped; the other one is filed, covers the last standard, and completes the step.
+      expect(h.service.read()).toMatchObject({ state: 'waiting_for_action', lastCompleted: { actionId: action.id }, decision: { phase: 'idle' } })
+      expect(h.service.exportData().evidence.map(record => [record.criterionIndexes, record.content])).toEqual([
+        [[0], '内存里的一张表'], [[1], 'DataFrame 是内存里的一张表。'],
+      ])
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('refuses a late verdict on a standard the step does not have, and fails one without counting it', async () => {
+    const h = await startLearning()
+    try {
+      const action = await toFirstStep(h)
+      const sessionId = action.sessionId!
+      await askToComplete(h)
+      await h.service.restoreData(h.service.exportData(), signal())
+      h.model.replies.teach.push(
+        () => callsTool('submit_verification', { userAnswer: '不知道。', verdicts: [{ index: 5, concept: 'DataFrame', passed: true }] }),
+        () => callsTool('submit_verification', { userAnswer: '不知道。', verdicts: [{ index: 0, concept: 'DataFrame', passed: false }] }),
+        () => says('再讲一遍。'),
+      )
+      const agent = h.agent(sessionId)
+      if (agent === undefined) throw new Error('the tutoring conversation is not live')
+      agent.followup(learnerSays('不知道。'))
+      await h.idle()
+      const requests = h.model.requests.filter(request => request.sessionId === sessionId)
+      expect(JSON.stringify(requests.at(-2)?.messages.at(-1))).toContain("criterion 5 is outside the action's 2 success criteria")
+      // The failed standard is filed as evidence; no verification is open to count the failure, and the step waits as it did.
+      expect(JSON.stringify(requests.at(-1)?.messages.at(-1))).toContain('\\"completed\\":false,\\"pendingCriteria\\":[0,1]')
+      expect(h.service.read()).toMatchObject({
+        state: 'awaiting_verification', currentAction: { id: action.id, status: 'awaiting_verification', verifyFailedCount: 0 },
+      })
+      expect(h.service.exportData().evidence.map(record => [record.criterionIndexes, record.outcome])).toEqual([[[0], 'fail']])
+    } finally {
+      await h.close()
     }
   })
 

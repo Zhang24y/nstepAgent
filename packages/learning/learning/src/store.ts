@@ -487,6 +487,19 @@ export class LearningStore {
   }
 
   /**
+   * The goals the learner finished, other than the one named: a completed goal that is not the current one,
+   * and every archived one.
+   * @param except - the id of the goal to leave out, or null for none
+   * @param limit - the most goals to return
+   * @returns the finished goals other than the one named, newest first, at most `limit`.
+   */
+  pastGoals(except: GoalId | null, limit: number): LearningGoal[] {
+    return all(this.db,
+      `SELECT ${GOAL_COLUMNS} FROM goals WHERE status IN ('completed', 'archived') AND id <> ? `
+      + 'ORDER BY created_at DESC, rowid DESC LIMIT ?', except ?? '', limit).map(goalOf)
+  }
+
+  /**
    * Insert one goal.
    * @param goal - the goal to insert
    */
@@ -720,6 +733,18 @@ export class LearningStore {
    */
   deleteLearningSession(dshSessionId: SessionId): void {
     this.db.prepare('DELETE FROM learning_sessions WHERE dsh_session_id = ?').run(dshSessionId)
+  }
+
+  /**
+   * Forget one conversation: the cards it showed and the record that binds its Harness session to a step. The
+   * step's own record and its evidence stay, and so does the Harness session log; the step says it opens no
+   * conversation.
+   * @param dshSessionId - the conversation session's id
+   */
+  forgetConversation(dshSessionId: SessionId): void {
+    this.db.prepare('DELETE FROM learning_cards WHERE dsh_session_id = ?').run(dshSessionId)
+    this.deleteLearningSession(dshSessionId)
+    this.db.prepare('UPDATE actions SET session_id = NULL WHERE session_id = ?').run(dshSessionId)
   }
 
   /**
@@ -1003,6 +1028,7 @@ export class LearningStore {
       evidence: all(this.db, `SELECT ${EVIDENCE_COLUMNS} FROM learning_evidence ORDER BY rowid`).map(evidenceOf),
       branches: all(this.db, 'SELECT * FROM branches ORDER BY rowid').map(branchOf),
       gapFlags: all(this.db, 'SELECT * FROM gap_flags ORDER BY rowid').map(gapFlagOf),
+      cards: all(this.db, 'SELECT * FROM learning_cards ORDER BY rowid').map(cardOf),
     }
   }
 
@@ -1059,8 +1085,29 @@ export class LearningStore {
         endedAt: action.completedAt,
       })
     }
+    this.restoreCards(data)
     for (const item of data.knowledge) this.insertKnowledge(item)
     for (const evidence of data.evidence) this.insertEvidence(evidence)
     for (const flag of data.gapFlags) this.insertGapFlag(flag)
+  }
+
+  /**
+   * Put back the cards of a backup. A card hangs on the record of the conversation that showed it, so only the
+   * cards of started steps come back: their conversation records are rebuilt above as `restored-<action id>`.
+   * A card of a goal dialogue is left out, as goal dialogues are not restored and it has no record to hang on;
+   * so is a card whose step is not in the backup, never started, or shows another conversation than its step's.
+   * @param data - the backup to restore
+   */
+  private restoreCards(data: LearningExport): void {
+    // A backup written before cards were kept carries none: the file, not this build's parameter type, decides.
+    const cards = (data as { cards?: LearningCardRecord[] }).cards ?? []
+    for (const card of cards) {
+      const owner = data.actions.find(action => action.id === card.actionId)
+      if (owner === undefined || owner.sessionId === null || owner.sessionId !== card.dshSessionId) continue
+      this.insertCard({ ...card, sessionId: `restored-${owner.id}` })
+      if (card.answer !== null) {
+        this.storeCardAnswer(card.callId, card.answer, card.correct, card.answeredAt ?? data.exportedAt, card.run)
+      }
+    }
   }
 }

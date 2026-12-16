@@ -27,7 +27,6 @@ const runContext = (name = 'submit_next_step') => {
     token: Symbol('tool-execution') as ToolExecutionToken,
     signal: new AbortController().signal,
     concludeTurn,
-    deferContext: () => {},
   }
   return { exec, concludeTurn }
 }

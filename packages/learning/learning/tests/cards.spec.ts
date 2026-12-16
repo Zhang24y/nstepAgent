@@ -6,6 +6,7 @@ import type { SQLOutputValue } from 'node:sqlite'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { describe, expect, it } from 'vitest'
+import { GOAL_CHANGE_PROPOSED_NOTE } from '../src/prompts.ts'
 import {
   CARD_ANSWER_CHARS, CARD_BODY_CHARS, CARD_CHIP_CHARS, CARD_CODE_CHARS, CARD_EXPLANATION_CHARS, CARD_OPTION_CHARS, CARD_QUESTION_CHARS,
   CARD_STARTER_CHARS, CARD_TITLE_CHARS,
@@ -53,6 +54,9 @@ function violationsOf(change: Partial<LearningCard>): string[] {
 /** One stored card, as the database holds it. */
 interface StoredCard { readonly id: string; readonly kind: string; readonly answer: string | null; readonly correct: number | null }
 
+/** The replies of one stored card, as it was kept. */
+type StoredChips = readonly string[]
+
 /** A column SQLite returns, as text. */
 function columnText(value: SQLOutputValue | undefined): string {
   return String(value)
@@ -69,6 +73,15 @@ async function storedCards(h: Harness): Promise<StoredCard[]> {
   }))
   db.close()
   return rows
+}
+
+/** The replies each stored card was kept with, oldest first. */
+async function chipsOf(h: Harness): Promise<StoredChips[]> {
+  const db = await rawRecords(h)
+  const chips = db.prepare('SELECT card_json FROM learning_cards ORDER BY rowid').all()
+    .map(row => (JSON.parse(typeof row.card_json === 'string' ? row.card_json : '{}') as Pick<LearningCard, 'chips'>).chips)
+  db.close()
+  return chips
 }
 
 /** The words of a text part of a message the model was given. */
@@ -221,8 +234,11 @@ describe('card rules', () => {
   it('carry a run to the agent as the learner wrote it: how it ended, and what it printed', () => {
     const run: LearningCodeRun = { language: 'python', code: 'print(1)', exitCode: 0, timedOut: false, stdout: '1\n', stderr: '', durationMs: 1234 }
     const said = codeRunTurn(run)
+    // The first line and the two labels are what the walkthrough's scripted model reads a handed-in run by.
+    expect(said.startsWith('我在卡片里写了代码，运行结果如下。\n')).toBe(true)
     expect(said).toContain('我写的代码（python）：\n    print(1)\n')
-    expect(said).toContain('退出码 0，用时 1.2 秒。')
+    // How the run ended is said as the page's status line says it: the exit status stays out of the learner's words.
+    expect(said).toContain('运行完了，用时 1.2 秒。')
     expect(said).toContain('标准输出：\n    1')
     // The conversation shows the turn as it is written: no fence mark reaches the page.
     expect(said).not.toContain('```')
@@ -231,8 +247,13 @@ describe('card rules', () => {
     expect(codeRunTurn({ ...run, stdout: '', stderr: 'boom' })).toContain('标准错误：\n    boom')
     // A run that printed nothing says so; one that was stopped, or could not start, says that in place of a status.
     expect(codeRunTurn({ ...run, stdout: '', stderr: '' })).toContain('标准输出：\n（没有输出）')
-    expect(codeRunTurn({ ...run, exitCode: null, timedOut: true })).toContain('运行超时，被终止了。')
+    expect(codeRunTurn({ ...run, exitCode: null, timedOut: true })).toContain('运行超时，已经停了。')
     expect(codeRunTurn({ ...run, exitCode: null })).toContain('代码没能运行。')
+    // A run that ended in an error says how long it took as well, without the exit status.
+    const failed = codeRunTurn({ ...run, exitCode: 3 })
+    expect(failed).toContain('程序出错了，用时 1.2 秒。')
+    expect(failed).not.toContain('退出码')
+    expect(failed).not.toContain('运行完了')
   })
 
   it('judge a choice by the option the learner picked', () => {
@@ -390,6 +411,63 @@ describe('cards in a conversation', () => {
     }
   })
 
+  it('brings the cards of a started step back with a backup, answered as they were', async () => {
+    const h = await startLearning()
+    try {
+      const session = (await toFirstStep(h)).sessionId
+      if (session === null) throw new Error('the step has no conversation')
+      const answered = await showsCard(h, session, CHOICE)
+      await h.service.answerCard(answered, '竹子', signal())
+      await h.idle()
+      const waiting = await showsCard(h, session, CHOICE)
+      const backup = h.service.exportData()
+      expect(backup.cards.map(card => [card.callId, card.answer, card.dshSessionId])).toEqual([[answered, '竹子', session], [waiting, null, session]])
+      await h.service.restoreData(backup, signal())
+      // The cards hang on the conversation record the restore rebuilt, and still take the answer they were waiting for.
+      expect(h.service.cardAnswers(session)).toEqual([{ callId: answered, answer: '竹子', correct: true }])
+      h.model.replies.teach.push(() => says('竹子是主食。'))
+      expect(await h.service.answerCard(waiting, '肉', signal())).toEqual({ callId: waiting, answer: '肉', correct: false })
+      await h.idle()
+      expect(h.service.cardAnswers(session)).toEqual([
+        { callId: answered, answer: '竹子', correct: true }, { callId: waiting, answer: '肉', correct: false },
+      ])
+      expect(await storedCards(h)).toEqual([
+        { id: answered, kind: 'choice', answer: '竹子', correct: 1 }, { id: waiting, kind: 'choice', answer: '肉', correct: 0 },
+      ])
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('stores the card after a proposed goal change without its replies, and tells the tutor the goal is unchanged', async () => {
+    const h = await startLearning()
+    try {
+      const session = (await toFirstStep(h)).sessionId
+      if (session === null) throw new Error('the step has no conversation')
+      // The tutor proposes a goal change and ends the same turn with a card that offers replies.
+      const before = requestsOf(h, session).length
+      h.model.replies.teach.push(() => callsTool('propose_goal_change', {
+        title: '学会处理表格', description: '只学读表。', reason: '用户说范围太大。', reuseAnalysis: '',
+      }), () => callsTool('show_card', { ...REPLIES, title: '要不要把范围缩小一点？' }))
+      const agent = h.agent(session)
+      if (agent === undefined) throw new Error('the tutoring conversation is not live')
+      agent.followup(learnerSays('范围太大了。'))
+      await h.idle()
+      // The note reached the model before it wrote the rest of that turn.
+      expect(requestsOf(h, session)).toHaveLength(before + 2)
+      expect(JSON.stringify(requestsOf(h, session).at(-1)?.messages)).toContain(GOAL_CHANGE_PROPOSED_NOTE)
+      expect(h.service.read().goalProposal).toMatchObject({ kind: 'revise', title: '学会处理表格' })
+      // Whether the goal changes is settled on the page: the card offers no reply that would settle nothing.
+      const cleared = await chipsOf(h)
+      expect(cleared.at(-1)).toEqual([])
+      // The next card keeps its replies.
+      await showsCard(h, session, CHOICE)
+      expect((await chipsOf(h)).at(-1)).toEqual(['继续'])
+    } finally {
+      await h.close()
+    }
+  })
+
   it('run the code the learner writes on a code card, and tell the tutor only when they hand it in', async () => {
     const h = await startLearning()
     try {
@@ -411,7 +489,8 @@ describe('cards in a conversation', () => {
       const said = lastUserText(h, session)
       expect(said).toContain('sys.exit(3)')
       expect(said).toContain('boom')
-      expect(said).toContain('退出码 3')
+      expect(said).toContain('程序出错了，用时')
+      expect(said).not.toContain('退出码')
       expect(h.service.cardAnswers(session)).toMatchObject([{ callId: card, answer: failing, correct: null, run: { exitCode: 3, stderr: 'boom' } }])
       // Handed in once, the card is closed: it takes no more runs, and a repeated hand-in is the first one again.
       await expect(h.service.runCode(card, 'print("again")', signal())).rejects.toMatchObject({ code: 'learning/no-card' })

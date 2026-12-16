@@ -217,25 +217,24 @@ describe('the learning service', () => {
       expect(first).toContain(`「${action.title}」（in_progress）`)
       expect(first).toContain('DataFrame（developing）')
       expect(JSON.stringify(requests[1]?.messages.at(-1))).toContain('a goal already exists')
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('start_learning', '列出记录的列'))))
       await h.service.confirmGoal(signal())
-      // A step in progress keeps running under the revised goal; the decision it asks for waits for that step.
+      await settleDecision(h)
+      // The step in progress was decided for the goal as it was: it gives way, and the decision for the revised
+      // goal runs at once instead of waiting for the step to end.
       const revised = h.service.read()
       expect(revised).toMatchObject({
-        state: 'action_in_progress', goal: { status: 'active', version: 2, title: '学会写处理记录的脚本' },
-        goalProposal: null, goalDialogue: null, decision: { phase: 'idle' },
+        state: 'waiting_for_action', goal: { status: 'active', version: 2, title: '学会写处理记录的脚本' },
+        goalProposal: null, goalDialogue: null, decision: { phase: 'idle' }, recommendedAction: { title: '列出记录的列' },
       })
-      expect(revised.path.map(item => [item.title, item.status])).toEqual([['读懂一张表', 'in_progress']])
-      // Finishing the step runs one decision that reads both matters.
-      await tutorCalls(h, action.sessionId!, 'record_evidence', {
-        concept: 'DataFrame', evidenceType: 'recall', content: '我做对了练习', outcome: 'pass', criteria: [1],
-      })
-      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('start_learning', '列出记录的列'))))
-      await h.service.requestComplete(signal())
-      await settleDecision(h)
-      expect(h.service.read()).toMatchObject({ state: 'waiting_for_action', recommendedAction: { title: '列出记录的列' } })
+      expect(revised.path.map(item => [item.title, item.status])).toEqual([['读懂一张表', 'replaced'], ['列出记录的列', 'recommended']])
+      // The decision read that the step gave way unfinished, and the end of the step's conversation.
       const decideRequests = h.model.requests.filter(item => (item.tools ?? []).some(tool => tool.name === 'submit_next_step'))
       expect(decideRequests).toHaveLength(2)
-      expect(JSON.stringify(decideRequests.at(-1)?.messages)).toContain('另有早先留下的事项（goal_revised）')
+      const decided = JSON.stringify(decideRequests.at(-1)?.messages)
+      expect(decided).toContain('触发原因：goal_revised')
+      expect(decided).toContain('修订前正在进行的「读懂一张表」没有完成，就此收掉。')
+      expect(decided).toContain('user: 我来说说我的理解。')
     } finally {
       await h.close()
     }

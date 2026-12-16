@@ -94,6 +94,18 @@ describe('dsh-nstep-app bundle', () => {
     }
   })
 
+  it('gives the conversation the learner wording and keeps a card answer out of the queued strip', () => {
+    // Both keys of each row, because the patch replaces the whole config.
+    expect(targeted.get('ui-chat')?.config).toEqual({ transcriptView: 'compact', wording: 'learner' })
+    expect(targeted.get('ui-conversation')?.config)
+      .toEqual({ contextMeter: false, attachments: false, queuedRowDelayMs: 400 })
+  })
+
+  it('turns New Session off and lets a sidebar collapsed into nothing leave the page, both keys kept', () => {
+    // A patch replaces the whole config: the row that turns `hiddenCollapsed` on keeps `newSession` off.
+    expect(targeted.get('ui-sidebar')?.config).toEqual({ newSession: false, hiddenCollapsed: true })
+  })
+
   it('is the last layer of the nstep profile', () => {
     expect(PROFILE_TEMPLATES.nstep).toEqual({
       bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-nstep-app'],

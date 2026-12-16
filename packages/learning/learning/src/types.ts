@@ -19,7 +19,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'learning/not-paused': Record<string, never>
     /** No goal change waits for the learner. */
     'learning/no-proposal': Record<string, never>
-    /** There is no action to start or adjust. */
+    /** There is no action to start, to adjust, or whose conversation to forget. */
     'learning/no-action': Record<string, never>
     /** There is no branch to leave. */
     'learning/no-branch': Record<string, never>
@@ -45,6 +45,13 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'learning/no-offer': Record<string, never>
     /** A step was asked to start while its goal is paused. */
     'learning/paused': Record<string, never>
+    /** The conversation of the step in hand was asked to be forgotten. */
+    'learning/conversation-in-hand': Record<string, never>
+    /**
+     * Conversations asked to be forgotten could not be archived first, and stay listed.
+     * `kept` is how many stayed; `asked`, how many were asked for.
+     */
+    'learning/not-archived': { kept: number; asked: number }
   }
 }
 
@@ -345,6 +352,20 @@ export interface LearningPathItem {
   actionType: LearningActionType
   status: LearningActionStatus
   sequence: number
+  /** The conversation the step opened, while it still has one: the path opens it. */
+  sessionId: SessionId | null
+}
+
+/** A goal the learner finished before the current one, read on its own. */
+export interface LearningGoalHistory {
+  goal: LearningGoal
+  /** The goal's steps in proposal order, as the path of the current goal lists them. */
+  path: LearningPathItem[]
+  knowledge: LearningKnowledgeItem[]
+  /** The goal's newest changes, as the Goal page lists them for the current goal. */
+  goalEvents: LearningGoalEvent[]
+  /** When the learner marked the goal completed; the goal's last change when its record carries no such event. */
+  completedAt: string
 }
 
 /** The action that just completed, to acknowledge on the Today page. */
@@ -411,6 +432,14 @@ export interface LearningSnapshot {
    * until its key is stored. No learning conversation can run then.
    */
   modelConfigured: boolean
+  /**
+   * Whether the selected route's own endpoint answered the last connectivity probe: false when it did not
+   * (not running, unreachable, or refusing the request); true when it did. Absent when the route declares no
+   * endpoint of its own — a provider the adapter's catalog ships is never asked — or when no probe has
+   * answered yet; the pages then show no warning. Nothing here gates a conversation: the start controls
+   * stay usable, and the first model call reports the failure itself.
+   */
+  modelReachable?: boolean
   /** The learner's baseline, expectations, and time, as the goal dialogue recorded them. */
   profile: LearningProfileText | null
   /** The welcome questionnaire's answers, or null before the learner answers it. */
@@ -475,6 +504,8 @@ export interface LearningExport {
   evidence: LearningEvidence[]
   branches: LearningBranch[]
   gapFlags: LearningGapFlag[]
+  /** The cards with the answers they took; empty for a backup taken before cards were kept. */
+  cards: LearningCardRecord[]
 }
 
 /** The proposal the goal-dialogue agent submits with `submit_goal_proposal`. */

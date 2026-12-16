@@ -1,7 +1,9 @@
 /** Side trips: a reported knowledge gap, the branch that fills it, nesting, returning to the mainline, and abandoning a branch. */
+import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import { describe, expect, it } from 'vitest'
+import type { NextStepSubmission } from '../src/types.ts'
 import type { Harness } from './harness.ts'
-import { callsTool, held, rawRecords, says, startLearning, wire } from './harness.ts'
+import { callsTool, held, learnerSays, rawRecords, says, startLearning, wire } from './harness.ts'
 import { BRANCH, BRANCH_EVIDENCE, GAP, MAINLINE, decideRequests, failureOf, openBranch, requestsOf, settleDecision, signal, step, toFirstStep, tutorCalls } from './scenarios.ts'
 
 /** [title, status, depth] of every step on the path. */
@@ -55,7 +57,120 @@ describe('branches', () => {
       await expect(h.service.startAction(signal())).resolves.toBe(sessionId)
       await h.idle()
       expect(h.service.read()).toMatchObject({ state: 'action_in_progress', currentAction: { id: action.id, status: 'in_progress' } })
-      expect(JSON.stringify(requestsOf(h, sessionId).at(-1)?.messages)).toContain('继续这一步。')
+      // It heard that its step was set aside when the branch opened. Before it goes on it hears that the step is back,
+      // and it is a tutor again, not the guide of a revisit.
+      const resumed = JSON.stringify(requestsOf(h, sessionId).at(-1)?.messages)
+      const setAside = resumed.indexOf('【这一步先搁置】')
+      expect(setAside).toBeGreaterThan(-1)
+      expect(resumed.indexOf('【这一步回来了】')).toBeGreaterThan(setAside)
+      expect(resumed).not.toContain('【这一步已结束】')
+      expect(resumed).not.toContain('【回看】')
+      expect(resumed).toContain('继续这一步。')
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('refuses a branch whose first step says its minimum in other words', async () => {
+    const h = await startLearning()
+    try {
+      const mainline = await toFirstStep(h)
+      await tutorCalls(h, mainline.sessionId!, 'flag_gap', GAP)
+      const flagId = h.service.read().gapFlags[0]!.id
+      const minimum = BRANCH.branchProposal?.successCriteria[0]
+      if (minimum === undefined) throw new Error('the branch fixture has no minimum')
+      // The decision first names a first step that rewords the branch's minimum: refused, with the minimum named.
+      // The next submission carries it.
+      const reworded: NextStepSubmission = {
+        ...BRANCH, nextAction: BRANCH.nextAction === null ? null : { ...BRANCH.nextAction, successCriteria: ['能说出 DataFrame 是什么'] },
+      }
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(reworded)), () => callsTool('submit_next_step', wire(BRANCH)))
+      await h.service.acceptGap(flagId, signal())
+      await settleDecision(h)
+      expect(h.service.read()).toMatchObject({ branchStack: [{ depth: 1 }], recommendedAction: { title: '补课：DataFrame 是什么' } })
+      // The refusal came back to the decision as the tool's answer.
+      expect(extractTextContent(decideRequests(h).at(-1)?.messages.at(-1)?.content ?? [])).toContain(
+        `nextAction.successCriteria must carry, word for word, each minimum success criterion of the branch that no passing evidence covers yet; missing: "${minimum}"`,
+      )
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('refuses a step inside the branch that leaves a minimum out, and names it', async () => {
+    const h = await startLearning()
+    try {
+      const mainline = await toFirstStep(h)
+      await tutorCalls(h, mainline.sessionId!, 'flag_gap', GAP)
+      const flagId = h.service.read().gapFlags[0]!.id
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(BRANCH)))
+      await h.service.acceptGap(flagId, signal())
+      await settleDecision(h)
+      const minimum = BRANCH.branchProposal?.successCriteria[0]
+      if (minimum === undefined) throw new Error('the branch fixture has no minimum')
+      // The learner asks for another step inside the branch. The decision first names one that proves nothing the
+      // branch is for: refused, with a minimum to carry named. The next submission carries it, and is applied.
+      const carrying = step('practice', '支线里再练一次', { successCriteria: [minimum, '能再举一个例子'] })
+      h.model.replies.decide.push(
+        () => callsTool('submit_next_step', wire(step('practice', '支线里再练一次'))),
+        () => callsTool('submit_next_step', wire(carrying)),
+      )
+      await h.service.adjustAction('这一步太长了', signal())
+      await settleDecision(h)
+      expect(h.service.read().recommendedAction).toMatchObject({ title: '支线里再练一次', successCriteria: [minimum, '能再举一个例子'] })
+      // The refusal came back to the decision as the tool's answer.
+      expect(extractTextContent(decideRequests(h).at(-1)?.messages.at(-1)?.content ?? [])).toContain(
+        `nextAction.successCriteria must carry, word for word, each minimum success criterion of the branch that no passing evidence covers yet; missing: "${minimum}"`,
+      )
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('tells the conversation of a step back from a branch that the step ended when the learner replaces the step', async () => {
+    const h = await startLearning()
+    try {
+      const mainline = await toFirstStep(h)
+      const sessionId = mainline.sessionId!
+      await openBranch(h, sessionId)
+      await h.service.returnToMainline(signal())
+      // The learner asks for another step instead of the one that came back.
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('practice', '换一步练习'))))
+      await h.service.adjustAction('这一步先不做', signal())
+      await settleDecision(h)
+      expect(h.service.exportData().actions.find(action => action.id === mainline.id)?.status).toBe('replaced')
+      // Its conversation, still open, heard that the step was back: it hears now that the step ended.
+      h.agent(sessionId)?.followup(learnerSays('接着讲。'))
+      await h.idle()
+      const heard = JSON.stringify(requestsOf(h, sessionId).at(-1)?.messages)
+      const back = heard.indexOf('【这一步回来了】')
+      expect(back).toBeGreaterThan(-1)
+      expect(heard.indexOf('【这一步已结束】')).toBeGreaterThan(back)
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('tells the conversation of a step back from a branch that the step ended when a revised goal drops it', async () => {
+    const h = await startLearning()
+    try {
+      const mainline = await toFirstStep(h)
+      const sessionId = mainline.sessionId!
+      await openBranch(h, sessionId)
+      await h.service.returnToMainline(signal())
+      // The branches and the steps that were not completed were decided for the goal as it was, the step that came
+      // back among them.
+      h.service.proposeGoalChange(sessionId, { title: '学会处理表格', description: '只学读表和画图。', reason: '用户说范围太大。', reuseAnalysis: '' })
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('practice', '练一道题'))))
+      await h.service.confirmGoal(signal())
+      await h.settled()
+      expect(h.service.exportData().actions.find(action => action.id === mainline.id)?.status).toBe('replaced')
+      h.agent(sessionId)?.followup(learnerSays('接着讲。'))
+      await h.idle()
+      const heard = JSON.stringify(requestsOf(h, sessionId).at(-1)?.messages)
+      const back = heard.indexOf('【这一步回来了】')
+      expect(back).toBeGreaterThan(-1)
+      expect(heard.indexOf('【这一步已结束】')).toBeGreaterThan(back)
     } finally {
       await h.close()
     }
@@ -165,8 +280,10 @@ describe('branches', () => {
       expect(failureOf(h)).toContain('the next step was rejected 3 times')
       expect(failureOf(h)).toContain('branches nest at most 3 deep')
       // A retry keeps the gap trigger, so it runs although the branch step is still in progress; the
-      // decision this time answers the report without branching.
-      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('start_learning', '再讲一个例子'))))
+      // decision this time answers the report with a step of the branch, one that carries the branch's minimum.
+      const minimum = BRANCH.branchProposal?.successCriteria[0]
+      if (minimum === undefined) throw new Error('the branch fixture has no minimum')
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('start_learning', '再讲一个例子', { successCriteria: [minimum] }))))
       await h.service.retryDecision(signal())
       await settleDecision(h)
       expect(h.service.read()).toMatchObject({
@@ -334,6 +451,46 @@ describe('branches', () => {
       })
       expect(h.service.exportData().branches.map(item => [item.depth, item.status])).toEqual([[1, 'abandoned']])
       expect(pathOf(h)).toEqual([['读懂一张表', 'recommended', 0], ['补课：DataFrame 是什么', 'completed', 1]])
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('abandons every branch and the step in progress when the learner confirms a revised goal', async () => {
+    const h = await startLearning()
+    try {
+      const mainline = await toFirstStep(h)
+      const outer = await openBranch(h, mainline.sessionId!)
+      const inner = await openBranch(h, outer.sessionId!)
+      // The inner step waits for a verification when the learner confirms a new version of the goal.
+      h.model.replies.teach.push(() => says('先回答一个问题。'))
+      await h.service.requestComplete(signal())
+      await h.idle()
+      expect(h.service.read()).toMatchObject({ state: 'awaiting_verification', verification: { actionId: inner.id } })
+      h.service.proposeGoalChange(inner.sessionId!, {
+        title: '学会处理表格', description: '只学读表和画图。', reason: '用户说范围太大。', reuseAnalysis: '',
+      })
+      h.model.replies.decide.push(() => callsTool('submit_next_step', wire(step('practice', '练一道题'))))
+      await h.service.confirmGoal(signal())
+      await h.settled()
+      // Every branch is abandoned and every step that was not completed gives way; the new step is the mainline's.
+      const state = h.service.read()
+      expect(state).toMatchObject({
+        goal: { version: 2, status: 'active' }, state: 'waiting_for_action', branchStack: [], verification: null,
+        currentAction: null, recommendedAction: { title: '练一道题' }, decision: { phase: 'idle' },
+      })
+      expect(state.recommendedAction?.branchId).toBeNull()
+      expect(h.service.exportData().branches.map(branch => [branch.depth, branch.status])).toEqual([[1, 'abandoned'], [2, 'abandoned']])
+      expect(pathOf(h)).toEqual([
+        ['读懂一张表', 'replaced', 0], ['补课：DataFrame 是什么', 'replaced', 1], ['补课：DataFrame 是什么', 'replaced', 2],
+        ['练一道题', 'recommended', 0],
+      ])
+      // The step that waited for the verification takes none now.
+      await expect(h.service.requestComplete(signal())).resolves.toEqual({ kind: 'unavailable', error: 'There is no action in progress.' })
+      // The decision was told what gave way.
+      const request = JSON.stringify(decideRequests(h).at(-1)?.messages)
+      expect(request).toContain('触发原因：goal_revised')
+      expect(request).toContain('修订前打开的 2 条补课支线也一并收掉。')
     } finally {
       await h.close()
     }

@@ -19,6 +19,8 @@ import type {
   KnowledgeId,
   LearningAction,
   LearningBranch,
+  LearningCard,
+  LearningCardRecord,
   LearningCodeRun,
   LearningGoal,
   LearningKnowledgeItem,
@@ -180,6 +182,20 @@ describe('goals and actions', () => {
     expect(store.actionsForGoal(goalId('goal-1'))).toEqual([])
   })
 
+  it('lists the finished goals other than the one named, newest first, within a limit', async () => {
+    const store = await open()
+    const dated = (id: string, status: LearningGoal['status'], createdAt: string): LearningGoal => ({ ...goal(id, status), createdAt })
+    store.insertGoal(dated('goal-old', 'archived', '2026-12-01T00:00:00.000Z'))
+    store.insertGoal(dated('goal-paused', 'paused', '2026-12-02T00:00:00.000Z'))
+    store.insertGoal(dated('goal-done', 'completed', '2026-12-03T00:00:00.000Z'))
+    store.insertGoal(dated('goal-current', 'active', '2026-12-04T00:00:00.000Z'))
+    // Only a goal that finished is history; a goal still being worked on is not, whichever status it has.
+    expect(store.pastGoals(null, 10).map(item => item.id)).toEqual(['goal-done', 'goal-old'])
+    // The goal named is left out, as the service names the current one; the limit keeps the newest.
+    expect(store.pastGoals(brandString<GoalId>('goal-done'), 10).map(item => item.id)).toEqual(['goal-old'])
+    expect(store.pastGoals(brandString<GoalId>('goal-current'), 1).map(item => item.id)).toEqual(['goal-done'])
+  })
+
   it('treats an action inside a branch as belonging to it', async () => {
     const store = await open()
     store.insertGoal(goal('goal-1'))
@@ -316,7 +332,69 @@ describe('export, restore, and clear', () => {
 
     other.transaction(() => { other.deleteAll() })
     expect(other.currentGoal()).toBeNull()
-    expect(other.exportAll('2026-12-04T05:00:00.000Z')).toMatchObject({ goals: [], actions: [], profile: null })
+    expect(other.exportAll('2026-12-04T05:00:00.000Z')).toMatchObject({ goals: [], actions: [], profile: null, cards: [] })
+  })
+
+  it('round-trips the cards of started steps, and leaves out the cards no restored conversation can carry', async () => {
+    const store = await open()
+    store.insertGoal(goal('goal-1'))
+    const started = action('goal-1', 1, { status: 'in_progress', sessionId: SessionId('session-1'), startedAt: '2026-12-04T01:10:00.000Z' })
+    store.insertAction(started)
+    store.insertAction(action('goal-1', 2))
+    const session = (id: string, mode: 'teach' | 'onboarding', actionId: ActionId | null, dsh: string): void => {
+      store.insertLearningSession({
+        id, goalId: started.goalId, actionId, dshSessionId: SessionId(dsh), mode, status: 'open', summary: '',
+        startedAt: '2026-12-04T01:10:00.000Z', endedAt: null,
+      })
+    }
+    session('ls-1', 'teach', started.id, 'session-1')
+    session('ls-dialogue', 'onboarding', null, 'session-dialogue')
+    const card: LearningCard = {
+      kind: 'choice', title: '小测', body: '', question: '熊猫主食是什么？', options: [{ text: '竹子', correct: true }, { text: '肉', correct: false }],
+      accepted: [], explanation: '', chips: ['继续'], language: 'python', starter: '',
+    }
+    const shown = (callId: string, patch: Partial<LearningCardRecord> = {}): void => {
+      store.insertCard({
+        callId: brandString<CardId>(callId), actionId: started.id, sessionId: 'ls-1', dshSessionId: SessionId('session-1'),
+        preset: 'nstep-learn', card, createdAt: '2026-12-04T01:20:00.000Z', ...patch,
+      })
+    }
+    shown('call-code')
+    shown('call-waiting')
+    shown('call-dialogue', { actionId: null, sessionId: 'ls-dialogue', dshSessionId: SessionId('session-dialogue') })
+    shown('call-unstarted', { actionId: brandString<ActionId>('action-2') })
+    shown('call-other', { dshSessionId: SessionId('session-other') })
+    const run: LearningCodeRun = {
+      language: 'python', code: 'print("hello")', exitCode: 0, timedOut: false, stdout: 'hello\n', stderr: '', durationMs: 120,
+    }
+    store.storeCardAnswer(brandString<CardId>('call-code'), run.code, null, '2026-12-04T02:00:00.000Z', run)
+    const exported = store.exportAll('2026-12-04T05:00:00.000Z')
+    expect(exported.cards.map(item => item.callId)).toEqual(['call-code', 'call-waiting', 'call-dialogue', 'call-unstarted', 'call-other'])
+    // Two more a backup may hold: a card whose step is not in the backup, and an answer that lost its time.
+    const waiting = store.card(brandString<CardId>('call-waiting'))
+    if (waiting === null) throw new Error('the card was not stored')
+    exported.cards.push(
+      { ...waiting, callId: brandString<CardId>('call-missing'), actionId: brandString<ActionId>('action-none') },
+      { ...waiting, callId: brandString<CardId>('call-undated'), answer: '竹子', correct: true, answeredAt: null },
+    )
+    const other = await open()
+    other.transaction(() => { other.restoreAll(exported) })
+    // The cards of the started step hang on its rebuilt conversation record, with what the learner gave them.
+    expect(other.card(brandString<CardId>('call-code'))).toMatchObject({
+      sessionId: 'restored-action-1', dshSessionId: 'session-1', answer: 'print("hello")', run: { exitCode: 0 },
+    })
+    expect(other.card(brandString<CardId>('call-waiting'))).toMatchObject({ sessionId: 'restored-action-1', answer: null, answeredAt: null })
+    // An answer whose time the backup lost is dated as the backup is.
+    expect(other.card(brandString<CardId>('call-undated'))).toMatchObject({ answer: '竹子', answeredAt: '2026-12-04T05:00:00.000Z' })
+    for (const skipped of ['call-dialogue', 'call-unstarted', 'call-missing', 'call-other']) {
+      expect(other.card(brandString<CardId>(skipped))).toBeNull()
+    }
+    expect(other.answeredCards(SessionId('session-1')).map(item => item.callId)).toEqual(['call-code', 'call-undated'])
+    // A backup written before cards were kept holds none, and restores without them.
+    const { cards: _cards, ...earlier } = exported
+    const third = await open()
+    third.transaction(() => { third.restoreAll({ ...earlier } as never) })
+    expect(third.exportAll('2026-12-04T05:00:00.000Z').cards).toEqual([])
   })
 
   it('stores what the page shows of a step and its other sizes, and changes the step to one of them', async () => {

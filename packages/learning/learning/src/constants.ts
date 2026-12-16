@@ -53,6 +53,8 @@ export const MAX_GOAL_SCOPE = 8
 export const MAX_GOAL_LIMITS = 6
 /** Length cap of one point of a goal's scope or limits. */
 export const GOAL_POINT_CHARS = 50
+/** Most finished goals the Goal page's history lists, newest first. */
+export const MOST_PAST_GOALS = 20
 
 /** Length cap of a step's title. */
 export const STEP_TITLE_CHARS = 40

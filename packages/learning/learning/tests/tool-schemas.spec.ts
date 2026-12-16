@@ -118,6 +118,15 @@ describe('the tool parsers', () => {
     expect(validateArgs(NEXT_STEP_PARAMETERS, { decision: 'pause', rationale: 'x', knowledgeUpdates: [{ concept: 'c', mastery: 'demonstrated' }] }))
       .toEqual(['"knowledgeUpdates[0].mastery" must be one of ["unknown","introduced","developing","needs_review"]'])
     expect(parseNextStep({ decision: 'start_branch', rationale: 'x', branchProposal: proposal })).toMatchObject({ branchProposal: { successCriteria: [], ...proposal } })
+    // Evidence of a step counts toward a branch minimum only through a criterion that carries it: the field says so.
+    expect(NEXT_STEP_PARAMETERS.branchProposal.properties.successCriteria.description).toContain(
+      '支线里每定一步，三种步子的 successCriteria 都逐字照抄这些要求，可以再各加一条自己的',
+    )
+    // The field a step's criteria are written into says the same where it is read.
+    expect(NEXT_STEP_PARAMETERS.nextAction.properties.successCriteria.description).toContain('在补课支线里，这里逐字照抄支线的最低要求')
+    // A real session's decision opened a branch without its minimum criteria: the field is one the model must give.
+    expect(validateArgs(NEXT_STEP_PARAMETERS, { decision: 'start_branch', rationale: 'x', branchProposal: proposal }).join('\n'))
+      .toContain('"branchProposal.successCriteria"')
     expect(() => parseNextStep({ decision: 'start_branch', rationale: 'x', branchProposal: { ...proposal, successCriteria: 3 } })).toThrow(
       refused(['branchProposal.successCriteria must be an array of strings']),
     )

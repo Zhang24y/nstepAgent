@@ -76,6 +76,12 @@ const submission = (patch: Partial<NextStepSubmission>): NextStepSubmission => (
 
 const facts = { nextBranchDepth: 1, topBranch: null, canBranch: true }
 
+/** The violation for a size of a step inside a branch that leaves minimums still open out. */
+const carries = (label: string, ...left: string[]): string =>
+  `${label}.successCriteria must carry, word for word, each minimum success criterion of the branch that no passing evidence covers yet; missing: ${
+    left.map(criterion => `"${criterion}"`).join(', ')
+  }`
+
 describe('evidence coverage', () => {
   it('covers only criteria that passing evidence names, ignoring out-of-range indexes', () => {
     expect(coveredCriteria(action(['a', 'b', 'c']), [evidence('pass', 2, 1), evidence('pass', 9), evidence('fail', 0)])).toEqual([1, 2])
@@ -85,15 +91,19 @@ describe('evidence coverage', () => {
     expect(pendingCriteria(action(['a', 'b', 'c', 'd']), [evidence('pass', 2), evidence('pass', 0)])).toEqual([1, 3])
   })
 
-  it('counts the evidence of every action inside the branch, by index into the branch criteria', () => {
+  it('matches a step’s criterion to a branch minimum by the words it uses, not by its index', () => {
     const branch: Pick<LearningBranch, 'id' | 'minimumSuccessCriteria'> = { id: 'branch-1' as LearningBranch['id'], minimumSuccessCriteria: ['x', 'y'] }
     const inside = [
-      { id: 'a' as LearningAction['id'], branchId: branch.id },
-      { id: 'b' as LearningAction['id'], branchId: null },
-      { id: 'c' as LearningAction['id'], branchId: 'branch-2' as LearningBranch['id'] },
+      { id: 'a' as LearningAction['id'], branchId: branch.id, successCriteria: ['not y', 'y'] },
+      { id: 'b' as LearningAction['id'], branchId: null, successCriteria: ['x', 'y'] },
+      { id: 'c' as LearningAction['id'], branchId: 'branch-2' as LearningBranch['id'], successCriteria: ['x'] },
     ]
     const of = (id: string): LearningEvidence[] => (id === 'a' ? [evidence('pass', 1), { ...evidence('fail', 0), actionId: 'c' as LearningAction['id'] }] : [])
+    // Step a's own criterion 1 is worded as the branch's minimum 'y': it covers that minimum by wording, not by index.
     expect(branchCoverage(branch, inside, of)).toEqual([1])
+    // The same evidence with a step wording that matches no minimum covers nothing.
+    const noMatch = [{ id: 'a' as LearningAction['id'], branchId: branch.id, successCriteria: ['neither', 'nor'] }]
+    expect(branchCoverage(branch, noMatch, of)).toEqual([])
   })
 })
 
@@ -307,18 +317,60 @@ describe('validation of a submitted decision', () => {
       .toEqual(['nextAction.successCriteria needs at most 4 entries'])
   })
 
-  it('requires a complete branch proposal, a first action, and room to nest', () => {
+  it('requires a complete branch proposal, a first action that carries its minimum, and room to nest', () => {
     const branch = { knowledgeGap: '循环', whyRequired: '例子都用到', minimumScope: '会写 for', successCriteria: ['能写出 for 循环'], exitCondition: '独立写出一个', returnPoint: '回到「函数」这一步' }
-    const first: NextActionProposal = { ...RECOMMENDED, actionType: 'practice' }
-    expect(validateNextStep(submission({ decision: 'start_branch', branchProposal: branch, nextAction: first }), facts)).toEqual([])
-    expect(validateNextStep(submission({ decision: 'start_branch', branchProposal: null, nextAction: first }), facts))
-      .toEqual(['branchProposal is required for start_branch'])
-    expect(validateNextStep(submission({ decision: 'start_branch', branchProposal: { ...branch, exitCondition: ' ' }, nextAction: first }), facts))
+    const first: NextActionProposal = { ...RECOMMENDED, actionType: 'practice', successCriteria: ['能写出 for 循环', '能读出循环的每一轮'] }
+    // The three sizes of the first step all carry the branch's minimum.
+    const opening = (patch: Partial<NextStepSubmission>): NextStepSubmission =>
+      submission({ decision: 'start_branch', branchProposal: branch, nextAction: first, alternativeActions: others(first), ...patch })
+    expect(validateNextStep(opening({}), facts)).toEqual([])
+    expect(validateNextStep(opening({ branchProposal: null }), facts)).toEqual(['branchProposal is required for start_branch'])
+    expect(validateNextStep(opening({ branchProposal: { ...branch, exitCondition: ' ' } }), facts))
       .toEqual(['branchProposal.exitCondition must not be blank'])
-    expect(validateNextStep(submission({ decision: 'start_branch', branchProposal: branch, nextAction: first }), { ...facts, nextBranchDepth: MAX_BRANCH_DEPTH + 1 }))
+    expect(validateNextStep(opening({}), { ...facts, nextBranchDepth: MAX_BRANCH_DEPTH + 1 }))
       .toEqual([`branches nest at most ${MAX_BRANCH_DEPTH} deep; choose another decision`])
-    expect(validateNextStep(submission({ decision: 'start_branch', branchProposal: branch, nextAction: first }), { ...facts, canBranch: false }))
+    expect(validateNextStep(opening({}), { ...facts, canBranch: false }))
       .toEqual(['there is no earlier action to branch from; continue on the mainline'])
+    // The first step is a step inside the branch, and none of its minimums is met yet: every size of it carries one.
+    // A size that says the minimum in other words carries none.
+    const reworded: NextActionProposal = { ...first, successCriteria: ['能独立写出 for 循环'] }
+    expect(validateNextStep(opening({ nextAction: reworded }), facts)).toEqual([carries('nextAction', '能写出 for 循环')])
+    const [small, large] = others(first)
+    if (small === undefined || large === undefined) throw new Error('a step comes in three sizes')
+    const oneSizeShort = [small, { ...large, successCriteria: ['能读出循环的每一轮'] }]
+    expect(validateNextStep(opening({ alternativeActions: oneSizeShort }), facts))
+      .toEqual([carries('alternativeActions[1]', '能写出 for 循环')])
+    // A minimum is met by a step's criterion that carries it, so it is held to what one criterion can hold.
+    expect(validateNextStep(opening({ branchProposal: { ...branch, successCriteria: ['a', 'b', 'c', 'd', 'e'] } }), facts)).toEqual([
+      'branchProposal.successCriteria needs at most 4 entries', carries('nextAction', 'a', 'b', 'c', 'd', 'e'),
+      carries('alternativeActions[0]', 'a', 'b', 'c', 'd', 'e'), carries('alternativeActions[1]', 'a', 'b', 'c', 'd', 'e'),
+    ])
+    const long = 'x'.repeat(61)
+    expect(validateNextStep(opening({ branchProposal: { ...branch, successCriteria: [long] } }), facts)).toEqual([
+      'branchProposal.successCriteria[0] is longer than 60 characters', carries('nextAction', long),
+      carries('alternativeActions[0]', long), carries('alternativeActions[1]', long),
+    ])
+    expect(validateNextStep(opening({ branchProposal: { ...branch, successCriteria: [' '] } }), facts)).toEqual([
+      'branchProposal.successCriteria[0] must not be blank', carries('nextAction', ' '),
+      carries('alternativeActions[0]', ' '), carries('alternativeActions[1]', ' '),
+    ])
+  })
+
+  it('has a step named inside a branch carry every minimum of it that is still open', () => {
+    const open = { minimumSuccessCriteria: ['能写出 for 循环', '能说出每一轮在做什么'], coveredCriteria: [1] }
+    const carrying = { ...RECOMMENDED, successCriteria: ['能写出 for 循环'] }
+    expect(validateNextStep(submission({ nextAction: carrying, alternativeActions: others(carrying) }), { ...facts, topBranch: open }))
+      .toEqual([])
+    expect(validateNextStep(submission({ nextAction: RECOMMENDED }), { ...facts, topBranch: open })).toEqual([
+      carries('nextAction', '能写出 for 循环'), carries('alternativeActions[0]', '能写出 for 循环'), carries('alternativeActions[1]', '能写出 for 循环'),
+    ])
+    // Once every minimum has evidence, a step inside the branch may practice anything.
+    expect(validateNextStep(submission({ nextAction: RECOMMENDED }), { ...facts, topBranch: { ...open, coveredCriteria: [0, 1] } }))
+      .toEqual([])
+    // A question is no step to do: it carries nothing.
+    const question: NextActionProposal = { ...RECOMMENDED, actionType: 'clarify', title: '你想先学哪一种循环？' }
+    expect(validateNextStep(submission({ decision: 'clarify_goal', nextAction: question, alternativeActions: [] }), { ...facts, topBranch: open }))
+      .toEqual([])
   })
 
   it('lets the mainline resume only once the innermost branch met its minimum', () => {
@@ -326,8 +378,13 @@ describe('validation of a submitted decision', () => {
     const partial = { minimumSuccessCriteria: ['a', 'b'], coveredCriteria: [0] }
     expect(validateNextStep(submission({ decision: 'resume_mainline', nextAction: null }), { ...facts, topBranch: done })).toEqual([])
     expect(validateNextStep(submission({ decision: 'resume_mainline' }), facts)).toEqual(['there is no active branch to leave'])
+    // The refusal names the minimum that no evidence covers: the decision can carry it word for word into a step.
     expect(validateNextStep(submission({ decision: 'resume_mainline', nextAction: null }), { ...facts, topBranch: partial }))
-      .toEqual(['the current branch has not met its minimum success criteria yet; continue inside it or start a nested branch'])
+      .toEqual([[
+        'the current branch has not met its minimum success criteria yet; no passing evidence covers "b". ',
+        'A step inside the branch counts toward a minimum only when one of its successCriteria carries it word for word: ',
+        'name a step inside the branch whose successCriteria carry every one of them, or start a nested branch',
+      ].join('')])
   })
 
   it('asks nothing of a pause', () => {
@@ -338,17 +395,70 @@ describe('validation of a submitted decision', () => {
 describe('evidence counted towards a branch', () => {
   it('counts only the passing evidence of the branch’s own actions, and only criteria the branch names', () => {
     const branch: Pick<LearningBranch, 'id' | 'minimumSuccessCriteria'> = { id: 'branch-1' as LearningBranch['id'], minimumSuccessCriteria: ['能定义函数', '能调用函数'] }
-    const inside = { id: 'inside' as LearningAction['id'], branchId: branch.id }
-    const outside = { id: 'outside' as LearningAction['id'], branchId: null }
+    // The inside step's criteria are worded as the branch's two minimums in reverse order: its index 1 names the branch's
+    // minimum 0, so that evidence covers branch index 0 — by wording, not by the shared index.
+    const inside = { id: 'inside' as LearningAction['id'], branchId: branch.id, successCriteria: ['能调用函数', '能定义函数'] }
+    const outside = { id: 'outside' as LearningAction['id'], branchId: null, successCriteria: ['x'] }
     const record = (actionId: LearningAction['id'], outcome: 'pass' | 'fail', criterionIndexes: number[]): LearningEvidence =>
       ({ ...evidence(outcome), actionId, criterionIndexes })
     const evidenceOf = (actionId: LearningAction['id']): LearningEvidence[] => actionId === outside.id
       ? [record(outside.id, 'pass', [0])]
       : [record(inside.id, 'pass', [1, 7, -1]), record(inside.id, 'fail', [0])]
-    expect(branchCoverage(branch, [outside, inside], evidenceOf)).toEqual([1])
+    expect(branchCoverage(branch, [outside, inside], evidenceOf)).toEqual([0])
     // Criteria are listed in order, whatever order the evidence named them in.
     const both = [record(inside.id, 'pass', [1]), record(inside.id, 'pass', [0])]
     expect(branchCoverage(branch, [inside], () => both)).toEqual([0, 1])
+    // Whitespace around a criterion's words does not change which minimum it names: it is trimmed and its runs
+    // collapsed before the comparison.
+    const spaced = { id: 'inside' as LearningAction['id'], branchId: branch.id, successCriteria: ['  能定义函数 ', ' 能调用函数  '] }
+    expect(branchCoverage(branch, [spaced], () => both)).toEqual([0, 1])
+  })
+
+  it('counts a criterion that carries a minimum, and nothing that only resembles one', () => {
+    // The wording of a real session: the step inside the branch reworded two of the branch's minimums.
+    const branch: Pick<LearningBranch, 'id' | 'minimumSuccessCriteria'> = {
+      id: 'branch-1' as LearningBranch['id'],
+      minimumSuccessCriteria: [
+        '不看资料，用一个生活类比说出记忆管家是一直开着的小程序',
+        '不看资料，说出是 agent 主动去找记忆管家存取记忆',
+        '不看资料，说出 macOS 负责开机自启和挂了就重启',
+        '能说出 FTS 检索的用途',
+      ],
+    }
+    const inside = {
+      id: 'inside' as LearningAction['id'], branchId: branch.id,
+      successCriteria: [
+        '不看资料，说出记忆管家是一直开着的小程序',
+        '不看资料，说出是 agent 主动找记忆管家存取记忆',
+        '不看资料，说出 macOS 负责开机自启和挂了就重启，并能举一个例子',
+        '能说出 embedding 检索的用途',
+      ],
+    }
+    const proved = (): LearningEvidence[] => [{ ...evidence('pass'), actionId: inside.id, criterionIndexes: [0, 1, 2, 3] }]
+    // Only the third criterion carries its minimum, with more asked on top; the other three say it in other words.
+    expect(branchCoverage(branch, [inside], proved)).toEqual([2])
+    // Alike wording that says something else stands for nothing, whatever it shares with the minimum.
+    const minimum = '不看资料，说出记忆管家是一直开着的小程序'
+    const alike = [
+      '说出记忆管家是一直开着的小程序',
+      '看资料，说出记忆管家是一直开着的小程序',
+      '不看资料，说出记忆管家不是一直开着的小程序',
+      '能说出记忆管家是一直开着的小程序，并能举一个例子',
+    ]
+    for (const criterion of alike) {
+      const ofOne = { ...branch, minimumSuccessCriteria: [minimum] }
+      expect(branchCoverage(ofOne, [{ ...inside, successCriteria: [criterion] }], proved), criterion).toEqual([])
+    }
+    // A neighbouring minimum, another number, or another way of quoting is another thing.
+    const other = (minimums: string[], criterion: string): void => {
+      const ofOther = { ...branch, minimumSuccessCriteria: minimums }
+      expect(branchCoverage(ofOther, [{ ...inside, successCriteria: [criterion] }], proved)).toEqual([])
+    }
+    other(['能说出索引的代价', '能说出索引的局限'], '能说出索引的作用')
+    other(['能说出事务的两要素'], '能说出事务的三要素')
+    other(['能说出「索引」的作用'], '能说出索引的作用')
+    // A blank minimum says nothing a criterion could carry.
+    other([' '], '能说出索引的作用')
   })
 })
 
