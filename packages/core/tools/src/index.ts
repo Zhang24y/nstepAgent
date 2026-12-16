@@ -492,7 +492,7 @@ export class ToolsService extends Service implements ToolRegistry {
    * preserving committed outcomes and context; callers must stop dependent
    * work and repair missing log results.
    * @param input - original calls, cancellation, optional concurrency override, Agent, model step, and logging step.
-   * @returns settled results, deferred context, and whether a success concludes the turn.
+   * @returns settled results, their attached context, and whether a success concludes the turn.
    * @throws ToolRegistryUnavailableError when the Agent's selected root is missing or unloaded.
    */
   async execute(input: ToolBatchInput): Promise<ToolBatchResult> {

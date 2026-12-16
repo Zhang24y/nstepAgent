@@ -675,20 +675,19 @@ describe('tool additionalContexts buffering across a step', () => {
     expect(ctxTexts).toEqual(['ctx-c1', 'ctx-c2'])
   })
 
-  it('appends multiple contexts deferred by one composite tool after its outer result', async () => {
+  it('appends multiple contexts attached by one call after its result, in order', async () => {
     const adapter = new MockAdapter([toolCallResponse('c1', 'composite', {}), textResponse('done')])
     const ctx = await harness(adapter)
     ctx.tools.register(defineContentToolFixture({
       name: 'composite', description: 'composite', parameters: {},
-      async execute(_args, exec) {
-        exec.deferContext(createUserMessage({
-          content: [{ type: 'text', text: 'nested-a' }], source: { kind: 'a' },
-        }))
-        exec.deferContext(createUserMessage({
-          content: [{ type: 'text', text: 'nested-b' }], source: { kind: 'b' },
-        }))
-        return [{ type: 'text', text: 'outer result' }]
-      },
+      async execute() { return [{ type: 'text', text: 'outer result' }] },
+    }))
+    ctx.on('tools/post-execute', async (): Promise<PostToolDecision> => ({
+      kind: 'accept',
+      additionalContexts: [
+        createUserMessage({ content: [{ type: 'text', text: 'nested-a' }], source: { kind: 'a' } }),
+        createUserMessage({ content: [{ type: 'text', text: 'nested-b' }], source: { kind: 'b' } }),
+      ],
     }))
     const agent = await ctx.agentLoop.create(brandString<SessionId>('a1'), { provider: 'mock', model: 'mock' })
 

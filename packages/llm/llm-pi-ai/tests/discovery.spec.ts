@@ -343,6 +343,48 @@ describe('draft-provider model discovery', () => {
       .toEqual(['private-tenant', 'private-tenant', undefined, undefined])
   })
 
+  it('asks a configured route at its own stored endpoint when the request names only the route', async () => {
+    // A caller that holds nothing but the route key — the learning agent's
+    // gateway probe — still gets an answer from the route: its stored endpoint
+    // and protocol stand in for the ones the request left out, its stored key
+    // authenticates, and a typed endpoint still wins over the stored one.
+    const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'stored-model' }] }) })
+    const other = await listingServer({ body: JSON.stringify({ data: [{ id: 'typed-model' }] }) })
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    process.env['ACME_GATEWAY_KEY'] = 'stored-key'
+    touchedEnv.push('ACME_GATEWAY_KEY')
+    await ctx.plugin(LlmPiAi, {
+      providers: {
+        'acme-gateway': {
+          apiKeyEnv: 'ACME_GATEWAY_KEY',
+          api: 'openai-completions',
+          baseURL: server.url,
+          models: [{ id: 'stored-model' }],
+        },
+        'anthropic-gateway': { api: 'anthropic-messages', baseURL: server.url, models: [{ id: 'claude-x' }] },
+        'endpointless': { models: [{ id: 'endpointless-model' }] },
+      },
+    })
+
+    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'acme-gateway' }))
+      .resolves.toMatchObject([{ id: 'stored-model' }])
+    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'acme-gateway', baseURL: other.url }))
+      .resolves.toMatchObject([{ id: 'typed-model' }])
+    // The stored protocol picks the listing path too: Anthropic lists at /v1/models.
+    await ctx.llm.discoverModels('llm-pi-ai', { provider: 'anthropic-gateway' })
+    // A protocol the request names replaces the stored one.
+    await ctx.llm.discoverModels('llm-pi-ai', { provider: 'anthropic-gateway', api: 'openai-completions' })
+    // A declared route stored without an endpoint has nothing to be asked at, and the request names none.
+    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'endpointless' })).rejects.toMatchObject({ code: 'DISCOVERY_FAILED' })
+    await ctx.llm.discoverModels('llm-pi-ai', { provider: 'endpointless', baseURL: server.url, api: 'openai-completions' })
+
+    expect(server.paths).toEqual(['/models', '/v1/models?limit=1000', '/models', '/models'])
+    expect(other.paths).toEqual(['/models'])
+    expect(server.headers.map(headers => headers.authorization))
+      .toEqual(['Bearer stored-key', undefined, undefined, undefined])
+  })
+
   it('leaves a catalog route\'s credential unresolved, having never reached the network', async () => {
     // The catalog answers before any endpoint is asked, so a route whose
     // profile names a credential that is not set must still answer rather than

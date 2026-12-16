@@ -694,14 +694,18 @@ describe('tool-call scheduler: failure quiescence', () => {
     const executed: string[] = []
     ctx.tools.register(defineContentToolFixture({
       name: 'p', description: 'exclusive', parameters: { id: { type: 'string', required: true } },
-      async execute(args, exec) {
+      async execute(args) {
         executed.push(args.id)
-        if (args.id === '1') {
-          exec.deferContext(createUserMessage({ content: [{ type: 'text', text: 'committed context' }], source: { kind: 'p' } }))
-        }
         return [{ type: 'text', text: `done-${args.id}` }]
       },
     }))
+    // The first call attaches one context after its result, so the committed part of a failed batch carries it.
+    ctx.on('tools/post-execute', async (exec): Promise<PostToolDecision> => exec.callId === brandString<ToolCallId>('c1')
+      ? {
+        kind: 'accept',
+        additionalContexts: [createUserMessage({ content: [{ type: 'text', text: 'committed context' }], source: { kind: 'p' } })],
+      }
+      : { kind: 'accept' })
     restoreStagesAfterTest()
     const failure = new Error(`${phase} failed`)
     if (phase === 'execution-mode') {

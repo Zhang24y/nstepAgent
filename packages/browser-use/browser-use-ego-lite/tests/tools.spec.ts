@@ -54,7 +54,6 @@ function runContext(name: string, inConversation = true): ToolRunContext {
     token: Symbol('tool-execution') as ToolExecutionToken,
     signal: new AbortController().signal,
     concludeTurn: () => {},
-    deferContext: () => {},
     ...(inConversation ? { agent: { session: { id: SESSION } } as never } : {}),
   }
 }

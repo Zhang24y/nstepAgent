@@ -302,20 +302,32 @@ function usableProbeKey(raw: string): string {
   )
 }
 
-/** Host-owned profile inputs that a configuration draft deliberately omits. */
+/**
+ * Host-owned profile inputs that a configuration draft deliberately omits: the
+ * deployment headers and credential of the named route, and the endpoint and
+ * protocol it is stored with. A request that names a stored route and carries
+ * neither an endpoint nor a protocol is asked at the route's own, so a caller
+ * that knows only the route key can still interrogate it.
+ */
 export interface StoredModelDiscoveryProfile {
   /** Deployment headers configured on the named route. */
   readonly headers: Readonly<Record<string, string>> | undefined
   /** Resolve the named route's credential only when the draft carries none. */
   readonly resolveApiKey: () => Promise<string | undefined>
+  /** Endpoint the named route is stored with; absent when it inherits the installed catalog's. */
+  readonly baseURL?: string
+  /** Wire protocol the named route is stored with; absent when its models keep the catalog's own. */
+  readonly api?: string
 }
 
 /**
  * Interrogate one draft provider endpoint for the models it advertises.
- * @param request - the endpoint, protocol, and one-shot credential to use.
- * @param storedProfile - Host-owned headers and lazy credential resolution for
- *   the named route. It is read only on the path that reaches the network; the
- *   credential is resolved only when the draft carries none.
+ * @param request - the endpoint, protocol, and one-shot credential to use. Each
+ *   one the request carries wins over the named route's stored value.
+ * @param storedProfile - Host-owned headers, endpoint, protocol, and lazy
+ *   credential resolution for the named route. It is read past the catalog
+ *   check, on the paths that need the route's own facts; the credential is
+ *   resolved only when the draft carries none.
  * @returns the advertised models in endpoint order.
  * @throws LlmError when the protocol has no readable listing, the endpoint
  *   refuses or fails the request, or the reply is not a model listing.
@@ -338,33 +350,38 @@ export async function discoverModels(
       }))
     }
   }
-  if (request.baseURL === undefined || request.baseURL.length === 0) {
+  // The stored route supplies what the request left out: a caller that names
+  // the route alone is asking the route, so its own endpoint and protocol are
+  // the ones to ask. A typed value still replaces a stored one.
+  const stored = storedProfile?.()
+  const baseURL = request.baseURL ?? stored?.baseURL
+  const api = request.api ?? stored?.api ?? 'openai-completions'
+  if (baseURL === undefined || baseURL.length === 0) {
     throw new LlmError(
       `pi-ai ships no catalog for provider "${request.provider ?? ''}", so its models can only come from its`
       + " endpoint; set a baseURL, or enter this provider's models by hand",
       'DISCOVERY_FAILED',
     )
   }
-  // A draft that has not chosen a protocol yet is asked as OpenAI Chat
-  // Completions: it is the shape a gateway is overwhelmingly likely to speak,
-  // and the alternative — refusing until the field is filled — would withhold
-  // the action from the case it exists for. The cost is a misdirected message
-  // when the endpoint speaks something else (an Anthropic gateway answers 401,
-  // which reads as a credential problem), and hand-entry remains the way out.
-  const api = request.api ?? 'openai-completions'
+  // A draft that has not chosen a protocol, and a route that stores none, is
+  // asked as OpenAI Chat Completions: it is the shape a gateway is
+  // overwhelmingly likely to speak, and the alternative — refusing until the
+  // field is filled — would withhold the action from the case it exists for.
+  // The cost is a misdirected message when the endpoint speaks something else
+  // (an Anthropic gateway answers 401, which reads as a credential problem),
+  // and hand-entry remains the way out.
   if (!LISTABLE_PROTOCOLS.has(api)) {
     throw new LlmError(
       `pi-ai protocol "${api}" has no model listing this build can read; enter this provider's models by hand`,
       'DISCOVERY_UNSUPPORTED',
     )
   }
-  const url = listingUrl(request.baseURL, api)
+  const url = listingUrl(baseURL, api)
   // A key typed into the form wins: it may replace the stored key that is
   // failing. The stored profile is asked past the catalog and protocol checks,
   // and its credential resolver remains lazy so a typed key cannot fail over a
   // stored credential it supersedes. A route may still authenticate through a
   // deployment-owned Authorization header when neither key exists.
-  const stored = storedProfile?.()
   const supplied = request.apiKey ?? await stored?.resolveApiKey()
   const apiKey = supplied === undefined ? undefined : usableProbeKey(supplied)
   let response: Response

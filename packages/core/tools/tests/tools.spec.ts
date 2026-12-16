@@ -1115,22 +1115,11 @@ describe('ToolRuntime', () => {
     expect(result.additionalContexts).toMatchObject([{ content: [{ text: 'fyi' }], source: { kind: 'test' } }])
   })
 
-  it('preserves tool-deferred, execute-wrapper, and post-execute contexts in order', async () => {
+  it('preserves inner-wrapper, outer-wrapper, and post-execute contexts in order', async () => {
     const ctx = await setup()
-    ctx.tools.register(defineContentToolFixture({
-      name: 'composite',
-      description: 'composite',
-      parameters: {},
-      async execute(_args, exec) {
-        exec.deferContext(createUserMessage({
-          content: [{ type: 'text', text: 'nested-1' }], source: { kind: 'nested-1' },
-        }))
-        exec.deferContext(createUserMessage({
-          content: [{ type: 'text', text: 'nested-2' }], source: { kind: 'nested-2' },
-        }))
-        return [{ type: 'text', text: 'done' }]
-      },
-    }))
+    ctx.tools.register(echoTool)
+    // Wrappers run outside-in and settle inside-out: the one registered last is nearest the body, so its
+    // contexts are attached first.
     ctx.on('tools/execute', async (_exec, next) => {
       const result = await next()
       return {
@@ -1140,6 +1129,21 @@ describe('ToolRuntime', () => {
           createUserMessage({
             content: [{ type: 'text', text: 'wrapper' }], source: { kind: 'wrapper' },
           }),
+        ],
+      }
+    })
+    ctx.on('tools/execute', async (_exec, next) => {
+      const result = await next()
+      return {
+        ...result,
+        additionalContexts: [
+          createUserMessage({
+            content: [{ type: 'text', text: 'nested-1' }], source: { kind: 'nested-1' },
+          }),
+          createUserMessage({
+            content: [{ type: 'text', text: 'nested-2' }], source: { kind: 'nested-2' },
+          }),
+          ...result.additionalContexts ?? [],
         ],
       }
     })
@@ -1156,7 +1160,9 @@ describe('ToolRuntime', () => {
       }
     })
 
-    const result = await executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('composite'), name: 'composite', arguments: {} })
+    const result = await executeToolFixture(ctx, {
+      signal: testToolSignal, callId: brandString<ToolCallId>('composite'), name: 'echo', arguments: { text: 'hi' },
+    })
 
     expect(result.additionalContexts?.map(context => context.source)).toEqual([
       { kind: 'nested-1' },
@@ -1166,19 +1172,25 @@ describe('ToolRuntime', () => {
     ])
   })
 
-  it('keeps deferred contexts when a composite tool throws, but drops them when the outer call is blocked', async () => {
+  it('keeps wrapper contexts when a tool throws, but drops them when the call is blocked', async () => {
     const ctx = await setup()
     ctx.tools.register(defineContentToolFixture({
       name: 'failing-composite',
       description: 'failing composite',
       parameters: {},
-      async execute(_args, exec) {
-        exec.deferContext(createUserMessage({
-          content: [{ type: 'text', text: 'nested' }], source: { kind: 'nested' },
-        }))
+      async execute() {
         throw new Error('outer failure')
       },
     }))
+    ctx.on('tools/execute', async (_exec, next) => {
+      const result = await next()
+      return {
+        ...result,
+        additionalContexts: [createUserMessage({
+          content: [{ type: 'text', text: 'nested' }], source: { kind: 'nested' },
+        })],
+      }
+    })
 
     const failed = await executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('failed'), name: 'failing-composite', arguments: {} })
     expect(failed.isError).toBe(true)
@@ -1483,16 +1495,12 @@ describe('ToolRuntime', () => {
     expect(dispatched).toBe(0)
   })
 
-  it('replaces a late wrapper success with ABORTED and preserves deferred contexts', async () => {
+  it('replaces a late wrapper success with ABORTED and preserves attached contexts', async () => {
     const ctx = await setup()
     ctx.tools.register({
       ...echoTool,
       name: 'completed-before-wrapper',
-      async execute(_args, exec) {
-        exec.deferContext(createUserMessage({
-          content: [{ type: 'text', text: 'completed child work' }],
-          source: { kind: 'child' },
-        }))
+      async execute() {
         return 'body complete'
       },
     })
@@ -1502,7 +1510,13 @@ describe('ToolRuntime', () => {
       const result = await next()
       entered.resolve(undefined)
       await release.promise
-      return result
+      return {
+        ...result,
+        additionalContexts: [createUserMessage({
+          content: [{ type: 'text', text: 'completed child work' }],
+          source: { kind: 'child' },
+        })],
+      }
     })
     const controller = new AbortController()
     const pending = executeToolFixture(ctx, {
@@ -1525,11 +1539,7 @@ describe('ToolRuntime', () => {
     ctx.tools.register({
       ...echoTool,
       name: 'completed-before-post',
-      async execute(_args, exec) {
-        exec.deferContext(createUserMessage({
-          content: [{ type: 'text', text: 'completed child work' }],
-          source: { kind: 'child' },
-        }))
+      async execute() {
         return 'body complete'
       },
     })
@@ -1559,10 +1569,7 @@ describe('ToolRuntime', () => {
       content: [{ type: 'text', text: 'Error: tool call aborted' }],
       isError: true,
       error: { info: { name: 'AbortError', code: TOOL_ABORTED } },
-      additionalContexts: [
-        { source: { kind: 'child' } },
-        { source: { kind: 'post' } },
-      ],
+      additionalContexts: [{ source: { kind: 'post' } }],
     })
   })
 
@@ -1730,11 +1737,7 @@ describe('ToolRuntime', () => {
     ctx.tools.register({
       ...echoTool,
       name: 'uncooperative',
-      execute(_args, exec) {
-        exec.deferContext(createUserMessage({
-          content: [{ type: 'text', text: 'nested outcome' }],
-          source: { kind: 'nested' },
-        }))
+      execute() {
         entered.resolve(undefined)
         return release.promise
       },
@@ -1755,7 +1758,6 @@ describe('ToolRuntime', () => {
     await expect(pending).resolves.toMatchObject({
       isError: true,
       error: { info: { name: 'AbortError', code: TOOL_ABORTED } },
-      additionalContexts: [{ source: { kind: 'nested' } }],
     })
   })
 

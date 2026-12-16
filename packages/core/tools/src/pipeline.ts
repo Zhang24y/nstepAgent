@@ -4,7 +4,6 @@ import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
-import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { assertNever, deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolCompositionError, ToolNotFoundError, ToolOutputError } from './contracts.ts'
@@ -130,9 +129,6 @@ export class ToolExecutionPipeline {
     return definition
   }
 
-  /** Context deferred by a running tool body, keyed by its scheduler-owned execution. */
-  private deferredContexts = new WeakMap<ToolRunContext, UserMessage[]>()
-
   /** Executions whose tool body declared the current turn complete. */
   private concludingExecutions = new WeakSet<ToolExecution>()
 
@@ -166,7 +162,6 @@ export class ToolExecutionPipeline {
   }
 
   private createExecution(exec: ToolExecutionInput): ScheduledToolPreparation | { kind: 'ready'; exec: MutableToolRunContext } {
-    const deferredContexts: UserMessage[] = []
     const token = createExecutionToken()
     const callId = exec.callId
     const rootCallId = exec.rootCallId ?? callId
@@ -194,9 +189,6 @@ export class ToolExecutionPipeline {
       ...agent !== undefined ? { agent } : {},
       ...exec.toolStep !== undefined ? { toolStep: exec.toolStep } : {},
       ...visible !== undefined ? { definition: visible } : {},
-      deferContext(context: UserMessage): void {
-        deferredContexts.push(context)
-      },
       concludeTurn(this: ToolExecution): void {
         concludingExecutions.add(this)
       },
@@ -210,7 +202,6 @@ export class ToolExecutionPipeline {
         throw new TypeError('tool execution arguments must be losslessly JSON-serializable')
       }
       const execution: MutableToolRunContext = { ...base, arguments: deepFreeze(detached) }
-      this.deferredContexts.set(execution, deferredContexts)
       this.contentFinalizers.set(execution, capturedFinalizer)
       this.cancellationStates.set(execution, {
         callerSignal: signal,
@@ -361,23 +352,9 @@ export class ToolExecutionPipeline {
         () => this.dispatchToolBody(mutableExec),
       )
       const normalized = this.normalizeDispatchResult(exec, result)
-      const deferredContexts = this.deferredContexts.get(exec)
-      /* v8 ignore next -- dispatch only receives executions minted by this registry's prepare stage */
-      if (deferredContexts === undefined) throw new Error('tool registry scheduler invariant violated: unprepared execution')
-      const resultWithDeferredContexts: ToolExecutionResult = deferredContexts.length === 0
-        ? normalized
-        : this.markCanonical(exec, {
-          ...normalized,
-          additionalContexts: [
-            ...deferredContexts,
-            ...normalized.additionalContexts ?? [],
-          ],
-        })
       return {
         kind: 'post-result',
-        result: this.callerCancelled(exec) && !resultWithDeferredContexts.isError
-          ? this.cancellationResult(exec, resultWithDeferredContexts)
-          : resultWithDeferredContexts,
+        result: this.callerCancelled(exec) && !normalized.isError ? this.cancellationResult(exec, normalized) : normalized,
       }
     } catch (error: unknown) {
       return { kind: 'final-result', result: this.wrapperFailureResult(exec, error) }
@@ -548,8 +525,8 @@ export class ToolExecutionPipeline {
    * `content` when given), `block` turns it into an `isError` whose content is
    * the corrective `feedback`. Either decision may attach `additionalContexts`,
    * which are ferried on the returned result for the loop's active-batch FIFO.
-   * Context deferred by the tool body survives an accepted result but is
-   * discarded when the outer call is blocked; a block exposes only context the
+   * Context already attached to the result survives an accepted result but is
+   * discarded when the call is blocked; a block exposes only context the
    * blocking decision explicitly supplied.
    * Runs inside `execute`'s outer try/catch (a throwing listener → isError).
    */

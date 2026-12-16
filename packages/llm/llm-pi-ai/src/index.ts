@@ -352,6 +352,8 @@ export function apply(ctx: Context, config: Config): void {
     return {
       headers: profile.headers,
       resolveApiKey: () => resolveApiKey(provider, profile),
+      ...profile.baseURL === undefined ? {} : { baseURL: profile.baseURL },
+      ...profile.api === undefined ? {} : { api: profile.api },
     }
   }
   // Interrogating an endpoint is a configuration-time action over a draft, so
