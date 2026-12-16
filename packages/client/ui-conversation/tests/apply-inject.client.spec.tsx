@@ -7,6 +7,7 @@ import { registerComposerKeymap } from '../src/client/input/editor/keymap.ts'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { SyncedConfigValues } from '@deepseek-ai/dsh-client-config/types'
 import type { ISession, SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import * as messageQuotes from '@deepseek-ai/dsh-message-quotes/client'
@@ -50,7 +51,7 @@ function sessionFakeFor() {
   } satisfies SessionBehaviorOverrides
 }
 
-async function bench(renderQuote = false) {
+async function bench(renderQuote = false, config: SyncedConfigValues = {}) {
   const runtime = await SlotTestRuntime.create()
   const rootUpload = vi.fn(() => Promise.resolve({
     ok: true as const,
@@ -112,7 +113,8 @@ async function bench(renderQuote = false) {
     </SessionProvider>
   ) : null)
 
-  const feature = await runtime.mount({ inject: [...inject], apply }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
+  const feature = await runtime.mount({ inject: [...inject], apply },
+    syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2, ...config }))
   if (renderQuote) await runtime.mount(messageQuotes)
   runtime.renderRoot()
   const entryOf = (key: 'main.conversation' | 'conversation.session' | 'conversation.session.header' | 'conversation.composer.bar') =>
@@ -224,6 +226,23 @@ describe('Conversation inject API', () => {
     composer.retry!(SessionSeq(5))
     await vi.waitFor(() => { expect(b.sessionFake.prompt).toHaveBeenCalledOnce() })
     expect(b.sessionFake.prompt.mock.calls[0]?.[0]).toEqual([])
+  })
+
+  it('reads the queued-row settle time from the synced config; an absent value queues every row at once', async () => {
+    const answer = createUserMessage({ content: [{ type: 'text', text: 'card answer' }], source: { kind: 'user' } })
+    const plain = await bench()
+    onTestFinished(() => plain.runtime.dispose())
+    await plain.runtime.sessions.setProjection(ROOT, 'inbox', { 'next-turn': [answer], 'next-step': [] })
+    // Default: the insert alone queues the row, which the dock and the steering hint read until the claim lands.
+    expect(plain.inputApi(ROOT).state.getSnapshot().queue).toEqual([answer])
+
+    const settled = await bench(false, { queuedRowDelayMs: 400 })
+    onTestFinished(() => settled.runtime.dispose())
+    await settled.runtime.sessions.setProjection(ROOT, 'inbox', { 'next-turn': [answer], 'next-step': [] })
+    expect(settled.inputApi(ROOT).state.getSnapshot().queue).toEqual([])
+    await settled.runtime.sessions.setProjection(ROOT, 'inbox', { 'next-turn': [], 'next-step': [] })
+    await new Promise<void>((resolve) => { setTimeout(resolve, 450) })
+    expect(settled.inputApi(ROOT).state.getSnapshot().queue).toEqual([])
   })
 
   it.each(['next-turn', 'pending', 'block', 'attachment', 'subagent', 'removed', 'closed'] as const)(

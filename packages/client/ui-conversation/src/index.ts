@@ -22,6 +22,7 @@ export const Config = z.object({
   maxConcurrentFileUploads: z.natural().min(1).default(2).volatile(),
   contextMeter: z.boolean().default(true).volatile(),
   attachments: z.boolean().default(true).volatile(),
+  queuedRowDelayMs: z.natural().max(5_000).default(0).volatile(),
 })
 
 /** Register browser conversation preferences.

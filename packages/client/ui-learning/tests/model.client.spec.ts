@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
 /** The learning model: one state per browser that follows the backend's stream and carries every write. */
+import type { LearningGoalProposal } from '@deepseek-ai/dsh-learning/types'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { LearningInjected } from '../src/client/face.ts'
-import { EMPTY_EXPORT, FLAG, Feed, GOAL, STARTED, baseline, bench, ok, refused, settle, snapshot } from './bench.client.ts'
+import {
+  DIALOGUE, EMPTY_EXPORT, FLAG, Feed, GOAL, PAST, PROPOSAL, STARTED, baseline, bench, ok, refused, settle, snapshot,
+} from './bench.client.ts'
 import type { LearningRemote } from './bench.client.ts'
 
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => {
+  vi.restoreAllMocks()
+  // A code draft an earlier test left in the browser would open the next test's card.
+  localStorage.clear()
+})
 
 /** Every write that returns nothing: the page's callback, the Remote method it calls, and its arguments. */
 const WRITES: readonly (readonly [keyof LearningInjected, keyof LearningRemote, readonly unknown[]])[] = [
@@ -26,7 +33,7 @@ describe('following the learning state', () => {
     b.model.subscribe(heard)
     expect(b.model.getSnapshot()).toEqual({
       connection: 'connecting', snapshot: null, pending: 0, notice: null, dockable: true, overlayOpen: false,
-      onConversation: false, nextStepCall: 0,
+      onConversation: false,
     })
     const [feed] = b.follow(baseline(snapshot()))
     await settle()
@@ -62,6 +69,35 @@ describe('following the learning state', () => {
     feed.push({ type: 'changed', state: snapshot({ currentAction: STARTED }) })
     await settle()
     expect(board.getSnapshot().verifying).toBe(false)
+  })
+
+  it('shows no card reply in the conversations that carry a goal change while it waits for the learner', async () => {
+    const b = bench()
+    const revising: LearningGoalProposal = { ...PROPOSAL, id: 'change-2', kind: 'revise', changeReason: '只学读表' }
+    // The change was proposed in the step's conversation, and no goal dialogue is open.
+    const [feed] = b.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, goalProposal: revising })))
+    await settle()
+    const step = b.model.cards(STARTED.sessionId!)
+    expect(step.getSnapshot().deciding).toBe(true)
+    expect(b.model.cards(DIALOGUE).getSnapshot().deciding).toBe(false)
+    // A later frame that carries the same change keeps the step's conversation waiting, and waits nowhere else.
+    feed.push({ type: 'changed', state: snapshot({ goal: GOAL, currentAction: STARTED, goalProposal: revising, revision: 2 }) })
+    await settle()
+    expect(step.getSnapshot().deciding).toBe(true)
+    // The goal dialogue opens to talk the change through: its cards wait too.
+    const talked = snapshot({ goal: GOAL, currentAction: STARTED, goalProposal: revising, goalDialogue: { sessionId: DIALOGUE, kind: 'revise' } })
+    feed.push({ type: 'changed', state: talked })
+    await settle()
+    expect(b.model.cards(DIALOGUE).getSnapshot().deciding).toBe(true)
+    // The step ends while the change still waits: its conversation takes replies again, the dialogue goes on waiting.
+    feed.push({ type: 'changed', state: { ...talked, currentAction: null } })
+    await settle()
+    expect(step.getSnapshot().deciding).toBe(false)
+    expect(b.model.cards(DIALOGUE).getSnapshot().deciding).toBe(true)
+    // The learner settles the change: the dialogue takes replies again.
+    feed.push({ type: 'changed', state: { ...talked, goalProposal: null } })
+    await settle()
+    expect(b.model.cards(DIALOGUE).getSnapshot().deciding).toBe(false)
   })
 
   it('goes offline while the carrier is lost and follows again once it is back', async () => {
@@ -200,9 +236,12 @@ describe('the writes the pages make', () => {
     b.learning.sayToGoal.mockResolvedValueOnce(refused('learning/blank-input', 'Say what you want to learn first.'))
     b.learning.confirmGoal.mockResolvedValueOnce(refused('learning/no-proposal', 'Nothing waits for the learner.'))
     b.learning.startAction.mockResolvedValueOnce(refused('learning/no-action', 'There is no action to start.'))
+    b.learning.declineGoal.mockResolvedValueOnce(refused('learning/no-proposal', 'Nothing waits for the learner.'))
     await b.model.say('   ')
     await b.model.confirmGoal()
     await b.model.start()
+    // A refused decline resolves false, the same as the other writes, so the page navigates nowhere on it.
+    await expect(b.model.declineGoal('再想想')).resolves.toBe(false)
     expect(b.navigation.openSession).not.toHaveBeenCalled()
     expect(b.navigation.selectPanel).not.toHaveBeenCalled()
   })
@@ -240,6 +279,39 @@ describe('the writes the pages make', () => {
     await expect(b.model.exportData()).resolves.toBeNull()
     expect(b.model.getSnapshot().notice).toEqual({ message: '读不出来' })
   })
+
+  it('read the goals finished before the current one, and as none when the backend does not answer them', async () => {
+    const b = bench()
+    b.learning.pastGoals.mockResolvedValueOnce(ok([PAST]))
+    await expect(b.face.pastGoals()).resolves.toEqual([PAST])
+    expect(b.learning.pastGoals).toHaveBeenCalledOnce()
+    // A refusal, a read that fails, and a Host without the method read as none, and raise no notice.
+    b.learning.pastGoals.mockResolvedValueOnce(refused('learning/unavailable', 'The goals cannot be read.'))
+    await expect(b.face.pastGoals()).resolves.toEqual([])
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    b.learning.pastGoals.mockRejectedValueOnce(new Error('网关连不上'))
+    await expect(b.face.pastGoals()).resolves.toEqual([])
+    expect(error).toHaveBeenCalledOnce()
+    expect(error.mock.calls[0]?.[0]).toContain('could not be read')
+    error.mockRestore()
+    Reflect.deleteProperty(b.learning, 'pastGoals')
+    await expect(b.face.pastGoals()).resolves.toEqual([])
+    expect(b.model.getSnapshot().notice).toBeNull()
+    expect(b.model.getSnapshot().pending).toBe(0)
+  })
+
+  it('forget every code draft the browser kept once the records are replaced or cleared, and none when the backend refuses', async () => {
+    const b = bench()
+    const draft = `nstep.learning.code-draft.v1.${String(STARTED.sessionId)}.call-1`
+    b.model.cards(STARTED.sessionId!).keep('call-1', 'print(1)')
+    b.model.cards(DIALOGUE).keep('call-1', 'print(2)')
+    expect(localStorage.getItem(draft)).toBe('print(1)')
+    b.learning.restoreData.mockResolvedValueOnce(refused('learning/bad-backup', 'Not a backup.'))
+    await expect(b.model.restoreData(EMPTY_EXPORT)).resolves.toBe(false)
+    expect(localStorage.getItem(draft)).toBe('print(1)')
+    await expect(b.model.clearData()).resolves.toBe(true)
+    expect(localStorage.length).toBe(0)
+  })
 })
 
 describe('moving the learner', () => {
@@ -263,7 +335,7 @@ describe('moving the learner', () => {
     b.model.reportDockable(false)
     expect(b.model.getSnapshot().dockable).toBe(false)
     b.model.setOverlay(true)
-    expect(b.model.isOverlayOpen()).toBe(true)
+    expect(b.model.getSnapshot().overlayOpen).toBe(true)
     b.model.presentColumn({ shown: true, track: false, fullscreen: true })
     b.model.presentColumn({ shown: false, track: false, fullscreen: false })
     expect(b.navigation.showColumn).toHaveBeenCalledWith(false, true)
@@ -273,16 +345,6 @@ describe('moving the learner', () => {
     b.model.reportDockable(false)
     b.model.setOverlay(true)
     expect(b.model.getSnapshot()).toBe(before)
-  })
-
-  it('counts each time the conversation sends the learner to the sizes of the next step', () => {
-    const b = bench()
-    const heard = vi.fn()
-    b.model.subscribe(heard)
-    b.model.callNextStep()
-    b.model.callNextStep()
-    expect(b.model.getSnapshot().nextStepCall).toBe(2)
-    expect(heard).toHaveBeenCalledTimes(2)
   })
 })
 

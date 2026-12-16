@@ -95,7 +95,7 @@ function MessageItem({
     case 'compaction':
       return <CompactionNodeView {...props as ChatNodeViewProps<'compaction'>} />
     case 'model-retry':
-      return <RetryNodeView {...props as ChatNodeViewProps<'model-retry'>} />
+      return <RetryNodeView {...props as ChatNodeViewProps<'model-retry'>} usePresentation={useDetailedPresentation} />
     case 'unknown':
       return <UnknownNodeView {...props as ChatNodeViewProps<'unknown'>} />
     default:

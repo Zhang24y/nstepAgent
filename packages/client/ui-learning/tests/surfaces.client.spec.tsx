@@ -3,19 +3,18 @@
  * The learning status column, the frame's right column that docks or overlays it, the recent-learning
  * region of the sidebar, and the control that opens the column on a narrow frame.
  */
-import { cleanup, fireEvent, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, within } from '@testing-library/react'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { LearningAction, KnowledgeId } from '@deepseek-ai/dsh-learning/types'
+import type { KnowledgeId, LearningAction } from '@deepseek-ai/dsh-learning/types'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { firstSentence, summaryOf } from '../src/client/present.ts'
+import { afterEach, describe, expect, it } from 'vitest'
 import { LearningPanel } from '../src/client/LearningPanel.tsx'
 import { RecentLearning } from '../src/client/RecentLearning.tsx'
 import { DOCK_MIN_VIEWPORT, LearningRightbar } from '../src/client/Rightbar.tsx'
 import { StatusColumnToggle } from '../src/client/StatusColumnToggle.tsx'
 import {
-  ACTION, BRANCH, CREATED, DIALOGUE, Feed, GAP, GOAL, IN_BRANCH, KNOWLEDGE, OTHER_SIZES, PASSED, PROPOSAL, SIZED, STARTED, TIME,
-  baseline, bench, common, ok, pathItem, redraw, refused, settle, show, snapshot, t,
+  ACTION, BRANCH, DIALOGUE, Feed, GAP, GOAL, IN_BRANCH, KNOWLEDGE, PASSED, PROPOSAL, STARTED, TIME,
+  baseline, bench, common, pathItem, redraw, refused, settle, show, snapshot, t,
 } from './bench.client.ts'
 
 afterEach(cleanup)
@@ -34,11 +33,11 @@ function frame(activePanelId: string | null, onScreen: SessionId | null = null, 
   }
 }
 
-/** A panel over a scripted backend that has brought the given state. */
+/** The column's content over a scripted backend that has brought the given state. */
 async function column(state: ReturnType<typeof snapshot>, props: Record<string, unknown> = {}) {
   const b = bench()
   const [feed] = b.follow(baseline(state))
-  const view = show(LearningPanel, { ...common(b), inConversation: false, onScreenSession: null, onToday: false, overlay: false, ...props })
+  const view = show(LearningPanel, { ...common(b), inConversation: false, overlay: false, ...props })
   await settle()
   return { ...b, view, feed }
 }
@@ -47,560 +46,175 @@ async function column(state: ReturnType<typeof snapshot>, props: Record<string, 
 const IN_PROGRESS = { goal: GOAL, currentAction: STARTED, recommendedAction: null, path: [pathItem(1, ACTION.title, 'in_progress')], evidence: [PASSED] }
 
 describe('the learning status column', () => {
+  it('stops covering the conversation once a link of the column takes the learner on', async () => {
+    const walked = [pathItem(1, '读懂一张表', 'completed', 0, SessionId('session-done'))]
+    const { view, model, navigation } = await column(snapshot({ ...IN_PROGRESS, path: walked }), { overlay: true })
+    model.setOverlay(true)
+    expect(model.getSnapshot().overlayOpen).toBe(true)
+    fireEvent.click(view.getByRole('button', { name: new RegExp(GOAL.title) }))
+    expect(navigation.selectPanel).toHaveBeenCalledWith('goal')
+    expect(model.getSnapshot().overlayOpen).toBe(false)
+    // The same for a conversation opened from a step's row on the path.
+    model.setOverlay(true)
+    fireEvent.click(within(view.getByRole('region', { name: t('panel.path') })).getAllByRole('button')[0]!)
+    expect(navigation.openSession).toHaveBeenCalledWith(SessionId('session-done'))
+    expect(model.getSnapshot().overlayOpen).toBe(false)
+  })
+
   it('closes itself when it covers the conversation', async () => {
     const { view, model } = await column(snapshot(), { overlay: true })
     model.setOverlay(true)
     fireEvent.click(view.getByRole('button', { name: t('panel.close') }))
-    expect(model.isOverlayOpen()).toBe(false)
+    expect(model.getSnapshot().overlayOpen).toBe(false)
     // Docked, it has no close control.
     cleanup()
     const docked = await column(snapshot(), { overlay: false })
     expect(docked.view.queryByRole('button', { name: t('panel.close') })).toBeNull()
   })
 
+  it('closes from Escape while it covers the conversation, and answers no other Escape', async () => {
+    const { view, model } = await column(snapshot(), { overlay: true })
+    model.setOverlay(true)
+    // Over the conversation the column is a modal dialog, named by its heading.
+    const dialog = view.getByRole('dialog', { name: t('panel.heading') })
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    // An Escape a control already handled, or one pressed with a modifier, is not the column’s to answer.
+    const handled = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    handled.preventDefault()
+    document.dispatchEvent(handled)
+    fireEvent.keyDown(document, { key: 'Escape', ctrlKey: true })
+    fireEvent.keyDown(document, { key: 'Escape', shiftKey: true })
+    fireEvent.keyDown(document, { key: 'Enter' })
+    expect(model.getSnapshot().overlayOpen).toBe(true)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(model.getSnapshot().overlayOpen).toBe(false)
+    cleanup()
+    // Docked, the column is no dialog, and takes no Escape.
+    const docked = await column(snapshot(), { overlay: false })
+    expect(docked.view.queryByRole('dialog')).toBeNull()
+    docked.model.setOverlay(true)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(docked.model.getSnapshot().overlayOpen).toBe(true)
+  })
+
   it('says it is loading until the learning state arrives', async () => {
     const b = bench()
     b.follow(baseline(snapshot()))
-    const view = show(LearningPanel, { ...common(b), inConversation: false, onScreenSession: null, onToday: false, overlay: false })
+    const view = show(LearningPanel, { ...common(b), inConversation: false, overlay: false })
     expect(view.getByRole('status').textContent).toBe(t('status.loading'))
     await settle()
     expect(view.queryByRole('status')).toBeNull()
   })
 
-  it('explains the goal dialogue while no goal is written down', async () => {
-    const { view, navigation } = await column(snapshot())
-    expect(view.getByText(t('goal.none'))).toBeTruthy()
-    fireEvent.click(view.getByRole('button', { name: t('panel.goToday') }))
-    expect(navigation.selectPanel).toHaveBeenCalledWith('today')
-    // On the Today page itself, there is nowhere to send the learner.
-    cleanup()
-    const today = await column(snapshot(), { onToday: true })
-    expect(today.view.getByText(t('goal.none'))).toBeTruthy()
-    expect(today.view.queryByRole('button', { name: t('panel.goToday') })).toBeNull()
-  })
-
-  it('sends the learner back to the goal dialogue, unless it is the conversation on screen', async () => {
-    for (const kind of ['create', 'revise'] as const) {
-      const { view, navigation } = await column(snapshot({ goal: null, state: 'exploring_goal', goalDialogue: { sessionId: DIALOGUE, kind } }))
-      expect(view.getByText(t(kind === 'revise' ? 'explore.reviseHeading' : 'explore.createHeading'))).toBeTruthy()
-      expect(view.getByText(t('explore.panelBody'))).toBeTruthy()
-      fireEvent.click(view.getByRole('button', { name: t('explore.resume') }))
-      expect(navigation.openSession).toHaveBeenCalledWith(DIALOGUE)
-      cleanup()
-    }
-    // In the dialogue itself the column only says what the dialogue is for.
-    const inside = await column(snapshot({ goal: null, state: 'exploring_goal', goalDialogue: { sessionId: DIALOGUE, kind: 'create' } }), { inConversation: true, onScreenSession: DIALOGUE })
-    expect(inside.view.getAllByText(t('explore.panelBody'))).toHaveLength(1)
-    expect(inside.view.queryByRole('button', { name: t('explore.resume') })).toBeNull()
-    // In another conversation, the way back is offered.
-    cleanup()
-    const elsewhere = await column(snapshot({ goal: null, state: 'exploring_goal', goalDialogue: { sessionId: DIALOGUE, kind: 'create' } }), { inConversation: true, onScreenSession: ON_SCREEN })
-    expect(elsewhere.view.getByRole('button', { name: t('explore.resume') })).toBeTruthy()
-    // On the Today page the page itself sends the learner there.
-    cleanup()
-    const onToday = await column(snapshot({ goal: null, state: 'exploring_goal', goalDialogue: { sessionId: DIALOGUE, kind: 'create' } }), { onToday: true })
-    expect(onToday.view.queryByRole('button', { name: t('explore.resume') })).toBeNull()
-    expect(onToday.view.queryByText(t('goal.none'))).toBeNull()
-  })
-
-  it('is where the learner answers what an agent proposed while in a conversation', async () => {
-    const { view, learning, navigation } = await column(snapshot({ ...IN_PROGRESS, goalProposal: { ...PROPOSAL, kind: 'revise', changeReason: '只学读表' }, gapFlags: [GAP], pauseProposal: true, goalEvents: [{ ...CREATED, kind: 'pause', status: 'proposed', changeReason: '先停一停', proposal: null, confirmedAt: null }, CREATED] }), { inConversation: true })
-    expect(view.getByText('只学读表')).toBeTruthy()
-    fireEvent.click(view.getByRole('button', { name: t('proposal.confirmRevise') }))
-    await settle()
-    expect(learning.confirmGoal).toHaveBeenCalledOnce()
-    fireEvent.click(view.getByRole('button', { name: t('gap.accept') }))
-    await settle()
-    expect(learning.acceptGap).toHaveBeenCalledExactlyOnceWith(GAP.id)
-    expect(view.getByText('先停一停')).toBeTruthy()
-    fireEvent.click(view.getByRole('button', { name: t('pauseProposal.decline') }))
-    await settle()
-    // The answer is read in the conversation of the step in progress.
-    expect(learning.declineGoal).toHaveBeenCalledExactlyOnceWith('')
-    expect(navigation.openSession).toHaveBeenCalledWith(ON_SCREEN)
-  })
-
-  it('sends the learner to the Today page when a decision waits elsewhere', async () => {
-    const { view, navigation } = await column(snapshot({ ...IN_PROGRESS, gapFlags: [GAP], pauseProposal: true, goalProposal: PROPOSAL, goalEvents: [{ ...CREATED, kind: 'pause', status: 'proposed', proposal: null, confirmedAt: null }, CREATED] }))
-    expect(view.getByText(t('panel.decide', { n: 3 }))).toBeTruthy()
-    fireEvent.click(view.getByRole('button', { name: t('panel.goToday') }))
-    expect(navigation.selectPanel).toHaveBeenCalledWith('today')
-    // One waiting decision reads as one.
-    cleanup()
-    const one = await column(snapshot({ ...IN_PROGRESS, gapFlags: [GAP] }))
-    expect(one.view.getByText(t('panel.decide', { n: 1 }))).toBeTruthy()
-    // The goal dialogue on screen carries a proposal itself: the column does not count it.
-    cleanup()
-    const dialogue = await column(snapshot({ ...IN_PROGRESS, goalProposal: PROPOSAL, goalDialogue: { sessionId: DIALOGUE, kind: 'revise' } }), { onScreenSession: DIALOGUE })
-    expect(dialogue.view.queryByText(t('panel.decide', { n: 1 }))).toBeNull()
-    // In another conversation it does.
-    cleanup()
-    const elsewhere = await column(snapshot({ ...IN_PROGRESS, goalProposal: PROPOSAL, goalDialogue: { sessionId: DIALOGUE, kind: 'revise' } }), { onScreenSession: ON_SCREEN })
-    expect(elsewhere.view.getByText(t('panel.decide', { n: 1 }))).toBeTruthy()
-  })
-
-  it('takes the learner’s refusal of what an agent proposed while in a conversation', async () => {
-    const pause = { ...CREATED, id: 'change-2', kind: 'pause' as const, status: 'proposed' as const, changeReason: '先停一停', proposal: null, confirmedAt: null }
-    const state = snapshot({ ...IN_PROGRESS, goalProposal: PROPOSAL, gapFlags: [GAP], pauseProposal: true, goalEvents: [pause, CREATED] })
-    const { view, learning, navigation } = await column(state, { inConversation: true })
-    fireEvent.click(view.getByRole('button', { name: t('proposal.decline') }))
-    fireEvent.change(view.getByLabelText(t('proposal.declinePlaceholder')), { target: { value: '范围小一点' } })
-    fireEvent.click(view.getByRole('button', { name: t('proposal.declineSend') }))
-    await settle()
-    expect(learning.declineGoal).toHaveBeenCalledExactlyOnceWith('范围小一点')
-    expect(navigation.openSession).toHaveBeenCalledWith(ON_SCREEN)
-    fireEvent.click(view.getByRole('button', { name: t('gap.dismiss') }))
-    await settle()
-    expect(learning.dismissGap).toHaveBeenCalledExactlyOnceWith(GAP.id)
-    fireEvent.click(view.getByRole('button', { name: t('pauseProposal.confirm') }))
-    await settle()
-    expect(learning.confirmGoal).toHaveBeenCalledOnce()
-  })
-
-  it('goes nowhere when a declined pause has no conversation to be read in', async () => {
-    // The pause is proposed but not written down yet, and no step is in progress: the card has no reason to show.
-    const state = snapshot({ goal: GOAL, currentAction: null, recommendedAction: null, pauseProposal: true })
-    const { view, learning, navigation } = await column(state, { inConversation: true })
-    expect(view.getByText(t('pauseProposal.heading'))).toBeTruthy()
-    fireEvent.click(view.getByRole('button', { name: t('pauseProposal.decline') }))
-    await settle()
-    expect(learning.declineGoal).toHaveBeenCalledExactlyOnceWith('')
-    expect(navigation.openSession).not.toHaveBeenCalled()
-  })
-
-  it('reports the decision beside the conversation it concerns', async () => {
-    const running = await column(snapshot({ ...IN_PROGRESS, state: 'awaiting_decision', decision: { phase: 'running', trigger: 'adjust' } }), { inConversation: true })
-    expect(running.view.getByRole('status').textContent).toBe(t('deciding.heading'))
-    cleanup()
-    const failed = await column(snapshot({ ...IN_PROGRESS, state: 'blocked', decision: { phase: 'failed', trigger: 'adjust', error: 'x' } }), { inConversation: true })
-    expect(failed.view.getByText(t('blocked.heading'))).toBeTruthy()
-    expect(failed.view.getByText(t('blocked.hint'))).toBeTruthy()
-    fireEvent.click(failed.view.getByRole('button', { name: t('blocked.retry') }))
-    await settle()
-    expect(failed.learning.retryDecision).toHaveBeenCalledOnce()
-  })
-
-  it('glows once when the next step lands in the column, and leaves a finished step’s decision to its conversation', async () => {
-    const done = { actionId: STARTED.id, title: STARTED.title, completedAt: TIME }
-    const finished = { ...STARTED, status: 'completed' as const }
-    const over = { goal: GOAL, lastCompleted: done, recentActions: [finished] }
-    const b = bench()
-    const view = show(LearningPanel, { ...common(b), inConversation: true, onScreenSession: ON_SCREEN, onToday: false, overlay: false })
-    // The step is over and its next step is being decided: the note under the conversation follows that, and the
-    // column does not say it a second time.
-    b.follow(baseline(snapshot({ ...over, state: 'awaiting_decision', decision: { phase: 'running', trigger: 'action_completed' } })))
-    await settle()
-    expect(view.queryByText(t('deciding.heading'))).toBeNull()
-    expect(view.container.querySelector('[data-flash]')).toBeNull()
-    // The decision lands: the sizes of the next step are on show in the column, which glows once.
-    const landed = snapshot({ ...over, state: 'waiting_for_action', recommendedAction: SIZED })
-    b.follow(baseline(landed))
-    await settle()
-    expect(view.getByRole('region', { name: t('panel.next') })).toBeTruthy()
-    const panel = view.container.querySelector<HTMLElement>('[data-flash]')
-    expect(panel).not.toBeNull()
-    // An animation that ends inside the column is not the glow: the column glows on until its own ends.
-    fireEvent(view.getByRole('region', { name: t('panel.next') }), new Event('webkitAnimationEnd', { bubbles: true }))
-    expect(view.container.querySelector('[data-flash]')).not.toBeNull()
-    // The glow leaves once it has played, and does not return on the next frame.
-    // jsdom has no `AnimationEvent`, so there React listens for the vendor-prefixed name of the event.
-    fireEvent(panel!, new Event('webkitAnimationEnd', { bubbles: true }))
-    expect(view.container.querySelector('[data-flash]')).toBeNull()
-    b.follow(baseline(landed))
-    await settle()
-    expect(view.container.querySelector('[data-flash]')).toBeNull()
-    // A next step that was not decided is said by the conversation's note, with the way to ask again.
-    b.follow(baseline(snapshot({ ...over, state: 'blocked', decision: { phase: 'failed', trigger: 'action_completed', error: 'x' } })))
-    await settle()
-    expect(view.queryByText(t('blocked.heading'))).toBeNull()
-    expect(view.queryByRole('button', { name: t('blocked.retry') })).toBeNull()
-  })
-
-  it('shows the step on screen, where it stands, and how to finish it ahead of the evidence', async () => {
-    const { view, learning, navigation } = await column(snapshot(IN_PROGRESS), { inConversation: true, onScreenSession: ON_SCREEN })
-    // The column opens on the goal, said by its name, and on how many steps lie behind.
-    expect(view.getByRole('button', { name: `${t('panel.goal')}${GOAL.title}${t('panel.stepsDone', { n: 0 })}` })).toBeTruthy()
-    expect(view.getByRole('heading', { level: 3 }).textContent).toBe(STARTED.title)
-    // The column keeps a step on hand to where it stands. What it is for, the things it has the learner do, how long
-    // and how hard it is, and the long brief its tutor reads are the conversation's and the Today page's to say.
-    expect(view.queryByText(summaryOf(STARTED))).toBeNull()
-    expect(view.queryByText(STARTED.tasks[0]!)).toBeNull()
-    expect(view.queryByRole('list', { name: t('action.tasksHeading') })).toBeNull()
-    expect(view.queryByText(STARTED.description)).toBeNull()
-    expect(view.queryByText(t(`offer.difficulty.${STARTED.difficulty}`))).toBeNull()
-    expect(view.queryByText(t('action.minutes', { n: STARTED.estimatedMinutes }))).toBeNull()
-    // How many standards have evidence is said at a glance; the standards themselves wait behind a disclosure.
-    expect(view.getByText(t('step.covered', { done: 1, total: 2 }))).toBeTruthy()
-    const disclose = view.getByRole('button', { name: t('action.criteriaHeading') })
-    expect(disclose.getAttribute('aria-expanded')).toBe('false')
-    expect(view.queryByText(ACTION.successCriteria[0]!)).toBeNull()
-    fireEvent.click(disclose)
-    expect(disclose.getAttribute('aria-expanded')).toBe('true')
-    expect(view.getByText(ACTION.successCriteria[0]!).textContent).toContain(t('panel.criterionCovered'))
-    expect(view.getByText(ACTION.successCriteria[1]!).textContent).toContain(t('panel.criterionPending'))
-    fireEvent.click(disclose)
-    expect(view.queryByText(ACTION.successCriteria[0]!)).toBeNull()
-    // The way to finish the step is the end of its conversation, not the column: nothing is pinned below what scrolls.
-    expect(view.queryByRole('contentinfo')).toBeNull()
-    expect(view.queryByRole('button', { name: t('panel.complete') })).toBeNull()
-    // The mark beside the step number says the step is at rest: nothing is running in it.
-    expect(view.getByText(t('status.in_progress')).parentElement?.querySelector('[data-state="idle"]')).toBeTruthy()
-    // A standard still has no evidence: the column offers to finish ahead of it, which starts the verification.
-    learning.requestComplete.mockResolvedValueOnce(ok({ kind: 'verify', pendingCriteria: [1], sessionId: ON_SCREEN }))
-    fireEvent.click(view.getByRole('button', { name: t('panel.finishEarly') }))
-    await settle()
-    expect(learning.requestComplete).toHaveBeenCalledOnce()
-    expect(navigation.openSession).toHaveBeenCalledWith('session-step')
-    // Beside the conversation that just finished a step, the column says what became of it, then shows the next one.
-    cleanup()
-    const next = { ...ACTION, id: ACTION.id, sequence: 2, title: '练一道题' }
-    const finished = await column(snapshot({
-      goal: GOAL, currentAction: null, recommendedAction: next,
-      path: [{ ...pathItem(1, ACTION.title, 'completed'), actionId: STARTED.id }],
-      recentActions: [{ ...STARTED, status: 'completed' }], lastCompleted: { actionId: STARTED.id, title: STARTED.title, completedAt: TIME },
-    }), { inConversation: true, onScreenSession: ON_SCREEN })
-    expect(finished.view.getByText(t('panel.completed', { title: STARTED.title }))).toBeTruthy()
-    expect(finished.view.getByRole('heading', { level: 3 }).textContent).toBe('练一道题')
-    expect(finished.view.getByRole('button', { name: `${t('panel.goal')}${GOAL.title}${t('panel.stepsDone', { n: 1 })}` })).toBeTruthy()
-    expect(finished.view.queryByRole('contentinfo')).toBeNull()
-    // The path leaves that step out there: the line above just named it.
-    expect(finished.view.queryByText(t('panel.path'))).toBeNull()
-    cleanup()
-    const before = await column(snapshot({
-      goal: GOAL, currentAction: null, recommendedAction: next,
-      path: [pathItem(1, '更早的一步', 'completed'), { ...pathItem(2, ACTION.title, 'completed'), actionId: STARTED.id }],
-      recentActions: [{ ...STARTED, status: 'completed' }], lastCompleted: { actionId: STARTED.id, title: STARTED.title, completedAt: TIME },
-    }), { inConversation: true, onScreenSession: ON_SCREEN })
-    // An earlier step stays on the path; the one just finished is said by the line above alone.
-    expect(before.view.getByText('更早的一步')).toBeTruthy()
-    expect(before.view.getByText(t('panel.completed', { title: STARTED.title }))).toBeTruthy()
-    expect(before.view.queryAllByText(STARTED.title)).toEqual([])
-    // A page laid over that conversation is not beside it: nothing says the step in the line's place, so the
-    // path keeps it, as it does on the Today page.
-    cleanup()
-    const laidOver = await column(snapshot({
-      goal: GOAL, currentAction: null, recommendedAction: next,
-      path: [pathItem(1, '更早的一步', 'completed'), { ...pathItem(2, ACTION.title, 'completed'), actionId: STARTED.id }],
-      recentActions: [{ ...STARTED, status: 'completed' }], lastCompleted: { actionId: STARTED.id, title: STARTED.title, completedAt: TIME },
-    }), { inConversation: false, onToday: true, onScreenSession: ON_SCREEN })
-    const path = within(laidOver.view.getByRole('region', { name: t('panel.path') }))
-    expect(path.getByText('更早的一步')).toBeTruthy()
-    expect(path.getByText(STARTED.title)).toBeTruthy()
-    expect(laidOver.view.queryByText(t('panel.completed', { title: STARTED.title }))).toBeNull()
-    // With every standard covered there is nothing left to finish ahead of: the way to finish is the conversation's alone.
-    cleanup()
-    const every = snapshot({ ...IN_PROGRESS, evidence: [PASSED, { ...PASSED, criterionIndexes: [1] }] })
-    const covered = await column(every, { inConversation: true, onScreenSession: ON_SCREEN })
-    expect(covered.view.queryByRole('button', { name: t('panel.finishEarly') })).toBeNull()
-    expect(covered.view.queryByRole('contentinfo')).toBeNull()
-    // A step being verified is asked about in its conversation: the column offers nothing to finish.
-    cleanup()
-    const verifying = await column(snapshot({ ...IN_PROGRESS, currentAction: { ...STARTED, status: 'awaiting_verification' } }), { inConversation: true, onScreenSession: ON_SCREEN })
-    expect(verifying.view.queryByRole('button', { name: t('panel.finishEarly') })).toBeNull()
-    // The mark beside the step number says a verification is under way.
-    expect(verifying.view.getByText(t('status.awaiting_verification')).parentElement?.querySelector('[data-state="ongoing"]')).toBeTruthy()
-  })
-
-  it('offers the sizes of a waiting step where the learner sits, and starts the one picked', async () => {
-    const { view, learning, navigation } = await column(snapshot({
-      goal: GOAL, state: 'waiting_for_action', currentAction: null, recommendedAction: SIZED, path: [pathItem(1, ACTION.title, 'recommended')],
-    }), { inConversation: true, onScreenSession: ON_SCREEN })
-    const rows = within(view.getByRole('region', { name: t('panel.next') })).getAllByRole('button')
-    // One row a size, smallest first; each row says its size, its title, and how long and hard it is.
-    expect(rows.map(row => row.querySelector('span')!.textContent)).toEqual([t('offer.size.small'), t('offer.size.standard'), t('offer.size.large')])
-    expect(rows.map(row => within(row).getByText(/一张表/).textContent))
-      .toEqual([OTHER_SIZES[0]!.title, ACTION.title, OTHER_SIZES[1]!.title])
-    expect(view.getAllByText(t('offer.recommended'))).toHaveLength(1)
-    expect(rows.map(row => row.querySelector('[data-sentence]'))).toEqual([null, null, null])
-    // A step on the mainline names no branch.
-    expect(within(view.getByRole('region', { name: t('panel.next') })).queryByText(t('action.branchTag'))).toBeNull()
-    // The same step in one size only has no rows: the Today page, where it is shown at length, takes over.
-    fireEvent.click(rows[0]!)
-    await settle()
-    expect(learning.chooseStep).toHaveBeenCalledExactlyOnceWith('small')
-    expect(navigation.openSession).toHaveBeenCalledWith('session-step-chosen')
-    fireEvent.click(rows[1]!)
-    await settle()
-    expect(learning.startAction).toHaveBeenCalledOnce()
-    // In the conversation, the way to the fuller choice on the Today page stays.
-    fireEvent.click(view.getByRole('button', { name: t('panel.detailToday') }))
-    expect(navigation.selectPanel).toHaveBeenCalledWith('today')
-    // Sizes that share their title are told apart by the one sentence of what each has the learner do.
-    cleanup()
-    const alike = await column(snapshot({
-      goal: GOAL, state: 'waiting_for_action', currentAction: null,
-      recommendedAction: {
-        ...SIZED, alternatives: OTHER_SIZES.map(size => ({ ...size, title: ACTION.title })),
-      },
-    }), { inConversation: true, onScreenSession: ON_SCREEN })
-    const alikeNext = within(alike.view.getByRole('region', { name: t('panel.next') }))
-    // The title the sizes share is said once above them.
-    expect(alikeNext.getByText(ACTION.title).tagName).toBe('P')
-    const alikeRows = alikeNext.getAllByRole('button')
-    expect(alikeRows.map(row => row.querySelector('[data-sentence]')!.textContent)).toEqual([
-      summaryOf(OTHER_SIZES[0]!), summaryOf(ACTION), summaryOf(OTHER_SIZES[1]!),
-    ])
-    // A step of a branch is named as one above its rows, as the Today page names it above its cards.
-    cleanup()
-    const inBranch: LearningAction = { ...SIZED, id: IN_BRANCH.id, sequence: 2, branchId: BRANCH.id, title: IN_BRANCH.title }
-    const branched = await column(snapshot({
-      goal: GOAL, state: 'waiting_for_action', currentAction: null, recommendedAction: inBranch, branchStack: [BRANCH],
-    }), { inConversation: true, onScreenSession: ON_SCREEN })
-    const next = within(branched.view.getByRole('region', { name: t('panel.next') }))
-    expect(next.getByText(t('action.branchTag')).tagName).toBe('SPAN')
-    expect(next.getByRole('heading', { level: 2 }).textContent).toBe(t('panel.next'))
-  })
-
-  it('sends the learner across to the sizes of the next step: into view, under the focus, with a glow', async () => {
-    const waiting = snapshot({ goal: GOAL, state: 'waiting_for_action', currentAction: null, recommendedAction: SIZED })
-    const { view, model } = await column(waiting, { inConversation: true, onScreenSession: ON_SCREEN })
-    const panel = view.getByRole('heading', { name: t('panel.heading') }).parentElement!.parentElement!
-    const next = within(view.getByRole('region', { name: t('panel.next') }))
-    const sizes = view.getByRole('region', { name: t('panel.next') }).parentElement
-    // The browser brings the sizes into view, and the focus goes to the first of them, so that the keyboard and a screen
-    // reader arrive too; the glow is the one the column gives when they land in it, and it leaves once it has played.
-    // Every further call glows again.
-    const into = vi.fn()
-    Element.prototype.scrollIntoView = into as never
-    try {
-      expect(panel.hasAttribute('data-flash')).toBe(false)
-      model.callNextStep()
-      await settle()
-      expect(into).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
-      expect(into.mock.instances[0]).toBe(sizes)
-      expect(document.activeElement).toBe(next.getAllByRole('button')[0])
-      expect(panel.hasAttribute('data-flash')).toBe(true)
-      fireEvent(panel, new Event('webkitAnimationEnd', { bubbles: true }))
-      expect(panel.hasAttribute('data-flash')).toBe(false)
-      model.callNextStep()
-      await settle()
-      expect(panel.hasAttribute('data-flash')).toBe(true)
-      expect(into).toHaveBeenCalledTimes(2)
-      // While a request is under way the sizes take no input: they are brought into view and the column glows, and the
-      // focus stays where it is.
-      cleanup()
-      const stuck = bench()
-      stuck.follow(baseline(waiting))
-      stuck.learning.chooseStep.mockImplementationOnce(() => new Promise(() => {}))
-      const busyView = show(LearningPanel, {
-        ...common(stuck), inConversation: true, onScreenSession: ON_SCREEN, onToday: false, overlay: false,
-      })
-      await settle()
-      void stuck.model.chooseStep('small')
-      await settle()
-      const held = busyView.getByRole('button', { name: t('panel.detailToday') })
-      held.focus()
-      stuck.model.callNextStep()
-      await settle()
-      expect(into).toHaveBeenCalledTimes(3)
-      expect(document.activeElement).toBe(held)
-      const busyPanel = busyView.getByRole('heading', { name: t('panel.heading') }).parentElement!.parentElement!
-      expect(busyPanel.hasAttribute('data-flash')).toBe(true)
-      // With no sizes on show, as on the Today page, there is nothing to bring into view; the glow is the answer still.
-      cleanup()
-      const today = await column(waiting, { onToday: true })
-      const todayPanel = today.view.getByRole('heading', { name: t('panel.heading') }).parentElement!.parentElement!
-      today.model.callNextStep()
-      await settle()
-      expect(into).toHaveBeenCalledTimes(3)
-      expect(todayPanel.hasAttribute('data-flash')).toBe(true)
-    } finally {
-      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
-    }
-  })
-
-  it('starts no step of a paused goal, and says a failed request where it was made', async () => {
-    // The learner paused the goal while a step waited in its sizes: the Today page offers nothing, and nor does the column.
-    const paused = await column(snapshot({ goal: { ...GOAL, status: 'paused' }, state: 'paused', recommendedAction: SIZED }), { inConversation: true })
-    expect(paused.view.queryByRole('region', { name: t('panel.next') })).toBeNull()
-    expect(paused.view.queryByRole('button', { name: t('panel.goToday') })).toBeNull()
-    expect(paused.view.getByRole('heading', { level: 3 }).textContent).toBe(ACTION.title)
-    // A decision that failed, and a goal still being settled, are no "no step in progress".
-    cleanup()
-    const failed = await column(snapshot({ goal: GOAL, decision: { phase: 'failed', trigger: 'action_completed', error: '模型没有提交下一步。' } }))
-    expect(failed.view.queryByText(t('panel.noAction'))).toBeNull()
-    cleanup()
-    const exploring = await column(snapshot({ goal: { ...GOAL, status: 'exploring' }, state: 'exploring_goal' }))
-    expect(exploring.view.queryByText(t('panel.noAction'))).toBeNull()
-    // Beside a conversation, a size that could not be started is said so in the column where it was picked.
-    cleanup()
-    const b = bench()
-    b.follow(baseline(snapshot({ goal: GOAL, state: 'waiting_for_action', currentAction: null, recommendedAction: SIZED })))
-    b.learning.chooseStep.mockResolvedValueOnce(refused('learning/paused', 'The goal is paused.'))
-    const props = { ...common(b), inConversation: true, onScreenSession: null, onToday: false, overlay: false }
-    const stuck = show(LearningPanel, props)
-    await settle()
-    fireEvent.click(within(stuck.getByRole('region', { name: t('panel.next') })).getAllByRole('button')[0]!)
-    await settle()
-    expect(stuck.getByText(t('notice.failed'))).toBeTruthy()
-    expect(stuck.getByRole('alert').textContent).toContain('The goal is paused.')
-    // The Today page says a failure of its own; the column beside it does not say it twice.
-    redraw(stuck, LearningPanel, { ...props, inConversation: false })
-    expect(stuck.queryByText(t('notice.failed'))).toBeNull()
-  })
-
-  it('sends the learner to the Today page for the step waiting to start', async () => {
-    const { view, navigation } = await column(snapshot({ goal: GOAL, recommendedAction: ACTION }))
-    expect(view.getByRole('heading', { level: 3 }).textContent).toBe(ACTION.title)
-    expect(view.queryByText(t('panel.noAction'))).toBeNull()
-    // A step that comes in one size is started on the Today page; in another conversation the column sends the learner there.
-    expect(view.queryByRole('button', { name: t('offer.start') })).toBeNull()
-    fireEvent.click(view.getByRole('button', { name: t('panel.goToday') }))
-    expect(navigation.selectPanel).toHaveBeenCalledWith('today')
-    // The goal's name opens its page.
-    fireEvent.click(view.getByRole('button', { name: `${t('panel.goal')}${GOAL.title}${t('panel.stepsDone', { n: 0 })}` }))
+  it('keeps to where the learner stands: the goal in a line, the steps walked, and the knowledge, with nothing of the flow to press', async () => {
+    const { view, navigation } = await column(snapshot({
+      ...IN_PROGRESS, knowledge: [KNOWLEDGE], gapFlags: [GAP], branchStack: [BRANCH],
+      goalProposal: { ...PROPOSAL, kind: 'revise', changeReason: '只学读表' }, pauseProposal: true,
+      decision: { phase: 'failed', trigger: 'action_completed', error: '模型没有提交下一步。' },
+    }))
+    expect(view.getByRole('heading', { level: 2 }).textContent).toBe(t('panel.heading'))
+    // The goal in one line, with how many steps are done; it opens its page.
+    const goal = view.getByRole('button', { name: new RegExp(GOAL.title) })
+    expect(goal.textContent).toBe(`${t('panel.goal')}${GOAL.title}${t('panel.stepsDone', { n: 0 })}`)
+    fireEvent.click(goal)
     expect(navigation.selectPanel).toHaveBeenCalledWith('goal')
-    // With no step at all, the column says so and offers nothing.
-    cleanup()
-    const none = await column(snapshot({ goal: GOAL }))
-    expect(none.view.getByText(t('panel.noAction'))).toBeTruthy()
-    expect(none.view.queryByRole('button', { name: t('panel.goToday') })).toBeNull()
-    // A goal in three sizes lists them outside a conversation too.
-    cleanup()
-    const sized = await column(snapshot({ goal: GOAL, recommendedAction: SIZED }))
-    expect(within(sized.view.getByRole('region', { name: t('panel.next') })).getAllByRole('button')).toHaveLength(3)
-    expect(sized.view.queryByRole('button', { name: t('panel.detailToday') })).toBeNull()
-    // On the Today page the rows give way to the cards there.
-    cleanup()
-    const today = await column(snapshot({ goal: GOAL, recommendedAction: SIZED }), { onToday: true })
-    expect(today.view.queryByRole('region', { name: t('panel.next') })).toBeNull()
-    // Nor does the column repeat the card the page shows in its main column.
-    cleanup()
-    const working = await column(snapshot(IN_PROGRESS), { onToday: true })
-    expect(working.view.queryByRole('heading', { level: 3 })).toBeNull()
+    // Two lists under it, a line each.
+    expect(within(view.getByRole('region', { name: t('panel.path') })).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(view.getByRole('region', { name: t('panel.mastery') })).getAllByRole('listitem')).toHaveLength(1)
+    // Nothing of the flow is here: no size to start, no way to finish the step or to leave a branch, no answer to
+    // a proposal or a gap, no retry.
+    const gone = [
+      t('panel.complete'), t('panel.finishEarly'), t('panel.returnMainline'), t('blocked.retry'), t('offer.start'), t('action.start'),
+      t('gap.accept'), t('gap.dismiss'), t('proposal.confirmRevise'), t('proposal.decline'), t('paused.resume'), t('offer.another'),
+    ]
+    for (const name of gone) expect(view.queryByRole('button', { name }), name).toBeNull()
+    expect(view.getAllByRole('button')).toHaveLength(1)
+    // Nor the step's text: what it is, what it asks of the learner, and what it takes to call it done.
+    const said = view.container.textContent ?? ''
+    for (const text of [STARTED.description, STARTED.summary, ...STARTED.tasks, ...STARTED.successCriteria, BRANCH.exitCondition, '只学读表']) {
+      expect(said.includes(text), text).toBe(false)
+    }
   })
 
-  it('shows the step of another conversation on screen as it stands, and offers no way to finish the step on hand', async () => {
-    const earlier: LearningAction = { ...STARTED, title: '更早的一步', status: 'completed', sessionId: SessionId('session-earlier') }
-    const visited = { inConversation: true, onScreenSession: earlier.sessionId }
-    const { view } = await column(snapshot({ ...IN_PROGRESS, recentActions: [earlier] }), visited)
-    expect(view.getByRole('heading', { level: 3 }).textContent).toBe(earlier.title)
-    expect(view.getByText(t('status.completed'))).toBeTruthy()
-    // The column keeps no evidence of a step that is not the one on hand, so it shows none of its standards.
-    expect(view.queryByText(t('action.criteriaHeading'))).toBeNull()
-    expect(view.queryByRole('button', { name: t('panel.complete') })).toBeNull()
+  it('opens the conversation of a step that kept one from its row on the path, and of no other', async () => {
+    const walked = [
+      pathItem(1, '读懂一张表', 'completed', 0, SessionId('session-done')),
+      pathItem(2, '练一道题', 'replaced'),
+      pathItem(3, '再练一道题', 'paused', 1, SessionId('session-aside')),
+    ]
+    const { view, navigation } = await column(snapshot({ ...IN_PROGRESS, path: walked }))
+    const rows = within(view.getByRole('region', { name: t('panel.path') })).getAllByRole('listitem')
+    expect(rows.map(row => row.getAttribute('data-state'))).toEqual(['done', 'skipped', 'paused'])
+    // A step that never opened a conversation, or whose conversation was deleted, only reads.
+    expect(within(rows[1]!).queryByRole('button')).toBeNull()
+    expect(rows[1]!.textContent).toContain(t('status.replaced'))
+    const first = within(rows[0]!).getByRole('button')
+    expect(first.textContent).toBe('读懂一张表')
+    expect(first.getAttribute('title')).toBe(t('recent.open', { title: '读懂一张表' }))
+    fireEvent.click(first)
+    expect(navigation.openSession).toHaveBeenCalledWith('session-done')
+    // A step inside a branch begins at the same line as the others; the step where the branch begins names it.
+    fireEvent.click(within(rows[2]!).getByRole('button'))
+    expect(navigation.openSession).toHaveBeenCalledWith('session-aside')
+    expect(rows[2]!.hasAttribute('data-branch')).toBe(true)
+    expect(within(rows[2]!).getByText(t('panel.branchTag'))).toBeTruthy()
+    expect(rows[0]!.hasAttribute('data-branch')).toBe(false)
+    expect(rows[2]!.style.getPropertyValue('--path-depth')).toBe('')
   })
 
-  it('names the step that waits beside the conversation of another step', async () => {
-    const earlier: LearningAction = { ...STARTED, title: '更早的一步', status: 'replaced', sessionId: SessionId('session-earlier') }
-    const next = { ...ACTION, sequence: 2, title: '回到主线的一步' }
-    const visited = { inConversation: true, onScreenSession: earlier.sessionId }
-    const { view } = await column(snapshot({
-      goal: GOAL, state: 'waiting_for_action', currentAction: null, recommendedAction: next, recentActions: [earlier],
-    }), visited)
-    // The way on goes with the step it leads to, named by its card; the step read is said as it stands after it.
-    const headings = view.getAllByRole('heading', { level: 3 })
-    expect(headings.map(heading => heading.textContent)).toEqual([next.title, earlier.title])
-    expect(headings[0]!.closest('section')!.nextElementSibling).toBe(view.getByRole('button', { name: t('panel.goToday') }).parentElement)
-    expect(headings[0]!.closest('section')!.getAttribute('aria-labelledby')).not.toBe(headings[1]!.closest('section')!.getAttribute('aria-labelledby'))
-    expect(view.getByText(t('status.replaced'))).toBeTruthy()
+  it('keeps the last eight steps and six knowledge items, and says how many more there are', async () => {
+    const path = Array.from({ length: 10 }, (_value, index) => pathItem(index + 1, `第 ${index + 1} 步`, index === 9 ? 'in_progress' : 'completed'))
+    const knowledge = Array.from({ length: 7 }, (_value, index) =>
+      ({ ...KNOWLEDGE, id: brandString<KnowledgeId>(`knowledge-${index}`), concept: `概念 ${index + 1}` }))
+    const { view } = await column(snapshot({ ...IN_PROGRESS, path, knowledge }))
+    const walked = view.getByRole('region', { name: t('panel.path') })
+    expect(within(walked).getAllByRole('listitem')).toHaveLength(8)
+    expect(within(walked).getByText(t('path.more', { n: 2 }))).toBeTruthy()
+    // The three parts of the column, in order.
+    expect(view.getAllByRole('region').map(region => region.getAttribute('aria-label'))).toEqual([t('panel.path'), t('panel.mastery')])
+    expect(within(view.getByRole('region', { name: t('panel.mastery') })).getAllByRole('listitem')).toHaveLength(6)
+    expect(view.getByText(t('panel.masteryMore', { n: 1 }))).toBeTruthy()
+    // A knowledge item nothing was ever recorded against is not listed here.
+    expect(view.queryByText('概念 7')).toBeNull()
+    cleanup()
+    const none = await column(snapshot({ ...IN_PROGRESS, knowledge: [{ ...KNOWLEDGE, mastery: 'unknown' }] }))
+    expect(none.view.queryByRole('region', { name: t('panel.mastery') })).toBeNull()
   })
 
-  it('says a paused goal beside its step, and a step decided before steps carried a size', async () => {
-    const paused = await column(snapshot({ ...IN_PROGRESS, goal: { ...GOAL, status: 'paused' }, state: 'paused' }), { inConversation: true })
-    expect(paused.view.getByRole('button', { name: `${t('panel.goal')}${GOAL.title}${t('panel.stepsDone', { n: 0 })}${t('goal.status.paused')}` })).toBeTruthy()
-    // A step stored before steps came in sizes says nothing of its size, its difficulty, or its time.
-    cleanup()
-    const earlier: LearningAction = { ...STARTED, summary: '', tasks: [], size: null, difficulty: null, estimatedMinutes: null }
-    const legacy = await column(snapshot({ ...IN_PROGRESS, currentAction: earlier }), { inConversation: true })
-    // The column keeps a step on hand to where it stands: neither its one sentence nor what its tutor reads is there.
-    expect(legacy.view.queryByText(firstSentence(earlier.description))).toBeNull()
-    expect(legacy.view.queryByText(earlier.description)).toBeNull()
-    expect(legacy.view.queryByText(t('offer.difficulty.moderate'))).toBeNull()
-    expect(legacy.view.queryByText(t('action.minutes', { n: ACTION.estimatedMinutes }))).toBeNull()
-    expect(legacy.view.queryByRole('list', { name: t('action.tasksHeading') })).toBeNull()
-    // A step that waits to be started still says what it is; one stored without a difficulty or a time says neither.
-    cleanup()
-    const waiting = { ...earlier, status: 'recommended' as const, sessionId: null }
-    const unsizedYet = await column(snapshot({ goal: GOAL, recommendedAction: waiting }))
-    expect(unsizedYet.view.getByRole('heading', { level: 3 }).textContent).toBe(waiting.title)
-    expect(unsizedYet.view.getByText(firstSentence(waiting.description)).tagName).toBe('P')
-    expect(unsizedYet.view.queryByText(t('offer.difficulty.moderate'))).toBeNull()
-    // A step that carries others but no size of its own lists them without naming its own.
-    cleanup()
-    const unsized = await column(snapshot({ goal: GOAL, recommendedAction: { ...SIZED, size: null } }), { inConversation: true })
-    const rows = within(unsized.view.getByRole('region', { name: t('panel.next') })).getAllByRole('button')
-    const size = (row: HTMLElement): string | null => (row.firstElementChild!.classList.contains(rows[0]!.firstElementChild!.className)
-      ? row.firstElementChild!.textContent
-      : null)
-    expect(rows.map(size)).toEqual(['Small', null, 'Large'])
-    fireEvent.click(rows[1]!)
+  it('leaves the path and the knowledge to the Goal page while that page is on screen', async () => {
+    const { view } = await column(snapshot({ ...IN_PROGRESS, knowledge: [KNOWLEDGE] }), { onGoal: true })
+    expect(view.getByRole('button', { name: new RegExp(GOAL.title) })).toBeTruthy()
+    expect(view.queryByRole('region')).toBeNull()
+  })
+
+  it('says nothing where there is no goal yet', async () => {
+    const { view } = await column(snapshot())
+    expect(view.getByRole('heading', { level: 2 }).textContent).toBe(t('panel.heading'))
+    expect(view.queryByRole('region')).toBeNull()
+    expect(view.queryByRole('button')).toBeNull()
+  })
+
+  it('says a paused goal beside its name', async () => {
+    const { view } = await column(snapshot({ ...IN_PROGRESS, goal: { ...GOAL, status: 'paused' }, state: 'paused' }))
+    expect(view.getByRole('button', { name: new RegExp(GOAL.title) }).textContent).toBe(
+      `${t('panel.goal')}${GOAL.title}${t('panel.stepsDone', { n: 0 })}${t('goal.status.paused')}`,
+    )
+  })
+
+  it('says a request that failed in a conversation, where its action was taken, and nowhere else', async () => {
+    const b = bench()
+    b.follow(baseline(snapshot({ ...IN_PROGRESS, gapFlags: [GAP] })))
+    b.learning.dismissGap.mockResolvedValueOnce(refused('learning/gap-unknown', 'The gateway did not answer.'))
+    const props = { ...common(b), inConversation: true, overlay: false }
+    const view = show(LearningPanel, props)
     await settle()
-    expect(unsized.learning.startAction).toHaveBeenCalledOnce()
-    // A step without standards, as a damaged backup may hold, counts none and draws no line.
-    cleanup()
-    const bare = await column(snapshot({ goal: GOAL, currentAction: { ...STARTED, successCriteria: [] } }), { inConversation: true })
-    expect(bare.view.getByText(t('step.covered', { done: 0, total: 0 }))).toBeTruthy()
-    expect(bare.view.container.querySelector('[data-empty][style*="--step-progress: 0%"]')).toBeTruthy()
-  })
-
-  it('says a verification waits, and names the branch the step sits in', async () => {
-    const verifying = snapshot({
-      ...IN_PROGRESS, currentAction: { ...IN_BRANCH, status: 'awaiting_verification' }, state: 'awaiting_verification', branchStack: [BRANCH], verification: { actionId: IN_BRANCH.id, pendingCriteria: [0, 1] },
-    })
-    const { view, learning } = await column(verifying, { inConversation: true })
-    // The conversation on screen carries the questions themselves: the column does not explain them again.
-    expect(view.queryByText(t('progress.verifyingBody', { n: 2 }))).toBeNull()
-    expect(view.queryByRole('button', { name: t('panel.complete') })).toBeNull()
-    // The branch is named with the way back to the mainline.
-    expect(view.getByText(t('panel.branchGap', { gap: BRANCH.knowledgeGap }))).toBeTruthy()
-    expect(view.getByText(t('panel.branchExit', { condition: BRANCH.exitCondition }))).toBeTruthy()
-    fireEvent.click(view.getByRole('button', { name: t('panel.returnMainline') }))
-    fireEvent.click(view.getAllByRole('button', { name: t('panel.returnConfirm') })[1]!)
+    expect(view.queryByRole('alert')).toBeNull()
+    await act(async () => { await b.face.dismissGap(GAP.id) })
     await settle()
-    expect(learning.returnToMainline).toHaveBeenCalledOnce()
-    // Somewhere else, the column says where the answers go.
-    cleanup()
-    const away = await column(verifying)
-    expect(away.view.getByText(t('progress.verifyingBody', { n: 2 }))).toBeTruthy()
-    expect(away.view.getByText(t('panel.branchGap', { gap: BRANCH.knowledgeGap }))).toBeTruthy()
-    // A step whose branch is no longer listed has no branch card.
-    cleanup()
-    const gone = await column(snapshot({ ...IN_PROGRESS, currentAction: IN_BRANCH }), { inConversation: true })
-    expect(gone.view.queryByText(t('panel.branchGap', { gap: BRANCH.knowledgeGap }))).toBeNull()
-    // The step it interrupted is still one of the steps walked.
-    expect(gone.view.getByText(t('panel.path'))).toBeTruthy()
-    // A path that holds the step on screen alone says nothing the step's card has not said.
-    cleanup()
-    const alone = await column(snapshot({ ...IN_PROGRESS, path: [{ ...pathItem(1, ACTION.title, 'in_progress'), actionId: STARTED.id }] }), { inConversation: true })
-    expect(alone.view.queryByText(t('panel.path'))).toBeNull()
-    cleanup()
-    // The Goal page shows the goal, the path, and the knowledge itself: the column does not say them twice.
-    const goalPage = await column(snapshot({ goal: GOAL, currentAction: STARTED, path: [pathItem(1, ACTION.title, 'in_progress'), pathItem(2, '练一道题', 'completed')], knowledge: [KNOWLEDGE] }), { onGoal: true })
-    expect(goalPage.view.queryByText(t('panel.path'))).toBeNull()
-    expect(goalPage.view.queryByText(t('panel.mastery'))).toBeNull()
-    expect(goalPage.view.queryByRole('button', { name: `${t('panel.goal')}${GOAL.title}${t('panel.stepsDone', { n: 1 })}` })).toBeNull()
-    expect(goalPage.view.getByRole('heading', { level: 3 }).textContent).toBe(STARTED.title)
-    cleanup()
-    const beside = await column(snapshot({ goal: GOAL, currentAction: STARTED, path: [pathItem(1, ACTION.title, 'in_progress'), pathItem(2, '练一道题', 'completed')], knowledge: [KNOWLEDGE] }))
-    expect(beside.view.getByText(t('panel.path'))).toBeTruthy()
-    expect(beside.view.getByText('练一道题')).toBeTruthy()
-  })
-
-  it('walks the path and lists the knowledge of a goal that has both', async () => {
-    const path = Array.from({ length: 10 }, (_, index) => pathItem(index + 1, `第 ${index + 1} 步`, index === 9 ? 'in_progress' : index === 4 ? 'paused' : index === 3 ? 'replaced' : 'completed'))
-    const { view } = await column(snapshot({ goal: GOAL, currentAction: STARTED, path, knowledge: [KNOWLEDGE] }))
-    expect(view.getByText(t('path.more', { n: 2 }))).toBeTruthy()
-    expect(view.getByText('第 3 步')).toBeTruthy()
-    expect(view.queryByText('第 2 步')).toBeNull()
-    expect(view.getByText(t('path.paused'))).toBeTruthy()
-    expect(view.getByText(t('path.skipped'))).toBeTruthy()
-    expect(view.queryByText(t('path.verifying'))).toBeNull()
-    expect(view.getByText(t('mastery.developing'))).toBeTruthy()
-    expect(view.queryByText(t('panel.pathEmpty'))).toBeNull()
-    // The knowledge grows with a long goal: the column lists the first six and counts the rest.
-    cleanup()
-    const KNOWN = Array.from({ length: 8 }, (_, index) => ({ ...KNOWLEDGE, id: brandString<KnowledgeId>(`knowledge-${index}`), concept: `知识点 ${index + 1}` }))
-    const { view: full } = await column(snapshot({ goal: GOAL, currentAction: STARTED, knowledge: KNOWN }))
-    expect(full.getByText('知识点 6')).toBeTruthy()
-    expect(full.queryByText('知识点 7')).toBeNull()
-    expect(full.getByText(t('panel.masteryMore', { n: 2 }))).toBeTruthy()
-    // Knowledge nothing was recorded against is no standing to report; the Goal page lists it with the rest.
-    cleanup()
-    const untouched = await column(snapshot({ goal: GOAL, currentAction: STARTED, knowledge: [{ ...KNOWLEDGE, mastery: 'unknown' }] }))
-    expect(untouched.view.queryByText(t('panel.mastery'))).toBeNull()
-    // The column no longer explains itself at the end.
-    expect(view.container.textContent).not.toContain('maintain it by hand')
+    expect(view.getByRole('alert').textContent).toContain('The gateway did not answer.')
+    // The Today page and the Goal page say a failure of their own; the column beside them does not say it twice.
+    redraw(view, LearningPanel, { ...props, inConversation: false })
+    expect(view.queryByRole('alert')).toBeNull()
   })
 })
 
@@ -624,18 +238,18 @@ describe('the frame’s right column', () => {
     }
   }
 
-  it('reads a session row that says nothing about the main view as no conversation on screen', async () => {
+  it('shows the goal whatever conversation is on screen, a session row that says nothing about the main view included', async () => {
     const justFinished = snapshot({
       goal: GOAL, state: 'waiting_for_action', currentAction: null, recommendedAction: { ...ACTION, id: ACTION.id, sequence: 2, title: '练一道题' },
       recentActions: [{ ...STARTED, status: 'completed' }], lastCompleted: { actionId: STARTED.id, title: STARTED.title, completedAt: TIME },
     })
-    // Beside the conversation that just finished a step, the column says what became of it.
+    // The column keeps to where the learner stands; which conversation fills the main column changes nothing in it.
     const there = await occupied(justFinished, {}, ON_SCREEN, null)
-    expect(there.view.getByText(t('panel.completed', { title: STARTED.title }))).toBeTruthy()
+    expect(there.view.getByRole('button', { name: new RegExp(GOAL.title) })).toBeTruthy()
     cleanup()
-    // A session row that does not say it fills the main view is not the conversation on screen.
     const elsewhere = await occupied(justFinished, {}, ON_SCREEN, null, {})
-    expect(elsewhere.view.queryByText(t('panel.completed', { title: STARTED.title }))).toBeNull()
+    expect(elsewhere.view.getByRole('button', { name: new RegExp(GOAL.title) })).toBeTruthy()
+    expect(elsewhere.view.getAllByRole('button')).toHaveLength(1)
   })
 
   it('stays out of the frame while there is no goal to show', async () => {
@@ -674,13 +288,33 @@ describe('the frame’s right column', () => {
     // The column closes from its own control.
     fireEvent.click(view.getByRole('button', { name: t('panel.close') }))
     await settle()
-    expect(model.isOverlayOpen()).toBe(false)
+    expect(model.getSnapshot().overlayOpen).toBe(false)
     // An overlay left open has no meaning once the frame grows enough to dock.
     model.setOverlay(true)
     await settle()
     again({ viewportWidth: DOCK_MIN_VIEWPORT })
-    expect(model.isOverlayOpen()).toBe(false)
+    expect(model.getSnapshot().overlayOpen).toBe(false)
     expect(view.getByText(t('panel.heading')).closest('[data-learning-column]')?.getAttribute('data-learning-column')).toBe('docked')
+  })
+
+  it('gives Escape to the column that covers the conversation, and the focus back to what opened it', async () => {
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    const { view, model, navigation } = await occupied(
+      snapshot({ goal: GOAL, state: 'waiting_for_action', recommendedAction: ACTION }), { viewportWidth: DOCK_MIN_VIEWPORT - 1 },
+    )
+    opener.focus()
+    act(() => { model.setOverlay(true) })
+    await settle()
+    // The focus went into the column, to its close control.
+    expect(document.activeElement).toBe(view.getByRole('button', { name: t('panel.close') }))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await settle()
+    expect(model.getSnapshot().overlayOpen).toBe(false)
+    expect(view.container.innerHTML).toBe('')
+    expect(navigation.hideColumn).toHaveBeenCalledOnce()
+    expect(document.activeElement).toBe(opener)
+    opener.remove()
   })
 
   it('keeps out of a frame that cannot show a column at all', async () => {
@@ -690,17 +324,15 @@ describe('the frame’s right column', () => {
     expect(navigation.showColumn).not.toHaveBeenCalled()
   })
 
-  it('tells the panel which conversation and which page are on screen', async () => {
-    // A conversation on screen: the column carries the way to finish the step ahead of its evidence.
-    const conversation = await occupied(snapshot({ goal: GOAL, state: 'action_in_progress', currentAction: STARTED }), {}, ON_SCREEN)
-    expect(conversation.view.getByRole('button', { name: t('panel.finishEarly') })).toBeTruthy()
-    expect(conversation.view.queryByRole('button', { name: t('panel.complete') })).toBeNull()
-    // The Today page on screen: it carries the decisions itself, so the column sends nobody anywhere.
+  it('leaves the path and the knowledge to the Goal page while that page is on screen', async () => {
+    const walked = snapshot({ ...IN_PROGRESS, state: 'action_in_progress', knowledge: [KNOWLEDGE] })
+    const beside = await occupied(walked, {}, ON_SCREEN)
+    expect(beside.view.getByRole('region', { name: t('panel.path') })).toBeTruthy()
+    expect(beside.view.getByRole('region', { name: t('panel.mastery') })).toBeTruthy()
     cleanup()
-    const page = await occupied(snapshot({ goal: GOAL, state: 'waiting_for_action', recommendedAction: ACTION }), {}, null, 'today')
-    // The page shows the step in its main column, so the column does not show it again.
-    expect(page.view.queryByRole('heading', { level: 3 })).toBeNull()
-    expect(page.view.queryByRole('button', { name: t('panel.goToday') })).toBeNull()
+    const onGoal = await occupied(walked, {}, null, 'goal')
+    expect(onGoal.view.queryByRole('region')).toBeNull()
+    expect(onGoal.view.getByRole('button', { name: new RegExp(GOAL.title) })).toBeTruthy()
   })
 })
 
@@ -721,11 +353,10 @@ describe('the recent-learning region', () => {
   /** The sidebar's region over a scripted backend, on a frame that can dock the status column unless told otherwise. */
   async function region(
     wide: boolean, state: ReturnType<typeof snapshot> = snapshot({ recentActions: rows }), onScreen: SessionId | null = null,
-    retained: { mainView?: number } = { mainView: 1 }, onConversation = true, dockable = true,
+    retained: { mainView?: number } = { mainView: 1 }, onConversation = true,
   ) {
     const b = bench()
     b.model.reportConversation(onConversation)
-    if (!dockable) b.model.reportDockable(false)
     const [feed] = b.follow(baseline(state))
     const view = show(RecentLearning, { ...common(b), ...scroller, ...frame(null, onScreen, retained), wide })
     await settle()
@@ -758,17 +389,234 @@ describe('the recent-learning region', () => {
     expect(navigation.openSession).toHaveBeenCalledWith('session-2')
   })
 
+  it('lets the learner pick conversations under the way into managing, and deletes them together after one confirmation', async () => {
+    const state = snapshot({ goal: GOAL, currentAction: STARTED, recentActions: rows })
+    const { view, learning, feed, navigation } = await region(true, state, rows[2]!.sessionId)
+    const manage = (): HTMLElement => view.getByRole('button', { name: t('recent.manage') })
+    const remove = (): HTMLElement => view.getByRole('button', { name: t('recent.deleteSelected') })
+    const pick = (): HTMLElement => view.getByRole('checkbox', { name: '补课：DataFrame 是什么' })
+    // The browser keeps the code written on the cards of two conversations.
+    localStorage.setItem('nstep.learning.code-draft.v1.session-2.call-9', 'print(1)')
+    localStorage.setItem('nstep.learning.code-draft.v1.session-3.call-9', 'print(2)')
+    // Managing turns every row into a checkbox that keeps saying how its step stands.
+    fireEvent.click(manage())
+    expect(view.getAllByRole('checkbox', { checked: false })).toHaveLength(7)
+    expect(view.queryByRole('list')?.querySelectorAll('button')).toHaveLength(0)
+    expect(within(view.getAllByRole('checkbox', { checked: false })[1]!.closest('li')!).getByText(t('status.completed'))).toBeTruthy()
+    // Nothing is picked: the deletion waits.
+    expect(remove().hasAttribute('disabled')).toBe(true)
+    fireEvent.click(pick())
+    expect((pick() as HTMLInputElement).checked).toBe(true)
+    expect(remove().hasAttribute('disabled')).toBe(false)
+    // A pick taken back leaves nothing picked.
+    fireEvent.click(pick())
+    expect((pick() as HTMLInputElement).checked).toBe(false)
+    expect(remove().hasAttribute('disabled')).toBe(true)
+    fireEvent.click(pick())
+    // Leaving gives the list back as it was, with nothing picked.
+    fireEvent.click(view.getByRole('button', { name: t('dialog.cancel') }))
+    expect(view.queryByRole('checkbox')).toBeNull()
+    fireEvent.click(manage())
+    expect(view.queryAllByRole('checkbox', { checked: true })).toHaveLength(0)
+    fireEvent.click(pick())
+    fireEvent.click(remove())
+    // The confirmation says what goes and what stays.
+    const dialog = view.getByRole('dialog')
+    expect(within(dialog).getByText(t('recent.deleteConfirmTitle'))).toBeTruthy()
+    expect(within(dialog).getByText(t('recent.deleteConfirmBody'))).toBeTruthy()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: t('dialog.cancel') }))
+    expect(view.queryByRole('dialog')).toBeNull()
+    expect(learning.deleteConversations).not.toHaveBeenCalled()
+    fireEvent.click(remove())
+    fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: t('recent.deleteConfirm') }))
+    await settle()
+    expect(learning.deleteConversations).toHaveBeenCalledTimes(1)
+    expect(learning.deleteConversations).toHaveBeenCalledWith(['row-2'])
+    // The code the browser kept for the cards of that conversation goes with it, and only that.
+    expect(localStorage.getItem('nstep.learning.code-draft.v1.session-2.call-9')).toBeNull()
+    expect(localStorage.getItem('nstep.learning.code-draft.v1.session-3.call-9')).toBe('print(2)')
+    localStorage.removeItem('nstep.learning.code-draft.v1.session-3.call-9')
+    // Out of managing; the conversation that was on screen was not the one deleted.
+    expect(view.queryByRole('checkbox')).toBeNull()
+    expect(manage()).toBeTruthy()
+    expect(navigation.selectPanel).not.toHaveBeenCalled()
+    // What the backend then lists has the conversation no more.
+    feed.push({ type: 'changed', state: { ...state, recentActions: rows.filter(row => row.id !== 'row-2') } })
+    await settle()
+    expect(view.queryByText('补课：DataFrame 是什么')).toBeNull()
+  })
+
+  it('closes the confirmation from its corner without deleting anything', async () => {
+    const { view, learning } = await region(true, snapshot({ recentActions: rows }), ON_SCREEN)
+    fireEvent.click(view.getByRole('button', { name: t('recent.manage') }))
+    fireEvent.click(view.getByRole('checkbox', { name: '练一道题' }))
+    fireEvent.click(view.getByRole('button', { name: t('recent.deleteSelected') }))
+    fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: t('dialog.close') }))
+    await settle()
+    expect(view.queryByText(t('recent.deleteConfirmBody'))).toBeNull()
+    expect(learning.deleteConversations).not.toHaveBeenCalled()
+    // Still managing, with the pick kept.
+    expect((view.getByRole('checkbox', { name: '练一道题' }) as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('keeps managing while the deletion is in flight and when it is refused, leaves a conversation deleted on screen, and stops managing an empty list', async () => {
+    const state = snapshot({ goal: GOAL, currentAction: STARTED, recentActions: rows })
+    const { view, learning, feed, navigation } = await region(true, state, SessionId('session-2'))
+    const manage = (): HTMLElement => view.getByRole('button', { name: t('recent.manage') })
+    const pick = (): HTMLElement => view.getByRole('checkbox', { name: '补课：DataFrame 是什么' })
+    fireEvent.click(manage())
+    fireEvent.click(pick())
+    let answer: (value: ReturnType<typeof refused>) => void = () => {}
+    learning.deleteConversations.mockImplementationOnce(() => new Promise<ReturnType<typeof refused>>((resolve) => { answer = resolve }))
+    fireEvent.click(view.getByRole('button', { name: t('recent.deleteSelected') }))
+    fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: t('recent.deleteConfirm') }))
+    await settle()
+    // While the request is in flight, nothing of the managing changes.
+    expect(pick().hasAttribute('disabled')).toBe(true)
+    expect(view.getAllByRole('button', { name: t('dialog.cancel') }).every(button => button.hasAttribute('disabled'))).toBe(true)
+    // Nor does it close from its corner or with Escape while the answer is out.
+    fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: t('dialog.close') }))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(view.getByRole('dialog')).toBeTruthy()
+    expect(view.getByText(t('recent.deleteConfirmBody'))).toBeTruthy()
+    await act(async () => { answer(refused('learning/conversation-in-hand', 'The conversation of the step in hand cannot be deleted.')) })
+    await settle()
+    // Refused: the confirmation stays and says why in the words of the page. The pick stays under it, to be tried
+    // again or left.
+    expect(view.getByRole('alert').textContent).toBe(t('recent.deleteInHand'))
+    expect(view.getByText(t('recent.deleteConfirmBody'))).toBeTruthy()
+    expect((pick() as HTMLInputElement).checked).toBe(true)
+    expect(navigation.selectPanel).not.toHaveBeenCalled()
+    fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: t('recent.deleteConfirm') }))
+    await settle()
+    expect(navigation.selectPanel).toHaveBeenCalledWith('today')
+    // What was deleted is said once to a reader of the list.
+    expect(view.getByText(t('recent.deleted', { n: 1 })).getAttribute('role')).toBe('status')
+    // The last conversations gone from the list, there is nothing left to manage: none comes back with the next.
+    fireEvent.click(manage())
+    feed.push({ type: 'changed', state: { ...state, recentActions: [] } })
+    await settle()
+    expect(view.queryByRole('checkbox')).toBeNull()
+    feed.push({ type: 'changed', state })
+    await settle()
+    expect(view.queryByRole('checkbox')).toBeNull()
+    expect(manage()).toBeTruthy()
+  })
+
+  it('words each refusal of a deletion where the learner reads it, and closes nothing on its own', async () => {
+    const { view, learning } = await region(true, snapshot({ recentActions: rows }), ON_SCREEN)
+    const manage = (): HTMLElement => view.getByRole('button', { name: t('recent.manage') })
+    const refusals: [object, string][] = [
+      [refused('learning/not-archived', 'The Harness registry is not mounted.'), t('recent.deleteKept', { kept: 0 })],
+      // How many stayed is the Host's to say.
+      [{
+        ok: false,
+        error: { code: 'learning/not-archived', message: 'The Harness could not archive 1 of 2 conversations.', details: { kept: 1, asked: 2 } },
+      }, t('recent.deleteKept', { kept: 1 })],
+      [refused('learning/no-action', 'There is no such step.'), t('recent.deleteGone')],
+      // A refusal the page has no words of its own for is said in the Host's.
+      [refused('learning/failed', 'The carrier is gone.'), t('recent.deleteFailed', { message: 'The carrier is gone.' })],
+    ]
+    for (const [answer, word] of refusals) {
+      fireEvent.click(manage())
+      fireEvent.click(view.getByRole('checkbox', { name: '练一道题' }))
+      fireEvent.click(view.getByRole('button', { name: t('recent.deleteSelected') }))
+      learning.deleteConversations.mockResolvedValueOnce(answer as never)
+      fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: t('recent.deleteConfirm') }))
+      await settle()
+      expect(view.getByRole('alert').textContent, word).toBe(word)
+      // The confirmation is the learner's to leave: refused, it stays and asks again.
+      expect(view.getByText(t('recent.deleteConfirmBody'))).toBeTruthy()
+      fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: t('dialog.cancel') }))
+      expect(view.queryByRole('alert')).toBeNull()
+      // Under it the pick is kept; managing goes on until the learner leaves it, and the focus comes back to where it began.
+      expect((view.getByRole('checkbox', { name: '练一道题' }) as HTMLInputElement).checked).toBe(true)
+      fireEvent.click(view.getByRole('button', { name: t('dialog.cancel') }))
+      expect(view.queryByRole('checkbox')).toBeNull()
+      expect(document.activeElement).toBe(manage())
+      // A confirmation opened again does not say the refusal that was before.
+      fireEvent.click(manage())
+      fireEvent.click(view.getByRole('checkbox', { name: '练一道题' }))
+      fireEvent.click(view.getByRole('button', { name: t('recent.deleteSelected') }))
+      expect(view.queryByRole('alert')).toBeNull()
+      fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: t('dialog.cancel') }))
+      fireEvent.click(view.getByRole('button', { name: t('dialog.cancel') }))
+    }
+    // Four refusals, each with the confirmation opened and left twice: under coverage on a busy machine this runs past the default.
+  }, 20_000)
+
+  it('words a request that rejects as a refusal too, where the learner reads it', async () => {
+    const { view, learning } = await region(true, snapshot({ recentActions: rows }), ON_SCREEN)
+    fireEvent.click(view.getByRole('button', { name: t('recent.manage') }))
+    fireEvent.click(view.getByRole('checkbox', { name: '练一道题' }))
+    fireEvent.click(view.getByRole('button', { name: t('recent.deleteSelected') }))
+    learning.deleteConversations.mockRejectedValueOnce(new Error('The page lost its adapter.'))
+    fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: t('recent.deleteConfirm') }))
+    await settle()
+    expect(view.getByRole('alert').textContent).toBe(t('recent.deleteFailed', { message: 'The page lost its adapter.' }))
+    // A rejection that is not an Error is said as it comes.
+    fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: t('dialog.cancel') }))
+    fireEvent.click(view.getByRole('button', { name: t('dialog.cancel') }))
+    fireEvent.click(view.getByRole('button', { name: t('recent.manage') }))
+    fireEvent.click(view.getByRole('checkbox', { name: '练一道题' }))
+    fireEvent.click(view.getByRole('button', { name: t('recent.deleteSelected') }))
+    learning.deleteConversations.mockRejectedValueOnce('the adapter is gone')
+    fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: t('recent.deleteConfirm') }))
+    await settle()
+    expect(view.getByRole('alert').textContent).toBe(t('recent.deleteFailed', { message: 'the adapter is gone' }))
+  })
+
+  it('gives the Escape of the confirmation back to the way to delete, and the focus with it', async () => {
+    const { view, learning } = await region(true, snapshot({ recentActions: rows }), ON_SCREEN)
+    fireEvent.click(view.getByRole('button', { name: t('recent.manage') }))
+    fireEvent.click(view.getByRole('checkbox', { name: '练一道题' }))
+    const remove = view.getByRole('button', { name: t('recent.deleteSelected') })
+    // The way to delete had the focus when it opened the confirmation, as it does when it is clicked.
+    remove.focus()
+    fireEvent.click(remove)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await settle()
+    expect(view.queryByRole('dialog')).toBeNull()
+    expect(learning.deleteConversations).not.toHaveBeenCalled()
+    // Still managing, with the pick kept, and the focus back where the confirmation was asked for.
+    expect((view.getByRole('checkbox', { name: '练一道题' }) as HTMLInputElement).checked).toBe(true)
+    expect(document.activeElement).toBe(remove)
+  })
+
+  it('says beside a conversation that a decision waits on the Today page, and is the way there', async () => {
+    const waiting = t('sidebar.waitingToday')
+    const beside = await region(true, snapshot({ ...IN_PROGRESS, gapFlags: [GAP] }), ON_SCREEN)
+    expect(beside.view.getByRole('button', { name: waiting }).getAttribute('data-waiting-today')).toBe('')
+    fireEvent.click(beside.view.getByRole('button', { name: waiting }))
+    expect(beside.navigation.selectPanel).toHaveBeenCalledWith('today')
+    // On the Today page the decision itself is on show: the card keeps quiet.
+    cleanup()
+    const onPage = await region(true, snapshot({ ...IN_PROGRESS, gapFlags: [GAP] }), null, { mainView: 1 }, false)
+    expect(onPage.view.queryByRole('button', { name: waiting })).toBeNull()
+    // A suggested pause waits there too; an answered gap, or nothing reported, says nothing.
+    cleanup()
+    const pausing = await region(true, snapshot({ ...IN_PROGRESS, pauseProposal: true }), ON_SCREEN)
+    expect(pausing.view.getByRole('button', { name: waiting })).toBeTruthy()
+    cleanup()
+    const answered = await region(true, snapshot({ ...IN_PROGRESS, gapFlags: [{ ...GAP, status: 'dismissed' }] }), ON_SCREEN)
+    expect(answered.view.queryByRole('button', { name: waiting })).toBeNull()
+    cleanup()
+    const quiet = await region(true, snapshot({ ...IN_PROGRESS, recentActions: [] }), ON_SCREEN)
+    expect(quiet.view.queryByRole('button', { name: waiting })).toBeNull()
+  })
+
   it('shows the goal the learner is on, and the step in hand where nothing else on screen says it', async () => {
-    // Beside the conversation of the step on hand the status column has the step and how far along it is: the card
-    // keeps to the goal.
+    // Beside the conversation of the step on hand nothing else on screen says the step and how far along it is: the
+    // status column keeps to the goal, the path, and the knowledge, so the card says it.
     const beside = await region(true, snapshot({
       ...IN_PROGRESS, state: 'action_in_progress', path: [pathItem(1, ACTION.title, 'in_progress')], recentActions: [],
     }), ON_SCREEN)
     const card = within(beside.view.getByText(t('sidebar.current')).parentElement!)
     expect(card.getByRole('button', { name: GOAL.title })).toBeTruthy()
-    expect(card.queryByText(`${t('sidebar.step', { n: 1 })} · ${t('type.learn')}`)).toBeNull()
-    expect(card.queryByText(t('step.covered', { done: 1, total: 2 }))).toBeNull()
-    expect(beside.view.container.querySelector('[style*="--step-progress"]')).toBeNull()
+    expect(card.getByText(`${t('sidebar.step', { n: 1 })} · ${t('type.learn')}`)).toBeTruthy()
+    expect(card.getByText(t('step.covered', { done: 1, total: 2 }))).toBeTruthy()
+    expect(beside.view.container.querySelector('[style*="--step-progress: 50%"]')).toBeTruthy()
     fireEvent.click(card.getByRole('button', { name: GOAL.title }))
     expect(beside.navigation.selectPanel).toHaveBeenCalledWith('goal')
     // On a page the main column has the step: the card keeps to the goal there too.
@@ -778,18 +626,18 @@ describe('the recent-learning region', () => {
     )
     const pageCard = within(onPage.view.getByText(t('sidebar.current')).parentElement!)
     expect(pageCard.queryByText(t('step.covered', { done: 1, total: 2 }))).toBeNull()
-    // On a frame too narrow for the column, the card is the one place that says how far along the step is: one of
-    // its two standards has evidence, so the line is half full, and says so.
+    // On a frame too narrow for the column the same is true: one of the step's two standards has evidence, so the
+    // line is half full, and says so.
     cleanup()
     const narrow = await region(
-      true, snapshot({ ...IN_PROGRESS, state: 'action_in_progress', recentActions: [] }), ON_SCREEN, { mainView: 1 }, true, false,
+      true, snapshot({ ...IN_PROGRESS, state: 'action_in_progress', recentActions: [] }), ON_SCREEN, { mainView: 1 },
     )
     const narrowCard = within(narrow.view.getByText(t('sidebar.current')).parentElement!)
     expect(narrowCard.getByText(`${t('sidebar.step', { n: 1 })} · ${t('type.learn')}`)).toBeTruthy()
     expect(narrowCard.getByText(t('step.covered', { done: 1, total: 2 }))).toBeTruthy()
     expect(narrow.view.container.querySelector('[style*="--step-progress: 50%"]')).toBeTruthy()
     expect(narrow.view.container.querySelector('[data-empty]')).toBeNull()
-    // Beside the conversation of another step the column shows that step, so the card says the one on hand again.
+    // Beside the conversation of another step the card still says the one on hand.
     cleanup()
     const earlier: LearningAction = {
       ...STARTED, id: 'row-9' as typeof ACTION.id, title: '更早的一步', status: 'completed', sessionId: SessionId('session-earlier'),
@@ -799,17 +647,22 @@ describe('the recent-learning region', () => {
     )
     const visitingCard = within(visiting.view.getByText(t('sidebar.current')).parentElement!)
     expect(visitingCard.getByText(t('step.covered', { done: 1, total: 2 }))).toBeTruthy()
+    // A step on a branch ends its line by saying so: the path in the status column shows a branch by indentation alone.
+    cleanup()
+    const branched = await region(true, snapshot({
+      ...IN_PROGRESS, state: 'branch_in_progress', currentAction: IN_BRANCH, branchStack: [BRANCH], evidence: [], recentActions: [],
+    }), ON_SCREEN, { mainView: 1 })
+    expect(within(branched.view.getByText(t('sidebar.current')).parentElement!)
+      .getByText(`${t('sidebar.step', { n: 2 })} · ${t('type.learn')} · ${t('panel.branchTag')}`)).toBeTruthy()
     // Before the first evidence, and for a step no standard was stored for, no line is drawn; the latter has no count to say either.
     cleanup()
     const bare = await region(true, snapshot({
       ...IN_PROGRESS, state: 'action_in_progress', currentAction: { ...STARTED, successCriteria: [] }, evidence: [], recentActions: [],
-    }), ON_SCREEN, { mainView: 1 }, true, false)
+    }), ON_SCREEN, { mainView: 1 })
     expect(bare.view.container.querySelector('[data-empty][style*="--step-progress: 0%"]')).toBeTruthy()
     expect(bare.view.queryByText(/\d \/ \d/)).toBeNull()
     cleanup()
-    const untouched = await region(true, snapshot({ ...IN_PROGRESS, state: 'action_in_progress', evidence: [], recentActions: [] }), ON_SCREEN, {
-      mainView: 1,
-    }, true, false)
+    const untouched = await region(true, snapshot({ ...IN_PROGRESS, state: 'action_in_progress', evidence: [], recentActions: [] }), ON_SCREEN)
     expect(untouched.view.getByText(t('step.covered', { done: 0, total: STARTED.successCriteria.length }))).toBeTruthy()
     expect(untouched.view.container.querySelector('[data-empty][style*="--step-progress: 0%"]')).toBeTruthy()
     // Before a step starts there is nothing to measure: the card says the next step is ready and draws no line.
@@ -828,8 +681,10 @@ describe('the recent-learning region', () => {
     expect(exploring.view.container.querySelector('[style*="--step-progress"]')).toBeNull()
     // A paused goal says so; a completed one has no line at all.
     cleanup()
-    // The column has the step, so the card says the goal and its pause, and nothing of the step.
-    const paused = await region(true, snapshot({ ...IN_PROGRESS, goal: { ...GOAL, status: 'paused' }, state: 'paused', recentActions: [] }))
+    // On a page the main column has the step, so the card says the goal and its pause, and nothing of the step.
+    const paused = await region(
+      true, snapshot({ ...IN_PROGRESS, goal: { ...GOAL, status: 'paused' }, state: 'paused', recentActions: [] }), null, { mainView: 1 }, false,
+    )
     const pausedCard = within(paused.view.getByText(t('sidebar.current')).parentElement!)
     expect(pausedCard.getByText(t('goal.status.paused'))).toBeTruthy()
     expect(pausedCard.queryByText(t('step.covered', { done: 1, total: 2 }))).toBeNull()
@@ -889,6 +744,8 @@ describe('the recent-learning region', () => {
     expect(icons.map(icon => icon.getAttribute('aria-current'))).toEqual([null, null, 'true', null])
     expect(icons.map(icon => icon.getAttribute('aria-label'))).toEqual(rows.slice(0, 4).map(row => t('recent.open', { title: row.title })))
     expect(view.queryByRole('heading')).toBeNull()
+    // The rail has no room for managing the conversations.
+    expect(view.queryByRole('button', { name: t('recent.manage') })).toBeNull()
     fireEvent.click(icons[3]!)
     expect(navigation.openSession).toHaveBeenCalledWith('session-4')
     // A session row that does not say it fills the main view marks no icon.
@@ -898,7 +755,9 @@ describe('the recent-learning region', () => {
     // Nor does the Today page, which covers the conversation without closing it.
     cleanup()
     const covered = await region(true, snapshot({ recentActions: rows }), ON_SCREEN, { mainView: 1 }, false)
-    expect(covered.view.getAllByRole('button').map(icon => icon.getAttribute('aria-current'))).toEqual(rows.map(() => null))
+    // The goal's name, each row, and the way into managing: none is the conversation on screen.
+    expect(covered.view.getAllByRole('button').map(icon => icon.getAttribute('aria-current')))
+      .toEqual([...rows.map(() => null), null])
   })
 })
 
@@ -927,6 +786,6 @@ describe('the control that opens the status column on a narrow frame', () => {
     b.model.reportDockable(false)
     await settle()
     fireEvent.click(view.getByRole('button', { name: t('panel.show') }))
-    expect(b.model.isOverlayOpen()).toBe(true)
+    expect(b.model.getSnapshot().overlayOpen).toBe(true)
   })
 })

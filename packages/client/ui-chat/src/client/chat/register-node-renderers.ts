@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import type { PresentationInjected } from '../contract/slots.ts'
 import type { ChatPresentationPolicy } from '../presentation-policy.ts'
 import { NS } from '../locale.ts'
 import { AssistantNodeView, type AssistantNodeInjected } from './AssistantNodeView.tsx'
@@ -17,7 +18,7 @@ import { TurnTriggerNodeView } from './TurnTriggerNodeView.tsx'
 
 /**
  * Register this package's business renderers behind the keyed Chat Node seat.
- * Renderers whose output depends on the work-details mode receive the policy
+ * Renderers whose output depends on the work-details mode or the copy set receive the policy
  * through their own registration; the seat and the other renderers do not.
  * @param ctx - owning UI Conversation context.
  * @param presentation - live presentation policy.
@@ -75,10 +76,13 @@ export function registerChatNodeRenderers(
     { name: 'conversation.chat.node', key: 'compaction', locale: NS }, CompactionNodeView))
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(
     { name: 'conversation.chat.node', key: 'inherited-history', locale: NS }, InheritedHistoryNodeView))
+  // A retry reason and a terminal failure follow the configured copy set.
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(
-    { name: 'conversation.chat.node', key: 'model-retry', locale: NS }, RetryNodeView))
+    { name: 'conversation.chat.node', key: 'model-retry', locale: NS, inject: (): PresentationInjected => ({ hooks: { presentation } }) },
+    RetryNodeView))
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(
-    { name: 'conversation.chat.node', key: 'turn-error', locale: NS }, TurnErrorNodeView))
+    { name: 'conversation.chat.node', key: 'turn-error', locale: NS, inject: (): PresentationInjected => ({ hooks: { presentation } }) },
+    TurnErrorNodeView))
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(
     { name: 'conversation.chat.node', key: 'turn-max-tokens', locale: NS }, TurnMaxTokensNodeView))
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(

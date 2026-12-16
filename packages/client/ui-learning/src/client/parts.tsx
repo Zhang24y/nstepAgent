@@ -3,17 +3,19 @@
  * learning path, knowledge, a failed request, and the loading skeleton. Presentation only: every
  * value arrives through props, and nothing here subscribes.
  */
-import { useMemo } from 'react'
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconCheckOutlineRegular, IconCloseOutlineRegular, MarkdownText, StateDot, Tag, type TagTone, type MarkdownLabels,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  LearningActionStatus, LearningActionType, LearningEvidence, LearningKnowledgeItem, LearningMastery, LearningPathItem,
+  LearningAction, LearningActionStatus, LearningActionType, LearningEvidence, LearningKnowledgeItem, LearningMastery, LearningPathItem,
+  LearningSnapshot,
 } from '@deepseek-ai/dsh-learning/types'
 import type { LearningKey } from './locales.ts'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { isRich, item, line } from './present.ts'
 import css from './shared.module.css'
 
@@ -110,6 +112,17 @@ export function pathStateOf(item: LearningPathItem): PathState {
     case 'paused': return 'paused'
     case 'replaced': return 'skipped'
   }
+}
+
+/**
+ * How deep the branch a step lies in is: null on the mainline, and for a branch the goal no longer lists.
+ * @param snapshot - the learning state.
+ * @param action - the step.
+ * @returns the depth of the step's branch, or null.
+ */
+export function branchDepthOf(snapshot: LearningSnapshot, action: LearningAction): number | null {
+  if (action.branchId === null) return null
+  return snapshot.branchStack.find(branch => branch.id === action.branchId)?.depth ?? null
 }
 
 /**
@@ -229,6 +242,59 @@ export function Working({ text }: { text: string }): ReactNode {
   )
 }
 
+/** Full-width marks that keep their blank half after them, as a comma or a closing bracket does. */
+const ROOM_AFTER = /[，。、；：！？）」』》】〉〕］｝・]$/u
+
+/** Full-width marks that keep their blank half before them, as an opening bracket or quotation does. */
+const ROOM_BEFORE = /^[（「『《【〈〔［｛・]/u
+
+/**
+ * Mark each run of inline code with the full-width mark beside it, for the stylesheet: the mark carries a blank
+ * half of its own on that side, so the code's box keeps less there. CSS cannot read a text node, which is why the
+ * mark is read here and written to the code element.
+ * @param root - the laid-out Markdown.
+ */
+function markCodeBesideMarks(root: HTMLDivElement | null): void {
+  /* v8 ignore next -- the root is mounted before the effect that reads it can run */
+  if (root === null) return
+  const range = root.ownerDocument.createRange()
+  for (const code of root.querySelectorAll('code')) {
+    // A code block stands on lines of its own: no mark sits beside it.
+    if (code.closest('pre') !== null) continue
+    range.selectNodeContents(root)
+    range.setEnd(code, 0)
+    code.toggleAttribute('data-cjk-before', ROOM_AFTER.test(range.toString()))
+    range.setStartAfter(code)
+    range.setEnd(root, root.childNodes.length)
+    code.toggleAttribute('data-cjk-after', ROOM_BEFORE.test(range.toString()))
+  }
+}
+
+/**
+ * Markdown the model wrote, as a learning surface lays it out. Each run of inline code beside a full-width mark is
+ * marked with the side the mark is on.
+ * @param props.text - the text as the model wrote it.
+ * @param props.labels - the labels of the Markdown: a code block's copy control and its footnotes.
+ * @param props.className - the class of the surface it sits on.
+ * @param props.id - what a control names the text by, where one does.
+ * @returns the text as the learner reads it.
+ */
+export function LearningMarkdown({ text, labels, className, id }: {
+  text: string
+  labels: MarkdownLabels
+  className?: string | undefined
+  id?: string | undefined
+}): ReactNode {
+  const root = useRef<HTMLDivElement>(null)
+  // Before the first paint: the marks change how wide a code box is, and no box is read at one width and then another.
+  useLayoutEffect(() => { markCodeBesideMarks(root.current) }, [text])
+  return (
+    <div ref={root} className={className} id={id} data-learning-prose="">
+      <MarkdownText text={text} labels={labels} />
+    </div>
+  )
+}
+
 /**
  * A text the model wrote in more than plain words — a list, emphasis, code, several lines — laid out as
  * it was written; a plain sentence stays one.
@@ -242,7 +308,7 @@ export function Prose({ text, className, t }: { text: string; className?: string
     code: { copyLabel: t('card.copy'), copiedLabel: t('card.copied') }, footnotes: t('card.footnotes'),
   }), [t])
   return isRich(text)
-    ? <div className={clsx(css.prose, className)} data-learning-prose=""><MarkdownText text={text} labels={labels} /></div>
+    ? <LearningMarkdown text={text} labels={labels} className={clsx(css.prose, className)} />
     : <p className={clsx(css.plain, className)}>{line(text)}</p>
 }
 
@@ -281,18 +347,18 @@ export function UnavailableCard({ title, body, retryLabel, onRetry }: {
  * @param props.covered - indexes with passing evidence.
  * @param props.coveredLabel - accessible name of a covered criterion.
  * @param props.pendingLabel - accessible name of a criterion without evidence.
- * @param props.density - `panel` sets the list in the smaller type of the status column.
  * @returns the criteria as a list.
  */
-export function CriteriaList({ criteria, covered, coveredLabel, pendingLabel, density = 'page' }: {
+export function CriteriaList({ criteria, covered, coveredLabel, pendingLabel }: {
   criteria: readonly string[]
   covered: ReadonlySet<number>
   coveredLabel: string
   pendingLabel: string
-  density?: 'page' | 'panel'
 }): ReactNode {
+  // A step with no standard lists none: an empty list would say there is one to read.
+  if (criteria.length === 0) return null
   return (
-    <ul className={css.list} data-density={density}>
+    <ul className={css.list}>
       {criteria.map((criterion, index) => {
         const done = covered.has(index)
         return (
@@ -310,37 +376,53 @@ export function CriteriaList({ criteria, covered, coveredLabel, pendingLabel, de
 }
 
 /**
- * The learning path, earliest rows first, indented by branch depth.
+ * The learning path, earliest rows first. Every row begins at one line: the first of the steps that lie one after
+ * another in a branch names the branch before its dot. An indentation alone was read as a row out of line.
  * @param props.items - every step of the goal in proposal order.
  * @param props.limit - show only the last rows when the path is longer.
- * @param props.emptyLabel - what to say when no step exists.
+ * @param props.emptyLabel - what to say when no step exists; with none, nothing is shown for it.
  * @param props.t - the namespace translate seat.
  * @returns the path as a list.
  */
-export function PathList({ items, limit, emptyLabel, t }: {
+export function PathList({ items, limit, emptyLabel, onOpen, t }: {
   items: readonly LearningPathItem[]
   limit?: number
-  emptyLabel: string
+  emptyLabel?: string | undefined
+  /** Open the conversation of a step that kept one; the rows are read only where no way to open one is given. */
+  onOpen?: ((sessionId: SessionId) => void) | undefined
   t: LearningT
 }): ReactNode {
-  if (items.length === 0) return <p className={css.muted}>{emptyLabel}</p>
+  if (items.length === 0) return emptyLabel === undefined ? null : <p className={css.muted}>{emptyLabel}</p>
   const hidden = limit !== undefined && items.length > limit ? items.length - limit : 0
   const shown = hidden > 0 ? items.slice(hidden) : items
   return (
     <>
       {hidden > 0 && <p className={css.muted}>{t('path.more', { n: hidden })}</p>}
       <ol className={css.path}>
-        {shown.map((row) => {
+        {shown.map((row, index) => {
           const state = pathStateOf(row)
+          // A step whose conversation is kept opens it from its title.
+          const conversation = row.sessionId
+          const opens = onOpen === undefined || conversation === null ? null : () => { onOpen(conversation) }
+          // The step where a branch begins names it; the steps that follow in the same branch are known for its.
+          const begins = row.branchId !== null && shown[index - 1]?.branchId !== row.branchId
           return (
             <li
               key={row.actionId}
               className={css.pathItem}
               data-state={state}
-              style={{ '--path-depth': row.depth } as CSSProperties}
+              data-open={opens === null ? undefined : ''}
+              data-branch={row.branchId === null ? undefined : ''}
             >
+              {begins && <span className={css.pathBranch} data-branch-mark="">{t('panel.branchTag')}</span>}
               <span className={css.pathDot} aria-hidden="true" />
-              <span className={css.pathTitle}>{item(row.title)}</span>
+              {opens === null
+                ? <span className={css.pathTitle}>{item(row.title)}</span>
+                : (
+                  <button type="button" className={css.pathTitle} title={t('recent.open', { title: item(row.title) })} onClick={opens}>
+                    {item(row.title)}
+                  </button>
+                )}
               <span className={css.pathState}>{t(PATH_STATE_KEY[state])}</span>
             </li>
           )
@@ -354,7 +436,7 @@ export function PathList({ items, limit, emptyLabel, t }: {
  * Knowledge items and how well each is mastered, the most established first.
  * @param props.items - the goal's knowledge.
  * @param props.limit - show only the first items; the surface says how many more there are.
- * @param props.emptyLabel - what to say when nothing is recorded.
+ * @param props.emptyLabel - what to say when nothing is recorded; with none, nothing is shown for it.
  * @param props.describe - show each item's description under its name.
  * @param props.t - the namespace translate seat.
  * @returns the knowledge as a list.
@@ -362,13 +444,13 @@ export function PathList({ items, limit, emptyLabel, t }: {
 export function KnowledgeList({ items, limit, emptyLabel, describe = false, t }: {
   items: readonly LearningKnowledgeItem[]
   limit?: number | undefined
-  emptyLabel: string
+  emptyLabel?: string | undefined
   describe?: boolean
   t: LearningT
 }): ReactNode {
   // The store lists knowledge by name; a learner reads it by how it stands.
   const standing = byStanding(items)
-  if (standing.length === 0) return <p className={css.muted}>{emptyLabel}</p>
+  if (standing.length === 0) return emptyLabel === undefined ? null : <p className={css.muted}>{emptyLabel}</p>
   const shown = limit === undefined ? standing : standing.slice(0, limit)
   return (
     <ul className={css.list}>

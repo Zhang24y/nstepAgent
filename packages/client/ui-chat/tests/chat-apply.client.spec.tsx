@@ -26,7 +26,8 @@ import {
   apply as applyChat, EMPTY_CHAT_SNAPSHOT, inject as injectChat,
 } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {
-  ChatFlowInjected, ChatNodeInjected, ChatSnapshot, TranscriptViewRowInjected, UseChatNodeTurnData, UseDisclosure,
+  ChatFlowDataInjected, ChatFlowInjected, ChatNodeInjected, ChatSnapshot, PresentationInjected, TranscriptViewRowInjected,
+  UseChatNodeTurnData, UseDisclosure,
 } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { QuotaNoticeInjected } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { CHAT_SETTINGS_NAMESPACE, type ChatSettings } from '../src/chat-settings.ts'
@@ -114,7 +115,7 @@ describe('Chat apply wiring', () => {
     expect(entry).not.toHaveProperty('UserContent')
   })
 
-  it('registers the frame-wide quota notice host and keeps the failure row injection-free', async () => {
+  it('registers the frame-wide quota notice host and keeps the failure rows free of notices and chain children', async () => {
     const b = await bench()
     try {
       const host = b.runtime.slots.entries('shell.overlay').find(entry => entry.options.id === 'chat.quota-notice')
@@ -128,13 +129,43 @@ describe('Chat apply wiring', () => {
       expect(notice.getSnapshot()).toBeNull()
       ;(face.dismissNotice as QuotaNoticeInjected['dismissNotice'])()
       expect(notice.getSnapshot()).toBeNull()
-      // The turn-error row carries neither a transient notice nor a chain child.
-      const row = b.runtime.slots.entries('conversation.chat.node').find(entry => entry.options.key === 'turn-error')!
-      expect(row.inject).toBeUndefined()
-      expect(row.children).toBeUndefined()
+      // Each failure row receives the presentation policy and nothing else: neither a transient notice nor a chain child.
+      for (const key of ['turn-error', 'model-retry']) {
+        const row = b.runtime.slots.entries('conversation.chat.node').find(entry => entry.options.key === key)!
+        const rowInject = row.inject as (() => PresentationInjected) | undefined
+        if (rowInject === undefined) throw new Error(`ui-chat did not inject the presentation into the ${key} row`)
+        const face = rowInject()
+        expect(Object.keys(face)).toEqual(['hooks'])
+        expect(Object.keys(face.hooks)).toEqual(['presentation'])
+        expect(face.hooks.presentation.getSnapshot().wording).toBe('default')
+        expect(row.children).toBeUndefined()
+      }
     } finally {
       await b.runtime.dispose()
     }
+  })
+
+  it('feeds the Host copy set to the running status and to both failure rows', async () => {
+    const b = await bench()
+    onTestFinished(() => b.runtime.dispose())
+    await b.runtime.sessions.add({ id: SID })
+    using _reference = b.runtime.sessions.retain(SID)
+    const flow = b.runtime.slots.entries('conversation.chat.flow')[0]
+    const flowInject = flow?.inject as ((sessionId: SessionId) => ChatFlowDataInjected) | undefined
+    if (flowInject === undefined) throw new Error('ui-chat did not inject the presentation into its flow')
+    const running = flowInject(SID).hooks.presentation
+    const failureRows = ['turn-error', 'model-retry'].map((key) => {
+      const row = b.runtime.slots.entries('conversation.chat.node').find(entry => entry.options.key === key)!
+      const rowInject = row.inject as (() => PresentationInjected) | undefined
+      if (rowInject === undefined) throw new Error(`ui-chat did not inject the presentation into the ${key} row`)
+      return rowInject().hooks.presentation
+    })
+    expect(running.getSnapshot().wording).toBe('default')
+    expect(failureRows).toEqual([running, running])
+    b.chatSettings.publish({ status: 'ready', value: { wording: 'learner' }, revision: 1, writable: true })
+    expect(running.getSnapshot().wording).toBe('learner')
+    // A deployment sets the copy set: adopting it never writes it back.
+    expect(b.chatSettings.set).not.toHaveBeenCalled()
   })
 
   it('contributes Chat View, node renderers, and stats', async () => {

@@ -93,10 +93,12 @@ export class InputHub implements SessionInputResolver {
   /**
    * @param ctx - client root context (services resolved lazily per call — boot order stays free).
    * @param t - conversation-namespace translate thunk (reads the active locale at call time).
+   * @param queuedRowDelayMs - reads the configured settle time for a queue row no composer submitted; each new shell reads it.
    */
   constructor(
     private readonly rootCtx: Context,
     private readonly t: TranslateNS<'conversation'>,
+    private readonly queuedRowDelayMs: () => number,
   ) {
     // An unloading page discards the attachments of every draft that holds its Session.
     rootCtx.effect(() => {
@@ -153,6 +155,7 @@ export class InputHub implements SessionInputResolver {
       inputTriggers: () => this.controller(actx),
       popup: () => this.popup(actx),
       inbox: session.projections.faceOf('inbox') as ObservableSnapshot<InboxState | undefined>,
+      queuedRowDelayMs: this.queuedRowDelayMs(),
       events: binding.eventSource,
       defaultSink: (text, attachmentIds, mode, signal, accept) => this.sink(session, text, attachmentIds, mode, signal, accept),
       quoteRemoveLabel: () => this.t('quote.remove'),

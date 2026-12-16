@@ -53,6 +53,7 @@
   color: var(--dsw-alias-label-primary);
   text-align: left;
   overflow-wrap: anywhere;
+  word-break: auto-phrase;
   cursor: pointer;
 }
 
@@ -62,6 +63,29 @@
 }
 
 .currentTitle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+/* What waits on the Today page, said beside a conversation as a line that is the way there. */
+.currentWaiting {
+  align-self: flex-start;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: var(--dsw-font-s-14);
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--dsw-alias-brand-primary);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.currentWaiting:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
   border-radius: var(--dsw-radius-xs);
@@ -113,11 +137,54 @@
 }
 
 .heading {
-  margin: 12px 0 4px;
+  margin: 0;
   padding: 0 calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 3px));
   font: var(--dsw-font-xxs-strong-12);
   letter-spacing: 0.04em;
   color: var(--dsw-alias-label-secondary);
+}
+
+/* The list's heading, and at its right end the way into managing the conversations. */
+.headingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+
+/* While managing, a row is a checkbox with the step's title, and how it stands and when under it. */
+.pick {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 6px calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 3px));
+  border-radius: var(--dsw-radius-md);
+}
+
+.manageBar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 0 calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 3px));
+}
+
+.confirmBody {
+  margin: 0;
+  font: var(--dsw-font-s-14);
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+}
+
+/* Why the deletion was refused, said under what the confirmation was to delete. */
+.refusal {
+  margin: 8px 0 0;
+  font: var(--dsw-font-s-14);
+  font-weight: 500;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
 }
 
 .list {
@@ -205,17 +272,21 @@
 }
 
 .row[data-state='in_progress'] .rowState::before,
-.row[data-state='awaiting_verification'] .rowState::before {
+.row[data-state='awaiting_verification'] .rowState::before,
+.pick[data-state='in_progress'] .rowState::before,
+.pick[data-state='awaiting_verification'] .rowState::before {
   border: 0;
   background: var(--dsw-alias-brand-primary);
 }
 
-.row[data-state='completed'] .rowState::before {
+.row[data-state='completed'] .rowState::before,
+.pick[data-state='completed'] .rowState::before {
   border: 0;
   background: var(--dsw-alias-state-success-primary);
 }
 
-.row[data-state='recommended'] .rowState::before {
+.row[data-state='recommended'] .rowState::before,
+.pick[data-state='recommended'] .rowState::before {
   border-style: solid;
   border-color: var(--dsw-alias-brand-primary);
 }

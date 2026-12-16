@@ -1,4 +1,4 @@
-/* A step as the Today page and the status column show it, and the sizes a waiting step comes in.
+/* A step as the Today page, the Goal page, and the end of a conversation show it, and the sizes a waiting step comes in.
    Tokens only, on the 4/8 grid. */
 
 /* ---- one step: what it has the learner do, what counts as done, how big it is ---- */
@@ -30,6 +30,8 @@
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
+  /* A title breaks between phrases where the browser knows them (Japanese today), not inside one. */
+  word-break: auto-phrase;
 }
 
 .summary {
@@ -132,61 +134,6 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* The status column has less room and sits beside a conversation: the same step in a smaller type, and
-   without the things the step has the learner do, which the conversation's cards say as they come. */
-.facts[data-density='panel'] {
-  gap: 8px;
-}
-
-/* The column sets no label apart by its letter spacing: its text lines all start on one axis and read as one voice. */
-.facts[data-density='panel'] .eyebrow {
-  gap: 6px;
-  margin-bottom: 0;
-  letter-spacing: 0;
-}
-
-.facts[data-density='panel'] .title {
-  font: var(--dsw-font-s-14);
-  line-height: 20px;
-}
-
-/* The column: how many standards have evidence on one line, and the standards themselves behind a disclosure,
-   so that the column reads at a glance and is read into only when the learner asks. */
-.standards {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  width: 100%;
-  min-width: 0;
-}
-
-.progress {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  margin: 4px 0 0;
-}
-
-.progress .bar {
-  flex: 1 1 auto;
-}
-
-/* The disclosure's title starts where every line of the column starts: its 16px leading box and 6px gap sit 2px into the gutter. */
-.disclose {
-  width: 100%;
-  margin-left: -2px;
-}
-
-.disclose > ul {
-  padding: 8px 0 0;
-}
-
-.facts[data-density='panel'] .summary {
-  font: var(--dsw-font-xs-13);
-  line-height: 20px;
-}
-
 /* ---- the sizes a waiting step comes in ---- */
 
 /* Above the cards: the branch the step lies in, when it lies in one, and the choice's own heading. */
@@ -199,7 +146,7 @@
   padding: 0 4px;
 }
 
-/* On the Today page the choice is the page's subject; in the status column it is a group's name. */
+/* On the Today page the choice is the page's subject; at the end of a conversation it is a group's name. */
 .cards:not([data-rows]) > .choicesHeading {
   font: var(--dsw-font-m-18);
   font-weight: 500;
@@ -318,6 +265,7 @@
   font-weight: 500;
   line-height: 22px;
   overflow-wrap: anywhere;
+  word-break: auto-phrase;
 }
 
 .cardSummary {
@@ -401,7 +349,7 @@
   overflow-wrap: anywhere;
 }
 
-/* In the status column: one row per size; the row is the control that starts it. */
+/* At the end of a conversation: one row per size; the row is the control that starts it. */
 .rows {
   list-style: none;
   margin: 0;
@@ -500,6 +448,7 @@
 
 .rowTitle {
   text-wrap: balance;
+  word-break: auto-phrase;
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -517,6 +466,7 @@
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
   text-wrap: balance;
+  word-break: auto-phrase;
 }
 
 /* The one sentence of a size, where sizes share their title: a sentence, not set as a title. */

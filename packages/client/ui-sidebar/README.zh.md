@@ -61,6 +61,8 @@ root 作用域的 `sidebar.session.action` HOC slot 包裹新建会话按钮及�
 
 在 `html[data-platform='darwin']`（仅由桌面 preload 设置）下，展开的侧边栏列顶部有一条 52px 的顶部条：避开 hiddenInset 红绿灯并承载收起按钮；顶部条与其下的 logo 行各自打上 `data-window-drag`，于是每行自己的盒子就是窗口的拖拽区（唯一的 darwin drag 规则由 ui-web base.css 声明），因此品牌 wordmark 在 macOS 上不再是 New Session 快捷入口——专用的 New Session 按钮保留该操作；收起时整列隐藏而非保留轨道。本包向框架的 `shell.leading` 窗口 chrome 座（ui-layout）注册 `HeaderLeadingControls`——打开侧边栏与 New Session 两个控件，由框架仅在列隐藏时挂载于红绿灯旁，覆盖所有主面板。新建会话按钮底色和底部滚动渐隐随原生全屏状态变化进行过渡；减少动态效果时禁用这些过渡。[Desktop 参考](../../../apps/desktop/README.zh.md)负责窗口集成。
 
+默认情况下，隐藏的列仍挂着自己的开关和轨道上的控件：被零宽的列裁掉后留在窗口之外，却仍在 Tab 顺序里。volatile Config 字段 `hiddenCollapsed`（默认 `false`）让外壳在框架把列收成什么都没有时（已收起、不是抽屉、宽度为 0）离开页面：不渲染自己的开关——座位上的打开按钮是唯一的控件——根元素打上 `inert`，隐藏的内容不再获得焦点；列在焦点下收起时，焦点移到座位上的打开按钮。显示着的轨道（Web）和关着的抽屉不受影响。nstep profile 打开了它（`packages/bundle/nstep-app/cordis.patch.yml`）。
+
 ### 滚动条
 
 栏内的滚动条是一种指针可供性：只要指针不在栏内，外壳就把滚动条间接层重新绑定为 `transparent`，因此没人指向的列表不会带着滚动条。指针离开后，滑块先保留 500ms，再在 200ms 内线性淡出；淡出结束前指针返回会立即重新显示滑块，减弱动态效果时保留延迟但不淡出。是否在栏内按栏的矩形范围判定，对每次到达该栏的指针移动都会判定，因此指针位于固定定位的设置面板或栏外的 portal 菜单上时，同样算作在栏外。避免行位移的空间预留属于滚动区域本身（ui-workspace），所以显示滑块不会引起重排。

@@ -1,7 +1,6 @@
-/* The learning status column: a header, then one scrolling body of flat blocks that opens on the goal and the
-   step and ends with where the learner stands. Every line of text starts on one axis, 20px in; a hairline sets
-   one block from the next; nothing is framed inside the column, so the column reads as one surface.
-   Tokens only. */
+/* The learning status column: a header, then one scrolling body of three flat blocks — the goal, the steps walked,
+   the knowledge. Every line of text starts on one axis, 20px in; a hairline sets one block from the next; nothing is
+   framed inside the column, so the column reads as one surface. Tokens only. */
 
 .panel {
   position: relative;
@@ -53,12 +52,9 @@
   flex-direction: column;
 }
 
-/* One flat block: the goal, the step, the sizes of the next one, or where the learner stands. Its text starts
-   20px in, as the heading above does; a hairline sets it from the block before it. What it holds takes its whole
-   width: the sizes of a step size themselves as a container, and would collapse with nothing to fill. */
-.block,
-.group,
-.step {
+/* One flat block: the steps walked, or the knowledge. Its text starts 20px in, as the heading above does; a
+   hairline sets it from the block before it. */
+.group {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -68,12 +64,12 @@
   border-top: 0.5px solid var(--dsw-alias-border-l1);
 }
 
-.body > :is(.block, .group, .step):first-child,
+.body > .group:first-child,
 .body > .goal:first-child {
   border-top: 0;
 }
 
-/* The goal the step on screen works towards: its name, then how far the learner has come. */
+/* The goal the steps work towards, in one line: its name, then how far the learner has come. */
 .goal {
   display: flex;
   flex-direction: column;
@@ -125,6 +121,7 @@
   line-height: 20px;
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
+  word-break: auto-phrase;
 }
 
 .goalMeta {
@@ -134,47 +131,6 @@
   font: var(--dsw-font-xxs-12);
   line-height: 18px;
   color: var(--dsw-alias-label-secondary);
-}
-
-/* A line the column says on its own: that no step is in progress, or where the answers of a verification go. */
-.body > :is(.text, .muted, .finished) {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 16px 20px;
-  border-top: 0.5px solid var(--dsw-alias-border-l1);
-}
-
-.body > :is(.text, .muted):first-child {
-  border-top: 0;
-}
-
-.finished {
-  margin: 0;
-  padding: 16px 20px;
-}
-
-/* A branch the step lies in: said once, on a surface of its own, beside a brand edge. */
-.branch {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  box-sizing: border-box;
-  margin: 0 4px 0 1px;
-  padding: 12px 16px;
-  border-left: 3px solid var(--dsw-alias-brand-primary);
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-layer-2);
-  /* The elevated surface of this sheet: whatever scrolls in it takes the l2 pair (ui-theme scrollbar.css). */
-  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
-  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
-}
-
-/* What an agent proposed, on cards above the rest: raised off the column, their text on the column's axis. */
-.raised {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 12px 4px 4px;
 }
 
 .text {
@@ -191,45 +147,4 @@
   line-height: 18px;
   color: var(--dsw-alias-label-secondary);
   overflow-wrap: anywhere;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-/* The column glows when the next step that was being decided lands in it, and each time the conversation sends the
-   learner across to it, the way the frame's own right column draws the eye to what it holds: the frame's flash color,
-   held a moment and then let go. Only the opacity moves. */
-.panel[data-flash]::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  pointer-events: none;
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--dsw-specific-sidebar-right-flash) 48%, transparent),
-    inset 0 2px 4px 0 color-mix(in srgb, var(--dsw-specific-sidebar-right-flash) 16%, transparent),
-    inset 0 0 10px 0 color-mix(in srgb, var(--dsw-specific-sidebar-right-flash) 10%, transparent);
-  animation: column-flash calc(var(--ds-transition-duration-slow) * 2) var(--ds-ease-in-out) both;
-}
-
-@keyframes column-flash {
-  0%,
-  30% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .panel[data-flash]::after {
-    opacity: 0;
-    animation: none;
-  }
 }

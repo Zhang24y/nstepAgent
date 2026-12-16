@@ -20,10 +20,35 @@ describe('ui-conversation host', () => {
     const { fiber } = configuration
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
       busyEnter: DEFAULT_BUSY_ENTER_BEHAVIOR, maxConcurrentFileUploads: 2, contextMeter: true, attachments: true,
+      queuedRowDelayMs: 0,
     })
     await configuration.update({ busyEnter: 'steer' })
-    expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({ busyEnter: 'steer', maxConcurrentFileUploads: 2, contextMeter: true, attachments: true })
+    expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
+      busyEnter: 'steer', maxConcurrentFileUploads: 2, contextMeter: true, attachments: true, queuedRowDelayMs: 0,
+    })
     await expect(configuration.update({ busyEnter: 'invalid' })).rejects.toThrow()
+    await fiber.dispose()
+  })
+
+  it('shows every queued row at once by default and bounds the settle time of an unsubmitted row', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    const configuration = await liveConfig(ctx, HostPlugin)
+    const { fiber } = configuration
+    expect(plainConfig(fiber.effectiveConfig)).toMatchObject({ queuedRowDelayMs: 0 })
+    for (const delay of [400, 5_000]) {
+      await configuration.update({ queuedRowDelayMs: delay })
+      expect(plainConfig(fiber.effectiveConfig)).toMatchObject({ queuedRowDelayMs: delay })
+    }
+    for (const delay of [5_001, -1, 1.5, '400']) {
+      await expect(configuration.update({ queuedRowDelayMs: delay })).rejects.toThrow()
+    }
+    // A refused update leaves the last value; a cleared one returns to the default.
+    expect(plainConfig(fiber.effectiveConfig)).toMatchObject({ queuedRowDelayMs: 5_000 })
+    await configuration.update({ queuedRowDelayMs: null })
+    expect(plainConfig(fiber.effectiveConfig)).toMatchObject({ queuedRowDelayMs: 0 })
     await fiber.dispose()
   })
 })

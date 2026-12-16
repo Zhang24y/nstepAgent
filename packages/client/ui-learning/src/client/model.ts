@@ -18,11 +18,12 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {
-  CardId, CompleteResult, GapFlagId, LearningBaselineFrame, LearningCardAnswer, LearningChangedFrame, LearningExport, LearningFrame,
-  LearningPreferences, LearningSnapshot, LearningStepSize,
+  ActionId, CardId, CompleteResult, GapFlagId, LearningBaselineFrame, LearningCardAnswer, LearningChangedFrame, LearningExport,
+  LearningFrame, LearningGoalHistory, LearningPreferences, LearningSnapshot, LearningStepSize,
 } from '@deepseek-ai/dsh-learning/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { CardBoard } from './card-board.ts'
+import { forgetCodeDrafts, forgetCodeDraftsOf, storedCodeDrafts } from './code-drafts.ts'
 import { GOAL_PANEL, TODAY_PANEL } from './panels.ts'
 import { line } from './present.ts'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
@@ -30,8 +31,21 @@ import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 /** Whether the learning state on screen follows the backend. */
 export type LearningConnection = 'connecting' | 'live' | 'offline'
 
+/** The Remote namespace as far as the finished goals go: the read is optional, as a Host built before it has none. */
+interface PastGoalsSource {
+  pastGoals?(): Promise<RemoteResult<LearningGoalHistory[]>>
+}
+
 /** A request that failed, as the pages word it. */
 export interface LearningNotice {
+  readonly message: string
+}
+
+/** Why the Host did not forget the conversations it was asked to: the code of its refusal, how many it kept, and its own words. */
+export interface DeletionRefusal {
+  readonly code: string
+  /** How many conversations stayed listed. */
+  readonly kept: number
   readonly message: string
 }
 
@@ -50,8 +64,6 @@ export interface LearningView {
   readonly overlayOpen: boolean
   /** Whether a conversation fills the main column, as against the Today page and the Goal page. */
   readonly onConversation: boolean
-  /** How many times the learner asked for the way to the sizes of the next step on show in the column; the column answers each. */
-  readonly nextStepCall: number
 }
 
 /** How the frame shows the learning status column. */
@@ -87,7 +99,7 @@ const CARRIER_LOST: RemoteStreamCarrierFailure['code'] = 'gateway/carrier-lost'
 export class LearningModel implements HostObservable<LearningView> {
   private view: LearningView = {
     connection: 'connecting', snapshot: null, pending: 0, notice: null, dockable: true, overlayOpen: false,
-    onConversation: false, nextStepCall: 0,
+    onConversation: false,
   }
   private readonly listeners = new Set<() => void>()
   private control: RemoteSnapshotStream<LearningBaselineFrame, LearningChangedFrame> | null = null
@@ -98,6 +110,8 @@ export class LearningModel implements HostObservable<LearningView> {
   private openSettings: ((sectionId?: string) => void) | null = null
   /** The cards of each conversation that showed one, by conversation. */
   private readonly boards = new Map<SessionId, CardBoard>()
+  /** The boards of the conversations in which a change of the goal waits for the learner's decision. */
+  private deciding: ReadonlyMap<SessionId, CardBoard> = new Map()
 
   /**
    * @param ctx - Client root context carrying `remote` and `remoteAccess`.
@@ -194,11 +208,22 @@ export class LearningModel implements HostObservable<LearningView> {
     if (open !== this.view.overlayOpen) this.publish({ overlayOpen: open })
   }
 
+  /** The conversations whose card under the last turn asked for the step to be finished when it was last looked at. */
+  private asking = new Map<SessionId, boolean>()
+
   /**
-   * Report whether the status column is open over the conversation.
-   * @returns whether the status column is open over the conversation.
+   * Say whether the card under a conversation's last turn is to glow. It glows the first time it asks for the step
+   * to be finished since it stopped asking, on the page's first frame included, and not when it is drawn again
+   * under a new turn while it still asks.
+   * @param sessionId - the conversation.
+   * @param arrived - whether the card asks now.
+   * @returns whether the card is to glow now.
    */
-  readonly isOverlayOpen = (): boolean => this.view.overlayOpen
+  readonly arrival = (sessionId: SessionId, arrived: boolean): boolean => {
+    const before = this.asking.get(sessionId) ?? false
+    this.asking.set(sessionId, arrived)
+    return arrived && !before
+  }
 
   /**
    * Report whether a conversation fills the main column. The sidebar marks a conversation as the one on
@@ -209,12 +234,6 @@ export class LearningModel implements HostObservable<LearningView> {
     if (onConversation !== this.view.onConversation) this.publish({ onConversation })
   }
 
-  /**
-   * Draw the learner to the sizes of the next step that are on show in the status column: the column scrolls to
-   * them and glows once, as it does when they land in it. Nothing is asked of the backend.
-   */
-  readonly callNextStep = (): void => { this.publish({ nextStepCall: this.view.nextStepCall + 1 }) }
-
   /** Clear the last failure. */
   readonly dismissNotice = (): void => { this.publish({ notice: null }) }
 
@@ -223,17 +242,26 @@ export class LearningModel implements HostObservable<LearningView> {
     this.openSettings?.(sectionId)
   }
 
-  /** Show the Today panel. */
-  readonly showToday = (): void => { this.navigation.selectPanel(TODAY_PANEL) }
+  /** Show the Today panel; the status column, where it covered the conversation, gives way. */
+  readonly showToday = (): void => {
+    this.setOverlay(false)
+    this.navigation.selectPanel(TODAY_PANEL)
+  }
 
-  /** Show the Goal panel. */
-  readonly showGoal = (): void => { this.navigation.selectPanel(GOAL_PANEL) }
+  /** Show the Goal panel; the status column, where it covered the conversation, gives way. */
+  readonly showGoal = (): void => {
+    this.setOverlay(false)
+    this.navigation.selectPanel(GOAL_PANEL)
+  }
 
   /**
-   * Show one conversation in the main column.
+   * Show one conversation in the main column; the status column, where it covered the conversation, gives way.
    * @param sessionId - the conversation to show.
    */
-  readonly open = (sessionId: SessionId): void => { this.navigation.openSession(sessionId) }
+  readonly open = (sessionId: SessionId): void => {
+    this.setOverlay(false)
+    this.navigation.openSession(sessionId)
+  }
 
   /**
    * Report how the frame shows the status column.
@@ -377,31 +405,87 @@ export class LearningModel implements HostObservable<LearningView> {
   }
 
   /**
-   * Replace every learning record with a backup's contents.
+   * Read the goals the learner finished before the current one, newest first. A Host without the method, a
+   * refusal, or a read that fails reads as none and raises no notice: the page that lists them shows the goal
+   * either way.
+   * @returns the finished goals, or none when they cannot be read.
+   */
+  async pastGoals(): Promise<LearningGoalHistory[]> {
+    const source: PastGoalsSource = this.ctx.remote.learning
+    try {
+      const result = await source.pastGoals?.()
+      return result?.ok === true ? result.value : []
+    } catch (error: unknown) {
+      console.error('[learning] The goals finished before the current one could not be read:', error)
+      return []
+    }
+  }
+
+  /**
+   * Replace every learning record with a backup's contents. The code drafts the browser kept go with the records
+   * they were written for.
    * @param data - a backup produced by `exportData`.
    * @returns whether the request succeeded.
    */
   restoreData(data: LearningExport): Promise<boolean> {
-    return this.run(() => this.ctx.remote.learning.restoreData(data))
+    return this.replace(() => this.ctx.remote.learning.restoreData(data))
   }
 
   /**
-   * Delete every learning record.
+   * Delete every learning record, and the code drafts the browser kept with them.
    * @returns whether the request succeeded.
    */
   clearData(): Promise<boolean> {
-    return this.run(() => this.ctx.remote.learning.clearData())
+    return this.replace(() => this.ctx.remote.learning.clearData())
   }
 
   /**
-   * The cards of one conversation: which takes input, and what each of them took.
+   * Forget the conversations of past steps. Once it went through, the browser forgets the code drafts it kept
+   * for the cards of those conversations.
+   * @param actionIds - the steps whose conversations go.
+   * @param sessionIds - those conversations.
+   * @returns whether the request succeeded.
+   */
+  async deleteConversations(actionIds: readonly ActionId[], sessionIds: readonly SessionId[]): Promise<DeletionRefusal | null> {
+    try {
+      const result = await this.counting(() => this.ctx.remote.learning.deleteConversations([...actionIds]))
+      if (result.ok) {
+        for (const sessionId of sessionIds) {
+          forgetCodeDraftsOf(sessionId)
+          this.asking.delete(sessionId)
+        }
+        return null
+      }
+      const { code, details, message } = result.error
+      return { code, kept: 'kept' in details ? details.kept : 0, message }
+    } catch (error: unknown) {
+      // A fault of the page's own assembly comes back as a refusal too, so that the page says it where the learner is.
+      return { code: 'learning/failed', kept: actionIds.length, message: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
+  /**
+   * Run a request that clears or replaces every learning record. Once it went through, the browser forgets every
+   * code draft it kept: each was written for a card of the records that are gone.
+   * @param request - the write.
+   * @returns whether the request succeeded.
+   */
+  private async replace(request: () => Promise<RemoteResult<void>>): Promise<boolean> {
+    const done = await this.run(request)
+    if (done) forgetCodeDrafts()
+    return done
+  }
+
+  /**
+   * The cards of one conversation: which takes input, and what each of them took. The code the learner wrote on
+   * its cards and did not hand in is kept by the browser, across page loads.
    * @param sessionId - the conversation.
    * @returns the conversation's board; the same one for as long as the model runs.
    */
   cards(sessionId: SessionId): CardBoard {
     let board = this.boards.get(sessionId)
     if (board === undefined) {
-      board = new CardBoard(() => this.storedAnswers(sessionId))
+      board = new CardBoard(() => this.storedAnswers(sessionId), storedCodeDrafts(sessionId))
       this.boards.set(sessionId, board)
     }
     return board
@@ -508,9 +592,10 @@ export class LearningModel implements HostObservable<LearningView> {
    * @returns the result, or null when the request failed.
    */
   private async call<T>(request: () => Promise<RemoteResult<T>>): Promise<T | null> {
-    this.publish({ pending: this.view.pending + 1 })
     try {
-      const result = await request()
+      const result = await this.counting(request)
+      // A refusal of the Host, and a fault of the page's own assembly that rejects the request, are both said as the
+      // request that failed last.
       if (!result.ok) {
         this.publish({ notice: { message: result.error.message } })
         return null
@@ -520,8 +605,6 @@ export class LearningModel implements HostObservable<LearningView> {
     } catch (error: unknown) {
       this.publish({ notice: { message: error instanceof Error ? error.message : String(error) } })
       return null
-    } finally {
-      this.publish({ pending: this.view.pending - 1 })
     }
   }
 
@@ -568,6 +651,20 @@ export class LearningModel implements HostObservable<LearningView> {
     return await this.call(request) !== null
   }
 
+  /**
+   * Count one request as pending while it is out: the pages disable what waits on it.
+   * @param request - the request.
+   * @returns what the request resolves to.
+   */
+  private async counting<T>(request: () => Promise<T>): Promise<T> {
+    this.publish({ pending: this.view.pending + 1 })
+    try {
+      return await request()
+    } finally {
+      this.publish({ pending: this.view.pending - 1 })
+    }
+  }
+
   private accept(state: LearningSnapshot): void {
     // The cards of a step that is over take no more input, whatever their position: a reply or an answer would
     // go into a step that no longer takes them. A step set aside by a branch and back on hand takes them again.
@@ -582,6 +679,19 @@ export class LearningModel implements HostObservable<LearningView> {
     if (state.currentAction?.sessionId != null) {
       this.boards.get(state.currentAction.sessionId)?.setVerifying(state.verification !== null)
     }
+    // A card shown while a change of the goal waits for the learner comes without replies. The conversations that
+    // can carry one are the goal dialogue and the step in progress; a conversation that carried one and left, say
+    // the step that ended meanwhile, takes replies again.
+    const waiting = new Map<SessionId, CardBoard>()
+    if (state.goalProposal !== null) {
+      if (state.goalDialogue !== null) waiting.set(state.goalDialogue.sessionId, this.cards(state.goalDialogue.sessionId))
+      if (state.currentAction?.sessionId != null) waiting.set(state.currentAction.sessionId, this.cards(state.currentAction.sessionId))
+    }
+    for (const [sessionId, board] of this.deciding) {
+      if (!waiting.has(sessionId)) board.setDeciding(false)
+    }
+    for (const board of waiting.values()) board.setDeciding(true)
+    this.deciding = waiting
     this.publish({ connection: 'live', snapshot: state })
   }
 

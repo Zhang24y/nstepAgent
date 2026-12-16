@@ -19,6 +19,7 @@ import { DataSettings } from '../src/client/DataSettings.tsx'
 import type { CardFace } from '../src/client/card-board.ts'
 import { GoalPage } from '../src/client/GoalPage.tsx'
 import { LearningCardView } from '../src/client/LearningCard.tsx'
+import { LicenseSettings } from '../src/client/LicenseSettings.tsx'
 import { ModelPicker } from '../src/client/ModelPicker.tsx'
 import { GoalIcon, TodayIcon } from '../src/client/PanelIcons.tsx'
 import { RecentLearning } from '../src/client/RecentLearning.tsx'
@@ -73,6 +74,8 @@ const owners = new Set<Fiber>()
 afterEach(async () => {
   for (const owner of owners) await owner.dispose()
   owners.clear()
+  // A code draft an earlier test left in the browser would open the next test's card.
+  localStorage.clear()
 })
 
 /** The plugin's one entry in a seat. */
@@ -208,9 +211,14 @@ describe('the learning surfaces plugin', () => {
     // Both seats shadow the coding product's own occupant: the lower priority is the one that renders.
     expect(m.slots.entries('sidebar.workspaces')[0]?.options.priority).toBe(-10)
     expect(m.slots.entries('rightbar')[0]?.options.priority).toBe(-10)
-    // The data settings page sits among the settings sections under its own name.
+    // The data settings page sits among the settings sections under its own name; the licenses page comes last.
     const sections = m.slots.entries('settings.section')
-    expect(sections.map(shown)).toEqual([['learning-data', t('data.nav'), DataSettings]])
+    expect(sections.map(shown)).toEqual([
+      ['learning-data', t('data.nav'), DataSettings], ['licenses', t('licenses.nav'), LicenseSettings],
+    ])
+    expect(sections[1]?.options.order).toBe(40)
+    // The licenses page shows the repository's own documents: it is handed nothing of the learning state.
+    expect(sections[1]?.inject).toBeUndefined()
     // Every learning surface is handed the same callbacks.
     const face = faceOf(entry(m, 'rightbar'))
     expect(face).toBe(faceOf(entry(m, 'sidebar.workspaces')))
@@ -252,7 +260,8 @@ describe('the learning surfaces plugin', () => {
     const m = await mounted()
     const goal = m.slots.entries('main').find(item => item.options.key === 'goal')
     expect(goal && faceOf(goal)).toBe(faceOf(entry(m, 'rightbar')))
-    expect(faceOf(entry(m, 'settings.section'))).toBe(faceOf(entry(m, 'rightbar')))
+    const data = m.slots.entries('settings.section').find(item => item.options.id === 'learning-data')
+    expect(data && faceOf(data)).toBe(faceOf(entry(m, 'rightbar')))
   })
 
   it('gives the learning model the way the settings shell opens a section', async () => {
@@ -296,10 +305,11 @@ describe('the learning surfaces plugin', () => {
     const m = await mounted()
     const note = m.slots.entries('conversation.chat.turnTail').find(item => item.component === StepTailNote)
     expect(note?.options.id).toBe('learning-step-tail')
-    // The note reads the learning state, finishes the step, asks for the next step again, sends the learner across
-    // to the sizes of the next step, and leads to the Today page and to the goal's.
+    // The note reads the learning state, finishes the step, chooses and starts the next step, confirms or declines a
+    // change of the goal, asks for the next step again, and leads to the Today page and to the goal's.
     const injected = note?.inject?.() as Record<string, unknown>
-    expect(Object.keys(injected).sort()).toEqual(['complete', 'hooks', 'pointToNextStep', 'retryDecision', 'showGoal', 'showToday'])
+    expect(Object.keys(injected).sort())
+      .toEqual(['arrival', 'chooseStep', 'complete', 'confirmGoal', 'declineGoal', 'hooks', 'retryDecision', 'showGoal', 'showToday', 'start'])
   })
 
   it('keeps its card in the turn for exactly as long as it runs', async () => {

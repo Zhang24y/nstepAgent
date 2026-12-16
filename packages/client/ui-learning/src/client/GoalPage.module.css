@@ -43,6 +43,7 @@
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
+  word-break: auto-phrase;
 }
 
 .actions {

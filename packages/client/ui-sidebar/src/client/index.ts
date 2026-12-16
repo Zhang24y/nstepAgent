@@ -48,8 +48,8 @@ interface WorkspaceNavigation {
 /** Services required by the sidebar plugin. */
 export const inject = ['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts']
 
-/** New Session stays offered while a browser plugin loaded without a synced Config. */
-const SESSION_START_UNSPECIFIED: ObservableSnapshot<boolean | undefined> = {
+/** A Host-synced choice the browser has not received: undefined until a value arrives. */
+const CHOICE_UNSPECIFIED: ObservableSnapshot<boolean | undefined> = {
   getSnapshot: () => undefined,
   subscribe: () => () => {},
 }
@@ -93,7 +93,8 @@ export function apply(ctx: ClientContext, config?: SyncedConfig<Config>): void {
     setPinned: panelPins.setPinned,
     hooks: {
       panels, shortcuts: ctx.shortcuts.catalog, entryPins: panelPins.unpinned, entryActions,
-      sessionStart: config?.newSession ?? SESSION_START_UNSPECIFIED,
+      sessionStart: config?.newSession ?? CHOICE_UNSPECIFIED,
+      hiddenCollapsed: config?.hiddenCollapsed ?? CHOICE_UNSPECIFIED,
     },
   })
   ctx.slots.inject('sidebar', function* () {

@@ -91,6 +91,8 @@ interface BenchOptions {
   promptError?: SessionSnapshot['promptError']
   /** Authoritative queue rows served to the machine overlay (empty = none). */
   queue?: InboxState['next-turn']
+  /** Settle time the shell gives a queued row no composer submitted (absent = every row shows at once). */
+  queuedRowDelayMs?: number
   nextStep?: InboxState['next-step']
   /** The hub's steer-all face (empty-draft accelerated Enter). */
   steerQueue?: () => void
@@ -154,6 +156,7 @@ function bench(over?: BenchOptions) {
       'next-turn': over?.queue ?? [],
       'next-step': over?.nextStep ?? [],
     }),
+    ...(over?.queuedRowDelayMs !== undefined ? { queuedRowDelayMs: over.queuedRowDelayMs } : {}),
     ...(over?.steerQueue !== undefined ? { steerQueue: over.steerQueue } : {}),
     // Lexicon-only stub: adjudication untouched (undefined slash methods are
     // never reached — these benches drive plain-draft flows only).
@@ -913,6 +916,22 @@ describe('Enter semantics', () => {
         address: { parentSessionId: 'parent' as SessionId, childSessionId: SID, mode: 'continuable' },
       },
     }).placeholder).toBe('Cmd/Ctrl+Enter 插话发送全部排队消息')
+  })
+
+  it('withholds the whole-queue steering hint while the input holds back a row no composer submitted', () => {
+    vi.useFakeTimers()
+    try {
+      const ordinary = '发消息或创建任务, / 调用指令, @ 文件或对话'
+      const settled = bench({ running: true, queue: [row('card-answer')], steerQueue: vi.fn(), queuedRowDelayMs: 400 })
+      // A card answer the Host is about to claim must not turn the placeholder into a queue hint for a frame.
+      expect(settled.placeholder).toBe(ordinary)
+      act(() => { vi.advanceTimersByTime(399) })
+      expect(settled.placeholder).toBe(ordinary)
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(settled.placeholder).toBe('Cmd/Ctrl+Enter 插话发送全部排队消息')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps the owning placeholder or ordinary guidance when whole-queue steering is unavailable', () => {

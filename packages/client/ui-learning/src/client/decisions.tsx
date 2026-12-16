@@ -11,10 +11,13 @@ import { Prose, type LearningT } from './parts.tsx'
 import { item, line, points } from './present.ts'
 import css from './shared.module.css'
 
-/** `page` is the Today card; `panel` fits the status column. */
+/** `page` is the card of the Today page; `panel` fits the end of a conversation. */
 export type CardSize = 'page' | 'panel'
 
 const SIZE: Record<CardSize, string | undefined> = { page: undefined, panel: 'compact' }
+
+/** The element the card's title takes: a page's own heading, or the section of a page it ends. */
+const TITLE_ELEMENT: Record<CardSize, 'h1' | 'h2'> = { page: 'h1', panel: 'h2' }
 
 /**
  * The goal understanding or change that waits for the learner: the goal in one line, what the agent
@@ -39,6 +42,7 @@ export function GoalProposalCard({ proposal, size, busy, onConfirm, onDecline, t
   const [declining, setDeclining] = useState(false)
   const [note, setNote] = useState('')
   const revise = proposal.kind === 'revise'
+  const Heading = TITLE_ELEMENT[size]
   const scope = proposal.scope.map(item).filter(point => point !== '')
   const limits = proposal.limits.map(item).filter(point => point !== '')
   // A proposal written before it listed its scope says what it covers in its description.
@@ -52,7 +56,7 @@ export function GoalProposalCard({ proposal, size, busy, onConfirm, onDecline, t
     <section className={css.card} data-size={SIZE[size]} aria-labelledby={headingId}>
       <div className={css.stack}>
         <div className={css.stackSm}>
-          <h1 className={css.title} id={headingId}>{t(revise ? 'proposal.reviseHeading' : 'proposal.createHeading')}</h1>
+          <Heading className={css.title} id={headingId}>{t(revise ? 'proposal.reviseHeading' : 'proposal.createHeading')}</Heading>
           <p className={css.proposalTitle}>{item(proposal.title)}</p>
           {proposal.aiUnderstanding.trim() !== '' && (
             <Prose text={proposal.aiUnderstanding} className={css.proposalUnderstanding} t={t} />
@@ -135,21 +139,19 @@ export function GoalProposalCard({ proposal, size, busy, onConfirm, onDecline, t
 /**
  * The frame of a decision the learner answers with one of two buttons: one heading, the lines that
  * explain the decision, and the buttons.
- * @param props.size - which surface the card sits in.
  * @param props.title - the decision's name.
  * @param props.actions - the buttons that answer it.
  * @param props.children - the lines that explain it.
  * @returns the card.
  */
-function DecisionCard({ size, title, actions, children }: {
-  size: CardSize
+function DecisionCard({ title, actions, children }: {
   title: string
   actions: ReactNode
   children: ReactNode
 }): ReactNode {
   const headingId = useId()
   return (
-    <section className={css.card} data-size={SIZE[size]} aria-labelledby={headingId}>
+    <section className={css.card} aria-labelledby={headingId}>
       <div className={css.stack}>
         <div className={css.stackSm}>
           <h2 className={css.title} id={headingId}>{title}</h2>
@@ -164,16 +166,14 @@ function DecisionCard({ size, title, actions, children }: {
 /**
  * A prerequisite gap the tutoring agent reported.
  * @param props.flag - the report.
- * @param props.size - which surface the card sits in.
  * @param props.busy - a request is in flight.
  * @param props.onAccept - fill the gap first; the next-step decision decides how.
  * @param props.onDismiss - go on without it.
  * @param props.t - the namespace translate seat.
  * @returns the gap as a card.
  */
-export function GapCard({ flag, size, busy, onAccept, onDismiss, t }: {
+export function GapCard({ flag, busy, onAccept, onDismiss, t }: {
   flag: LearningGapFlag
-  size: CardSize
   busy: boolean
   onAccept: () => void
   onDismiss: () => void
@@ -181,7 +181,6 @@ export function GapCard({ flag, size, busy, onAccept, onDismiss, t }: {
 }): ReactNode {
   return (
     <DecisionCard
-      size={size}
       title={t('gap.heading')}
       actions={<>
         <Button variant="primary" disabled={busy} onClick={onAccept}>{t('gap.accept')}</Button>
@@ -209,16 +208,14 @@ export function GapCard({ flag, size, busy, onAccept, onDismiss, t }: {
 /**
  * The next-step decision's suggestion to pause the goal.
  * @param props.reason - why it suggests pausing.
- * @param props.size - which surface the card sits in.
  * @param props.busy - a request is in flight.
  * @param props.onPause - accept the pause.
  * @param props.onContinue - keep going.
  * @param props.t - the namespace translate seat.
  * @returns the suggestion as a card.
  */
-export function PauseProposalCard({ reason, size, busy, onPause, onContinue, t }: {
+export function PauseProposalCard({ reason, busy, onPause, onContinue, t }: {
   reason: string
-  size: CardSize
   busy: boolean
   onPause: () => void
   onContinue: () => void
@@ -226,7 +223,6 @@ export function PauseProposalCard({ reason, size, busy, onPause, onContinue, t }
 }): ReactNode {
   return (
     <DecisionCard
-      size={size}
       title={t('pauseProposal.heading')}
       actions={<>
         <Button variant="primary" disabled={busy} onClick={onPause}>{t('pauseProposal.confirm')}</Button>

@@ -260,6 +260,12 @@ export type SidebarRootInjected = {
      * plugin loaded without a synced Config, and either way New Session stays offered.
      */
     sessionStart: ObservableSnapshot<boolean | undefined>
+    /**
+     * Host-synced choice of whether a column collapsed into nothing leaves the page (`hiddenCollapsed`);
+     * absent until a value arrives and for a browser plugin loaded without a synced Config, and either way
+     * the shell keeps its rail controls.
+     */
+    hiddenCollapsed: ObservableSnapshot<boolean | undefined>
   }
 }
 

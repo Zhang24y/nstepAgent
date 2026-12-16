@@ -3,7 +3,7 @@
  * breaks into fields the page shows on one line, and lists what it wrote on one line: these read such
  * a text as the learner should see it. Presentation only: nothing here changes what is stored.
  */
-import type { LearningAction, LearningStepOffer, LearningStepSize } from '@deepseek-ai/dsh-learning/types'
+import type { LearningAction, LearningCompletion, LearningSnapshot, LearningStepOffer, LearningStepSize } from '@deepseek-ai/dsh-learning/types'
 
 /** Characters that take room and show nothing. */
 const INVISIBLE = /[\u200B-\u200F\u2060\uFEFF]/g
@@ -213,4 +213,21 @@ export function choicesOf(recommended: LearningAction | null): StepChoice[] {
  */
 export function sizeRank(step: { size: LearningStepSize | null }): number {
   return SIZE_ORDER.indexOf(step.size ?? 'standard')
+}
+
+/**
+ * The step finished last when the page names it above the step it shows: only a step on the way to that
+ * step — one of the mainline, or of a branch still open. A step of a branch that has closed (the learner
+ * went back to the mainline, or the agent ended it) was proposed after the step shown now, so as "the
+ * last step" it would read as what that step follows. The path keeps each step's branch.
+ * @param snapshot - the learning state: the completion, the path, and the branches still open.
+ * @returns the completion to name, or null when the page names none.
+ */
+export function lastDoneToName(snapshot: Pick<LearningSnapshot, 'lastCompleted' | 'path' | 'branchStack'>): LearningCompletion | null {
+  const done = snapshot.lastCompleted
+  if (done === null) return null
+  const branchId = snapshot.path.find(step => step.actionId === done.actionId)?.branchId
+  // The path lists every step of the goal; a step it does not list is not known to lie on the way.
+  if (branchId === undefined) return null
+  return branchId === null || snapshot.branchStack.some(branch => branch.id === branchId) ? done : null
 }

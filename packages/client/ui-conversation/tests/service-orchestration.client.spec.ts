@@ -31,7 +31,7 @@ const UPLOAD_IMAGES = true
 /** `createDrafts` mode of a draft whose images travel inline, as a subagent continuation's do. */
 const INLINE_IMAGES = false
 
-async function bench(maxConcurrentFileUploads: number | 'absent' = 2) {
+async function bench(maxConcurrentFileUploads: number | 'absent' = 2, queuedRowDelayMs = 0) {
   const runtime = await SlotTestRuntime.create()
   runtime.fileUpload.upload = (sessionId: SessionId, ...args: unknown[]) => {
     const session = runtime.sessions.behavior(sessionId) as {
@@ -61,7 +61,7 @@ async function bench(maxConcurrentFileUploads: number | 'absent' = 2) {
   await reference.ready
   // config.input is required (the apply shares its hub with the inject
   // factories); the bench passes its own instance explicitly.
-  const hub = new InputHub(runtime.ctx, makeTranslate(zh, {}))
+  const hub = new InputHub(runtime.ctx, makeTranslate(zh, {}), () => queuedRowDelayMs)
   const uploadLimit = createSnapshotStore<number | undefined>(maxConcurrentFileUploads === 'absent' ? undefined : maxConcurrentFileUploads)
   const fiber = runtime.ctx.plugin(ConversationController, {
     input: hub,
@@ -621,7 +621,7 @@ describe('ConversationController', () => {
     // No Client Sessions service at all: a bare context lacks the assembled controller.
     const bare = new Context()
     await bare.plugin(ConversationController, {
-      input: new InputHub(bare, makeTranslate(zh, {})),
+      input: new InputHub(bare, makeTranslate(zh, {}), () => 0),
       blocks: new ComposerBlockRegistry(),
       maxConcurrentFileUploads: createSnapshotStore(2),
     }).await()
@@ -1078,5 +1078,59 @@ describe('InputHub queue steering (empty-draft accelerated Enter)', () => {
     b.shell.steerQueue()
     expect(b.updateQueue).not.toHaveBeenCalled()
     await b.runtime.dispose()
+  })
+})
+
+describe('InputHub queued-row settle', () => {
+  /** A queued row; `submitted` marks one a composer sent, which then carries its request id. */
+  const queued = (id: string, submitted = false): UserMessage => ({
+    id: id as never,
+    role: 'user',
+    source: submitted ? { kind: 'user', rpcId: `rpc-${id}` as never } : { kind: 'user' },
+    content: [{ type: 'text', text: id }],
+  })
+  const queueOf = (b: Awaited<ReturnType<typeof bench>>): string[] =>
+    b.shell.snapshot.queue.map(message => message.id)
+
+  it('queues an inserted row at once by default: the row the dock shows until the Host claims it', async () => {
+    const b = await bench()
+    try {
+      await b.runtime.sessions.setProjection('s1', 'inbox', { 'next-turn': [queued('card-answer')], 'next-step': [] })
+      expect(queueOf(b)).toEqual(['card-answer'])
+      await b.runtime.sessions.setProjection('s1', 'inbox', { 'next-turn': [], 'next-step': [] })
+      expect(queueOf(b)).toEqual([])
+    } finally {
+      await b.runtime.dispose()
+    }
+  })
+
+  it('keeps an unsubmitted row out of the queue until it has waited, while a submitted one passes at once', async () => {
+    const b = await bench(2, 60)
+    try {
+      await b.runtime.sessions.setProjection('s1', 'inbox', { 'next-turn': [queued('card-answer')], 'next-step': [] })
+      expect(queueOf(b)).toEqual([])
+      // A row that truly waits does appear once its settle time has passed.
+      await vi.waitFor(() => { expect(queueOf(b)).toEqual(['card-answer']) })
+      await b.runtime.sessions.setProjection('s1', 'inbox', {
+        'next-turn': [queued('typed', true), queued('next-answer')], 'next-step': [],
+      })
+      expect(queueOf(b)).toEqual(['typed'])
+      await vi.waitFor(() => { expect(queueOf(b)).toEqual(['typed', 'next-answer']) })
+    } finally {
+      await b.runtime.dispose()
+    }
+  })
+
+  it('never shows a row the Host claims within the settle time', async () => {
+    const b = await bench(2, 400)
+    try {
+      await b.runtime.sessions.setProjection('s1', 'inbox', { 'next-turn': [queued('card-answer')], 'next-step': [] })
+      expect(queueOf(b)).toEqual([])
+      await b.runtime.sessions.setProjection('s1', 'inbox', { 'next-turn': [], 'next-step': [] })
+      await new Promise<void>((resolve) => { setTimeout(resolve, 450) })
+      expect(queueOf(b)).toEqual([])
+    } finally {
+      await b.runtime.dispose()
+    }
   })
 })

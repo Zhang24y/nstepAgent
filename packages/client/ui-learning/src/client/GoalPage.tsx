@@ -1,9 +1,10 @@
 /**
- * The Goal page: the goal and the agent's understanding of it, where the learner started, the path
- * taken so far, the knowledge recorded, and every recorded change of the goal. The page is where
- * the learner pauses, resumes, completes, or adjusts the goal.
+ * The Goal page: the goal and the agent's understanding of it, the step in hand or the one that waits, where the
+ * learner started, the path taken so far, the knowledge recorded, and every recorded change of the goal; then the
+ * goals finished before it. The page is where the learner pauses, resumes, completes, or adjusts the goal, and
+ * where a step is read in detail: the status column keeps to where the learner stands.
  */
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button, Modal, Tag, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -15,10 +16,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 // Type-only: the locale plugin's Context merge.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-import type { LearningGoal, LearningGoalEventKind, LearningSnapshot } from '@deepseek-ai/dsh-learning/types'
+import type { LearningGoal, LearningGoalEventKind, LearningGoalHistory, LearningSnapshot } from '@deepseek-ai/dsh-learning/types'
 import type { LearningInjected } from './face.ts'
-import { KnowledgeList, PathList, Prose, Skeleton, StreamStatus, formatDate } from './parts.tsx'
-import { item } from './present.ts'
+import {
+  KnowledgeList, PathList, Prose, Skeleton, StreamStatus, branchDepthOf, coveredIndexes, formatDate, type LearningT,
+} from './parts.tsx'
+import { item, line } from './present.ts'
+import { StepFacts } from './step.tsx'
 import css from './GoalPage.module.css'
 import shared from './shared.module.css'
 
@@ -45,12 +49,24 @@ const EVENT_KEY = {
  * @returns the page.
  */
 export function GoalPage(props: GoalPageProps): ReactNode {
-  const { useLearning, t, dismissNotice, reconnect } = props
+  const { useLearning, t, dismissNotice, reconnect, pastGoals: readPastGoals } = props
   const snapshot = useLearning(view => view.snapshot)
   const connection = useLearning(view => view.connection)
   const notice = useLearning(view => view.notice)
   const busy = useLearning(view => view.pending > 0)
   const noneId = useId()
+  const pastId = useId()
+  // The goals finished before the current one are read once the page follows the backend, and again whenever the
+  // current one changes: a finished goal becomes history the moment the next one starts.
+  const [pastGoals, setPastGoals] = useState<LearningGoalHistory[]>([])
+  const goalOnPage = connection === 'live' ? snapshot?.goal?.id ?? null : undefined
+  useEffect(() => {
+    // Nothing is read of a backend the page does not follow.
+    if (goalOnPage === undefined) return
+    let live = true
+    void readPastGoals().then((goals) => { if (live) setPastGoals(goals) })
+    return () => { live = false }
+  }, [goalOnPage, readPastGoals])
   return (
     <div className={css.page}>
       <div className={css.column}>
@@ -78,8 +94,39 @@ export function GoalPage(props: GoalPageProps): ReactNode {
         {connection === 'live' && snapshot?.goal != null && (
           <GoalDetail {...props} goal={snapshot.goal} snapshot={snapshot} busy={busy} />
         )}
+        {/* Under the goal's own cards, and under the card that says there is no goal, the goals finished before it. */}
+        {connection === 'live' && pastGoals.length > 0 && <PastGoals goals={pastGoals} id={pastId} t={t} />}
       </div>
     </div>
+  )
+}
+
+/**
+ * The goals the learner finished before the current one, newest first: each by its name, when it was completed,
+ * and how far it got. The list is read-only.
+ * @param props.goals - the finished goals.
+ * @param props.id - the id of the heading the list is named by.
+ * @param props.t - the namespace translate seat.
+ * @returns the card.
+ */
+function PastGoals({ goals, id, t }: { goals: LearningGoalHistory[]; id: string; t: LearningT }): ReactNode {
+  return (
+    <section className={shared.card} aria-labelledby={id}>
+      <div className={shared.stackSm}>
+        <h2 className={shared.label} id={id}>{t('goal.pastHeading')}</h2>
+        <ul className={shared.list}>
+          {goals.map(({ goal, path, knowledge, completedAt }) => (
+            <li key={goal.id} className={css.event}>
+              <span className={css.eventKind}>{item(goal.title)}</span>
+              <span className={css.eventMeta}>{t('goal.completedOn', { date: formatDate(completedAt) })}</span>
+              <span className={css.eventMeta}>
+                {t('done.stats', { steps: path.filter(step => step.status === 'completed').length, items: knowledge.length })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
   )
 }
 
@@ -99,9 +146,13 @@ function GoalDetail(
   const pathId = useId()
   const knowledgeId = useId()
   const historyId = useId()
+  const stepId = useId()
   const [completing, setCompleting] = useState(false)
   const dialogue = snapshot.goalDialogue
   const finished = goal.status === 'completed' || goal.status === 'archived'
+  // The step to read in detail: the one in hand, or the one that waits to be started.
+  const step = snapshot.currentAction ?? snapshot.recommendedAction
+  const branch = snapshot.branchStack.at(-1) ?? null
   return (
     <>
       <section className={shared.card} aria-labelledby={titleId}>
@@ -151,6 +202,29 @@ function GoalDetail(
           {finished && <p className={shared.muted}>{t('goal.completedNote')}</p>}
         </div>
       </section>
+
+      {!finished && step !== null && (
+        <section className={shared.card} aria-labelledby={stepId}>
+          <div className={shared.stackSm}>
+            <h2 className={shared.label} id={stepId}>{t('goal.stepHeading')}</h2>
+            <StepFacts
+              action={step}
+              depth={branchDepthOf(snapshot, step)}
+              covered={coveredIndexes(snapshot.evidence)}
+              heading="h3"
+              t={t}
+            />
+            {/* The branch the step lies in: what is missing, and what ends the detour. */}
+            {branch !== null && (
+              <div className={shared.group}>
+                <p className={shared.label}>{t('panel.branchTag')}</p>
+                <p className={shared.body}>{t('panel.branchGap', { gap: line(branch.knowledgeGap) })}</p>
+                <p className={shared.muted}>{t('panel.branchExit', { condition: line(branch.exitCondition) })}</p>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       <section className={shared.card} aria-labelledby={profileId}>
         <div className={shared.stackSm}>

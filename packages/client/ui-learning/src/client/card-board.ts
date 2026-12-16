@@ -6,6 +6,7 @@
 import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { LearningCard, LearningCardAnswer, LearningCodeRun } from '@deepseek-ai/dsh-learning/types'
+import { memoryCodeDrafts, type CodeDraftStore } from './code-drafts.ts'
 
 /** What the cards of one conversation show at once. A new object is published only when something in it changed. */
 export interface CardBoardView {
@@ -29,6 +30,8 @@ export interface CardBoardView {
   readonly closed: boolean
   /** A verification of the step in progress waits for answers: a question shown meanwhile comes without replies. */
   readonly verifying: boolean
+  /** A change of the goal waits for the learner's decision in this conversation: every card shown meanwhile comes without replies. */
+  readonly deciding: boolean
 }
 
 /** What a card's request left behind once it went through. */
@@ -88,7 +91,7 @@ export interface CardFace {
 
 const NOTHING: CardBoardView = {
   latest: 0, shown: 0, answers: new Map(), sent: new Map(), runs: new Map(), busy: new Set(), running: new Set(), failed: new Set(),
-  closed: false, verifying: false,
+  closed: false, verifying: false, deciding: false,
 }
 
 /**
@@ -97,13 +100,20 @@ const NOTHING: CardBoardView = {
 export class CardBoard implements HostObservable<CardBoardView> {
   private view = NOTHING
   private readonly listeners = new Set<() => void>()
-  /** What the learner wrote on each code card. It is kept off the view: a keystroke re-renders no other card. */
-  private readonly drafts = new Map<string, string>()
+  /**
+   * What the learner wrote on each code card, kept off the view: a keystroke re-renders no other card.
+   */
+  private readonly drafts: CodeDraftStore
 
   /**
    * @param stored - the answers the backend keeps for the conversation; read once, when the board opens.
+   * @param drafts - what keeps the code the learner wrote and did not hand in; the page's memory unless told otherwise.
    */
-  constructor(private readonly stored: () => Promise<LearningCardAnswer[]>) {
+  constructor(
+    private readonly stored: () => Promise<LearningCardAnswer[]>,
+    drafts: CodeDraftStore = memoryCodeDrafts(),
+  ) {
+    this.drafts = drafts
     void this.open()
   }
 
@@ -153,6 +163,17 @@ export class CardBoard implements HostObservable<CardBoardView> {
   }
 
   /**
+   * Say whether a change of the goal waits for the learner's decision in this conversation. A card shown meanwhile
+   * comes without replies: the decision is taken on the card at the end of the conversation or on the Today page, and a reply would
+   * only send the agent words that settle nothing.
+   * @param deciding - whether a goal change waits.
+   */
+  setDeciding(deciding: boolean): void {
+    if (deciding === this.view.deciding) return
+    this.publish({ deciding })
+  }
+
+  /**
    * A card's request is on its way.
    * @param callId - the card.
    */
@@ -172,7 +193,11 @@ export class CardBoard implements HostObservable<CardBoardView> {
   settle(callId: string, settlement: CardSettlement): void {
     const answers = new Map(this.view.answers)
     const sent = new Map(this.view.sent)
-    if (settlement.answer !== undefined) answers.set(callId, settlement.answer)
+    if (settlement.answer !== undefined) {
+      answers.set(callId, settlement.answer)
+      // The code handed in is the answer the backend keeps; the draft it was written from goes.
+      this.drafts.drop(callId)
+    }
     if (settlement.sent !== undefined) sent.set(callId, settlement.sent)
     this.publish({ answers, sent, busy: without(this.view.busy, callId) })
   }
@@ -183,7 +208,9 @@ export class CardBoard implements HostObservable<CardBoardView> {
    * @param code - the code as the learner wrote it.
    */
   keep(callId: string, code: string): void {
-    this.drafts.set(callId, code)
+    // A card the backend holds an answer for was handed in: it keeps no draft.
+    if (this.view.answers.has(callId)) return
+    this.drafts.write(callId, code)
   }
 
   /**
@@ -192,7 +219,7 @@ export class CardBoard implements HostObservable<CardBoardView> {
    * @returns the code; undefined when the learner wrote nothing on that card yet.
    */
   draft(callId: string): string | undefined {
-    return this.drafts.get(callId)
+    return this.drafts.read(callId)
   }
 
   /**
@@ -241,6 +268,8 @@ export class CardBoard implements HostObservable<CardBoardView> {
     }
     const answers = new Map<string, LearningCardAnswer>(stored.map(answer => [answer.callId, answer]))
     for (const [callId, answer] of this.view.answers) answers.set(callId, answer)
+    // A card the backend holds an answer for was handed in before the page opened again: what was written on it goes.
+    for (const callId of answers.keys()) this.drafts.drop(callId)
     this.publish({ answers })
   }
 

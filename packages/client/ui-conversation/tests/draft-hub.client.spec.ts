@@ -48,7 +48,7 @@ async function storedSession(draft: unknown) {
   onTestFinished(() => { reference.release() })
   await reference.ready
   const binding = reference.binding
-  const hub = new InputHub(ctx, makeTranslate(zh, {}))
+  const hub = new InputHub(ctx, makeTranslate(zh, {}), () => 0)
   return { ctx, sessions, id, key, raw, reference, binding, hub }
 }
 

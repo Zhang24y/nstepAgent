@@ -12,6 +12,9 @@ export type RunDurationTranslate =
 /** Refresh interval for whole-second live run clocks. */
 export const LIVE_RUN_CLOCK_INTERVAL_MS = 1000
 
+/** Elapsed time after which the learner-facing running label adds that this Turn is slow. */
+export const SLOW_TURN_MS = 30_000
+
 function pad2(n: number): string {
   return String(n).padStart(2, '0')
 }

@@ -1,22 +1,18 @@
 /**
  * A step as every learning surface shows it — what it has the learner do, what counts as done, and how
- * big a bite it is — and the sizes a waiting step comes in for the learner to choose from.
+ * big a bite it is — and the sizes a waiting step comes in for the learner to choose from, on the Today page
+ * and at the end of a conversation.
  * Presentation only: every value arrives through props.
  */
-import { Fragment, useId, useState } from 'react'
+import { Fragment, useId } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import {
-  Button, DisclosureRow, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, StateDot, Tag,
-} from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { LearningAction, LearningActionStatus, LearningStepDifficulty, LearningStepSize } from '@deepseek-ai/dsh-learning/types'
+import { Button, IconChevronRightOutlineRegular, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { LearningAction, LearningStepDifficulty, LearningStepSize } from '@deepseek-ai/dsh-learning/types'
 import type { LearningKey } from './locales.ts'
 import { actionTypeLabel, CriteriaList, TypeTag, type LearningT } from './parts.tsx'
 import { choicesOf, firstSentence, item, sizeRank, summaryOf, suitsOf } from './present.ts'
 import css from './Step.module.css'
 import shared from './shared.module.css'
-
-/** How much room a surface has for one step: the Today page, or the status column beside a conversation. */
-export type StepDensity = 'page' | 'panel'
 
 const SIZE_KEY: Record<LearningStepSize, LearningKey> = {
   small: 'offer.size.small', standard: 'offer.size.standard', large: 'offer.size.large',
@@ -29,6 +25,9 @@ const DIFFICULTY_KEY: Record<LearningStepDifficulty, LearningKey> = {
 /** What a step says of its difficulty and its time; the recommended size and each other size say it alike. */
 type StepMetaText = Pick<LearningAction, 'difficulty' | 'estimatedMinutes'>
 
+/** The element a step's title takes, by its level: a page's own heading, or one of its sections'. */
+const LEVEL_ELEMENTS = { h1: 'h1', h3: 'h3' } as const
+
 /** Full props of one step's facts. */
 export interface StepFactsProps {
   /** The step. */
@@ -37,13 +36,14 @@ export interface StepFactsProps {
   depth: number | null
   /** How the step stands; only a step that was started shows it. */
   state?: string | undefined
-  /** The stored status behind `state`, for the mark that says whether something is going on. */
-  status?: LearningActionStatus | undefined
   /** Indexes of the success criteria that passing evidence covers. */
   covered: ReadonlySet<number>
-  /** Which surface shows the step. */
-  density: StepDensity
-  /** The id the step's title takes, for a surface that names its region by it. */
+  /**
+   * The level of the element the step's title takes: a page's own heading where the step is what the page is
+   * about, or one of its sections'.
+   */
+  heading?: 'h1' | 'h3' | undefined
+  /** The id the step's title takes, for a surface that names a region by it. */
   headingId?: string | undefined
   /** Whether to show the standards and their evidence; a step that waits to be chosen shows none, as each size has its own. */
   standards?: boolean | undefined
@@ -52,45 +52,33 @@ export interface StepFactsProps {
 }
 
 /**
- * Show one step: its kind and number, its title, the one sentence it comes down to, the standards that count
- * as done with the evidence on each, and its difficulty and time. A page has room for the few things the step
- * has the learner do beside the standards. The status column keeps a step on hand to where it stands: the title,
- * how many standards have evidence, and the standards themselves behind a disclosure; a step that waits to be
- * started still says what it is and how long and hard it is.
- * @param props - the step, the evidence on it, the surface, and copy.
+ * Show one step: its kind and number, its title, the one sentence it comes down to, the few things it has the
+ * learner do beside the standards, the standards that count as done with the evidence on each, and its difficulty
+ * and time.
+ * @param props - the step, the evidence on it, and copy.
  * @returns the step's facts.
  */
-export function StepFacts({
-  action, depth, state, status, covered, density, headingId, standards = true, t,
-}: StepFactsProps): ReactNode {
+export function StepFacts({ action, depth, state, covered, heading, headingId, standards = true, t }: StepFactsProps): ReactNode {
   const criteriaId = useId()
-  const [open, setOpen] = useState(false)
-  // The tag a surface's title takes: a page's step is its heading, the column's is one section's.
-  const Tag = density === 'page' ? 'h1' : 'h3'
   const summary = summaryOf(action)
   const tasks = action.tasks.map(item).filter(task => task !== '')
   const total = action.successCriteria.length
   const done = action.successCriteria.filter((_criterion, index) => covered.has(index)).length
   const progress = { '--step-progress': `${total === 0 ? 0 : Math.round((done / total) * 100)}%` } as CSSProperties
-  // What the step is for is said before it starts; once it is on hand the conversation carries that.
-  const onHand = state !== undefined
-  const introduce = density === 'page' || !onHand
+  const Title = LEVEL_ELEMENTS[heading ?? 'h1']
   return (
-    <div className={css.facts} data-density={density}>
+    <div className={css.facts}>
       <div>
         <p className={css.eyebrow}>
           <TypeTag type={action.actionType} label={actionTypeLabel(t, action.actionType)} />
-          {onHand && status !== undefined && (
-            <StateDot state={status === 'awaiting_verification' ? 'ongoing' : 'idle'} />
-          )}
           <span>{t('action.step', { n: action.sequence })}</span>
           {depth !== null && <span>{t('action.branchTag')}</span>}
           {state !== undefined && <span>{state}</span>}
         </p>
-        <Tag className={css.title} id={headingId}>{item(action.title)}</Tag>
+        <Title className={css.title} id={headingId}>{item(action.title)}</Title>
       </div>
-      {introduce && summary !== '' && <p className={css.summary}>{summary}</p>}
-      {tasks.length > 0 && density === 'page' && (
+      {summary !== '' && <p className={css.summary}>{summary}</p>}
+      {tasks.length > 0 && (
         <ul className={css.tasks} aria-label={t('action.tasksHeading')}>
           {tasks.map((task, index) => (
             <li key={index} className={css.task}>
@@ -100,7 +88,7 @@ export function StepFacts({
           ))}
         </ul>
       )}
-      {standards && density === 'page' && <div className={css.criteria} role="group" aria-labelledby={criteriaId}>
+      {standards && <div className={css.criteria} role="group" aria-labelledby={criteriaId}>
         <p className={css.criteriaHead} id={criteriaId}>
           <span className={shared.label}>{t('action.criteriaHeading')}</span>
           <span className={css.count}>{t('step.covered', { done, total })}</span>
@@ -110,41 +98,12 @@ export function StepFacts({
           covered={covered}
           coveredLabel={t('panel.criterionCovered')}
           pendingLabel={t('panel.criterionPending')}
-          density={density}
         />
         {/* How far the step is along its standards: one line, told in words beside it.
             With no evidence yet it draws nothing and keeps its room. */}
         <Bar progress={progress} empty={done === 0} />
       </div>}
-      {/* The column: how many standards have evidence on one line, and the standards themselves behind a
-          disclosure, so that the column reads at a glance and is read into only when the learner asks. */}
-      {standards && density === 'panel' && (
-        <div className={css.standards}>
-          <p className={css.progress}>
-            <Bar progress={progress} empty={done === 0} />
-            <span className={css.count}>{t('step.covered', { done, total })}</span>
-          </p>
-          <DisclosureRow
-            className={css.disclose}
-            icon={<IconChevronDownOutlineRegular />}
-            title={t('action.criteriaHeading')}
-            open={open}
-            expandable
-            expandOnRowClick
-            previewChevron={false}
-            onToggle={() => { setOpen(!open) }}
-          >
-            <CriteriaList
-              criteria={action.successCriteria}
-              covered={covered}
-              coveredLabel={t('panel.criterionCovered')}
-              pendingLabel={t('panel.criterionPending')}
-              density={density}
-            />
-          </DisclosureRow>
-        </div>
-      )}
-      {introduce && <StepMeta step={action} t={t} />}
+      <StepMeta step={action} t={t} />
     </div>
   )
 }
@@ -189,8 +148,8 @@ function StepMeta({ step, className, t }: {
 export interface StepChooserProps {
   /** The step that waits for the learner. */
   action: LearningAction
-  /** Depth of the branch the step lies in; null on the mainline. The cards and the rows above say it. */
-  depth?: number | null | undefined
+  /** Depth of the branch the step lies in; null on the mainline. The cards and the rows say it. */
+  depth: number | null
   /** Whether a request is in flight. */
   busy: boolean
   /** Start the step at the size the agent recommends. */
@@ -212,7 +171,7 @@ export function StepChoices({ action, depth, busy, onStart, onChoose, t }: StepC
   return (
     <section className={css.cards} aria-labelledby={headingId}>
       <p className={css.choicesHead}>
-        {depth !== null && depth !== undefined && <span className={shared.label}>{t('action.branchTag')}</span>}
+        {depth !== null && <span className={shared.label}>{t('action.branchTag')}</span>}
         <h2 className={css.choicesHeading} id={headingId}>{t('offer.heading')}</h2>
       </p>
       <div className={css.cardList}>
@@ -279,7 +238,7 @@ export function StepCompare({ action, t }: Pick<StepChooserProps, 'action' | 't'
 }
 
 /**
- * The sizes of the next step as rows, in the status column: one row a size, named by its size and by how
+ * The sizes of the next step as rows, at the end of the conversation of the step before: one row a size, named by its size and by how
  * long and how hard it is, and the row itself starts its size. Sizes that share their title have the title
  * said once above them and each row says what that size has the learner do.
  * @param props - the waiting step, the starts, and copy.
@@ -295,13 +254,13 @@ export function StepRows({ action, depth, busy, onStart, onChoose, t }: StepChoo
   return (
     <section className={css.cards} data-rows="" aria-labelledby={headingId}>
       <p className={css.choicesHead}>
-        {depth !== null && depth !== undefined && <span className={shared.label}>{t('action.branchTag')}</span>}
+        {depth !== null && <span className={shared.label}>{t('action.branchTag')}</span>}
         <h2 className={css.choicesHeading} id={headingId}>{t('panel.next')}</h2>
       </p>
       {sharedTitle !== null && <p className={css.rowsTitle}>{sharedTitle}</p>}
       <ul className={css.rows}>
-        {choices.map(({ step, recommended }) => (
-          <li key={step.size ?? 'only'}>
+        {choices.map(({ step, recommended }, index) => (
+          <li key={index}>
             <button
               type="button"
               className={css.row}

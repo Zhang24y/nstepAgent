@@ -32,6 +32,7 @@ import { SubmitMachine } from './machine.ts'
 import { resolveDraftInput, snapshotDraft } from '../draft.ts'
 import { DraftEditorRuntime } from './editor/runtime.ts'
 import type { EditorProjection } from './editor/projection.ts'
+import { SettledInbox } from '../queue/settled-inbox.ts'
 
 /** Popup face the shell needs (dismissal only; typed structurally to avoid a value import). */
 export interface PopupDismissFace {
@@ -52,6 +53,11 @@ export interface SessionInputDeps {
   popup?: (() => PopupDismissFace | undefined) | undefined
   /** Agent Inbox projection; its next-turn list is overlaid onto InputState.queue. */
   inbox?: ObservableSnapshot<InboxState | undefined> | undefined
+  /**
+   * How many milliseconds an Inbox queue row no composer submitted stays out of the queue overlay. Absent or
+   * not positive shows every row at once.
+   */
+  queuedRowDelayMs?: number | undefined
   /** Loaded Session event window whose human prompts the arrow keys recall; absent = no recall. */
   events?: SessionEventSource | undefined
   /**
@@ -213,6 +219,10 @@ export class SessionInputShell implements SessionInput {
   /** The mounted composer's file-picker opener (scoped pick-files event target). */
   private filePicker: Parameters<ComposerKeyboard['bindFilePicker']>[0] | undefined
   private readonly unsubscribeInbox: (() => void) | undefined
+  /** Inbox face behind the queue overlay: the projection itself, or one that holds unsubmitted rows back. */
+  private readonly queueInbox: ObservableSnapshot<InboxState | undefined> | undefined
+  /** The held-back face while one is in use; it owns a timer and a source subscription. */
+  private readonly settledInbox: SettledInbox | undefined
   /**
    * The log seq of the recalled prompt the draft shows and the draft revision
    * that showed it. Neighbours are looked up by seq in the current window on
@@ -232,8 +242,11 @@ export class SessionInputShell implements SessionInput {
       resolveLexicon: () => this.deps.inputTriggers?.()?.lexicon,
     })
     this.unregister = this.draftEditor.register()
+    const delayMs = deps.queuedRowDelayMs ?? 0
+    this.settledInbox = delayMs > 0 && deps.inbox !== undefined ? new SettledInbox(deps.inbox, delayMs) : undefined
+    this.queueInbox = this.settledInbox ?? deps.inbox
     this.state = createSnapshotStore<InputState>(this.compose())
-    this.unsubscribeInbox = deps.inbox?.subscribe(() => { this.publish() })
+    this.unsubscribeInbox = this.queueInbox?.subscribe(() => { this.publish() })
   }
 
   // ---- editor plumbing ----
@@ -696,6 +709,7 @@ export class SessionInputShell implements SessionInput {
     this.cancelCommandRestore()
     this.dispatchRun(({ type: 'release' }))
     this.unsubscribeInbox?.()
+    this.settledInbox?.dispose()
     this.unregister()
     return retained
   }
@@ -945,7 +959,7 @@ export class SessionInputShell implements SessionInput {
       phase: core.phase,
       ...(core.claim !== undefined ? { claim: core.claim } : {}),
       occurrences: this.projection.occurrences,
-      queue: this.deps.inbox?.getSnapshot()?.['next-turn'] ?? EMPTY_QUEUE,
+      queue: this.queueInbox?.getSnapshot()?.['next-turn'] ?? EMPTY_QUEUE,
     }
   }
 

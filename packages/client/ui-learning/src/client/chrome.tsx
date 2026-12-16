@@ -5,9 +5,10 @@
  * entry by its id, a single seat by priority, the lowest one rendering. What the product adds is
  * the composer's placeholder, which names what to write in the kind of conversation on screen, the
  * caption that marks a message the product itself sent, the row above a finished turn, which a turn
- * that ended well does not need, and the note under the conversation of a step that is over.
+ * that ended well does not need, and the note under the conversation of a step: where the learner stands
+ * in it, and where the step is finished and its next step chosen.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { Button, StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -22,9 +23,12 @@ import type { LearningSnapshot } from '@deepseek-ai/dsh-learning/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 // Type-only: the settings shell's item lists.
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import { GoalProposalCard } from './decisions.tsx'
 import type { LearningInjected } from './face.ts'
 import type { LearningKey } from './locales.ts'
-import { Working, coveredIndexes, type LearningT } from './parts.tsx'
+import { Working, branchDepthOf, coveredIndexes, type LearningT } from './parts.tsx'
+import { item } from './present.ts'
+import { StepRows } from './step.tsx'
 import shared from './shared.module.css'
 
 /**
@@ -128,51 +132,59 @@ export function LearningTurnProcess({ node, t }: { node: TurnProcessNode; t: Lea
 }
 
 /**
- * Where the learner stands in the conversation of a step: its standards are all met, its next step is being
- * decided, one waits to be started, or the goal ended with it.
+ * Where the learner stands in the conversation of a step: its standards are all met, it is still being worked
+ * on, its next step is being decided, one waits to be chosen, the goal ended with it, or a change of the goal
+ * waits to be confirmed.
  */
 export type StepTailState =
-  'ready' | 'deciding' | 'waiting' | 'over' | 'set-aside' | 'replaced' | 'branch-ended' | 'failed'
+  'ready' | 'early' | 'deciding' | 'waiting' | 'over' | 'set-aside' | 'replaced' | 'branch-ended' | 'failed' | 'proposal' | 'resting'
 
-/** What the note says of the step for each state it speaks of. */
-const STEP_TAIL_WORD: Record<StepTailState, LearningKey> = {
-  ready: 'turn.stepReady', deciding: 'turn.stepDone', waiting: 'turn.stepDone', over: 'turn.goalDone',
-  'set-aside': 'turn.stepSetAside', replaced: 'turn.stepReplaced', 'branch-ended': 'turn.branchEnded', failed: 'turn.nextFailed',
+/**
+ * The first line of the note for each state that has one: what it says, and the dot beside it. A step still being
+ * worked on, and a waiting change of the goal, are said by their cards.
+ */
+const STEP_TAIL_LINE: Partial<Record<StepTailState, { readonly word: LearningKey; readonly dot: StateDotState }>> = {
+  ready: { word: 'turn.stepReady', dot: 'done' },
+  deciding: { word: 'turn.stepDone', dot: 'done' },
+  waiting: { word: 'turn.stepDone', dot: 'done' },
+  over: { word: 'turn.goalDone', dot: 'done' },
+  resting: { word: 'turn.stepDone', dot: 'idle' },
+  'set-aside': { word: 'turn.stepSetAside', dot: 'idle' },
+  replaced: { word: 'turn.stepReplaced', dot: 'idle' },
+  'branch-ended': { word: 'turn.branchEnded', dot: 'idle' },
+  failed: { word: 'turn.nextFailed', dot: 'error' },
 }
 
-/** The dot beside what the note says: green for what is done, neutral for what is at rest, red for what went wrong. */
-const STEP_TAIL_DOT: Record<StepTailState, StateDotState> = {
-  ready: 'done', deciding: 'done', waiting: 'done', over: 'done',
-  'set-aside': 'idle', replaced: 'idle', 'branch-ended': 'idle', failed: 'error',
-}
-
-/** The states that ask for the step to be finished, or follow what came of finishing it: the note is a card there. */
-const STEP_TAIL_CARD: ReadonlySet<StepTailState> = new Set<StepTailState>(['ready', 'deciding', 'failed'])
+/** The states whose note is a card: the step is finished, chosen, or decided here. */
+const STEP_TAIL_CARD: ReadonlySet<StepTailState> = new Set<StepTailState>(['ready', 'early', 'deciding', 'failed', 'waiting'])
 
 /** What the note says under the card of a state that waits or went wrong. */
 const STEP_TAIL_NOTE: Partial<Record<StepTailState, LearningKey>> = { deciding: 'turn.nextDecidingHint', failed: 'blocked.hint' }
 
 /**
- * What the conversation of a step says about where the learner stands. While the step is in progress, it
- * says something only once passing evidence covers every standard: the step can be finished now. Once the
- * step is over, its last card still ends with the step itself, and what comes next waits elsewhere on the page.
- * The note stays from the moment the step is over until its next step is on show, through the frames in which
- * no decision runs yet: a note that left and came back would leave the conversation scrolled off its end.
+ * What the conversation of a step says about where the learner stands. While the step is in progress, the note
+ * offers to finish it ahead of the evidence, and becomes a card that asks for the step to be finished once passing
+ * evidence covers every standard. Once the step is over, the card at the end of the conversation follows what
+ * came of finishing it: the next step being decided, the next step waiting to be chosen, a decision that did not
+ * come out. The other states are a line: the goal is over, a step was set aside, replaced, or ended with its
+ * branch, or what came after a finished step waits on the Today page. A change of the goal waits where it was
+ * proposed. The note stays from the moment the step is over until its next step is on show, through the frames in
+ * which no decision runs yet: a note that left and came back would leave the conversation scrolled off its end.
  * @param snapshot - the learning state.
  * @param sessionId - the conversation on screen.
  * @returns the state of the conversation's step, or null for any other conversation, for a step that is being
- *   verified, for a step with a standard no passing evidence covers, and once the goal rests any other way.
- *   A step a branch set aside, a step another replaced, and a step that ended with its branch each say what
- *   became of them; a next step that was not decided says so, as on a narrow screen the column that reports it
- *   is out of sight. A decision the learner makes on what an agent proposed is the status column's to show.
+ *   verified, and for a conversation of a step whose next step was not decided while a decision runs.
  */
 export function stepTailState(snapshot: LearningSnapshot | null, sessionId: SessionId): StepTailState | null {
   if (snapshot === null) return null
+  // A change of the goal is confirmed in the conversation that proposed it, or in the one of the step in hand.
+  if (snapshot.goalProposal !== null
+    && (snapshot.goalDialogue?.sessionId === sessionId || snapshot.currentAction?.sessionId === sessionId)) return 'proposal'
   const current = snapshot.currentAction
   if (current?.sessionId === sessionId) {
     if (current.status !== 'in_progress') return null
     const covered = coveredIndexes(snapshot.evidence)
-    return current.successCriteria.some((_criterion, index) => !covered.has(index)) ? null : 'ready'
+    return current.successCriteria.some((_criterion, index) => !covered.has(index)) ? 'early' : 'ready'
   }
   // A step a branch set aside comes back once the branch is done, while the goal goes on; a step another
   // replaced does not. Neither is finished, and each conversation says which it is, whatever step is on hand.
@@ -191,30 +203,34 @@ export function stepTailState(snapshot: LearningSnapshot | null, sessionId: Sess
   if (snapshot.decision.phase === 'failed') return 'failed'
   if (snapshot.state === 'waiting_for_action') return snapshot.recommendedAction === null ? null : 'waiting'
   if (snapshot.state !== 'awaiting_decision') return null
-  // A decision the learner makes on a proposal is no decision being made.
-  const proposed = snapshot.pauseProposal || snapshot.goalProposal !== null || snapshot.gapFlags.some(flag => flag.status === 'open')
-  return proposed ? null : 'deciding'
+  // A reported gap, a suggested pause, or a change of the goal proposed elsewhere is answered on the Today page: no
+  // decision is running beneath it, and the note says only that the step is over.
+  const proposed = snapshot.goalProposal !== null || snapshot.pauseProposal || snapshot.gapFlags.some(flag => flag.status === 'open')
+  return proposed ? 'resting' : 'deciding'
 }
 
 /**
- * What the note under a step's conversation changes: the way to finish the step, to decide the next step
- * again, to the Today page, and to the goal's.
+ * What the note under a step's conversation changes: the way to finish the step, to choose its next step, to
+ * decide the next step again, to confirm a change of the goal, and to the Today page and the goal's.
  */
-export type StepTailInjected = Pick<LearningInjected, 'hooks' | 'complete' | 'retryDecision' | 'showToday' | 'showGoal' | 'pointToNextStep'>
+export type StepTailInjected = Pick<
+  LearningInjected,
+  'hooks' | 'complete' | 'start' | 'chooseStep' | 'retryDecision' | 'showToday' | 'showGoal' | 'confirmGoal' | 'declineGoal' | 'arrival'
+>
 
 /** Full props of the note under the last turn of a step's conversation. */
 export type StepTailNoteProps = PropsLocale<'learning'> & PropsRuntime<'conversation.chat.turnTail'> & InjectFace<StepTailInjected>
 
 /**
- * Say under a step's conversation where the learner stands, and give the way on. The step's standards are all
- * met: the note is a card that asks for the step to be finished, and glows once as it arrives, from where the
- * learner has been reading and writing. Finishing is followed in the same place: the card says that it is under
- * way, then that the step is over and its next step is being decided, and how long that takes; a next step that
- * was not decided is said there with the way to ask for it again. The other states are a line: the goal is over,
- * or a step was set aside, replaced, or ended with its branch. A next step that waits is a line too: where the
- * status column shows its sizes beside the conversation, the line sends the learner across to them and the column
- * glows; where it cannot, or the step comes in one size, the Today page is the way. The note stands under the
- * last turn alone, so that a learner who reads on finds it once.
+ * Say under a step's conversation where the learner stands, and give the way on. While the step is in progress,
+ * the note offers to finish it ahead of the evidence; once its standards are all met, the card asks for the step
+ * to be finished and glows once as it arrives, from where the learner has been reading and writing. Finishing is
+ * followed in the same place: the card says that it is under way, then that the step is over and its next step is
+ * being decided, and how long that takes; a next step that was not decided is said there with the way to ask for
+ * it again; a next step that waits is chosen there, in its sizes, with the Today page as the way to read it in
+ * full and to ask for another. A change of the goal waits in the conversation that proposed it, as the card the
+ * learner confirms it on. The other states are a line: the goal is over, a step was set aside, replaced, or ended
+ * with its branch. The note stands under the last turn alone, so that a learner who reads on finds it once.
  * @param props - whether the turn is the conversation's last, the conversation on screen, the learning hook, copy,
  *   and the ways on.
  * @returns the note, or nothing.
@@ -227,19 +243,32 @@ export function StepTailNote(props: StepTailNoteProps): ReactNode {
 
 /** The note itself, for the turn it belongs to. */
 function StepTailOf({
-  sessionId, useLearning, complete, retryDecision, showToday, showGoal, pointToNextStep, t,
+  sessionId, useLearning, complete, start, chooseStep, retryDecision, showToday, showGoal, confirmGoal, declineGoal, arrival, t,
 }: StepTailNoteProps): ReactNode {
   const snapshot = useLearning(view => view.snapshot)
   const busy = useLearning(view => view.pending > 0)
-  const dockable = useLearning(view => view.dockable)
   const state = stepTailState(snapshot, sessionId)
-  const [glow, endGlow] = useArrivalGlow(state === 'ready')
-  if (state === null) return null
-  // The sizes of the next step are on show in the status column: the note says what became of the step and sends
-  // the learner across to them. Where the column cannot dock, or the step comes in one size, the Today page is the way on.
-  const sizesOnShow = dockable && (snapshot?.recommendedAction?.alternatives.length ?? 0) > 0
+  // The way to finish arrives, and so does a next step to choose: the card glows as it appears.
+  const [glow, endGlow] = useArrivalGlow(sessionId, state === 'ready' || state === 'waiting', arrival)
+  if (state === null || snapshot === null) return null
+  // A change of the goal waits as the card it is confirmed on, and as nothing else.
+  const proposal = state === 'proposal' ? snapshot.goalProposal : null
+  if (proposal !== null) {
+    return (
+      <GoalProposalCard
+        proposal={proposal}
+        size="panel"
+        busy={busy}
+        onConfirm={() => { void confirmGoal() }}
+        onDecline={(reason) => { void declineGoal(reason) }}
+        t={t}
+      />
+    )
+  }
   const card = STEP_TAIL_CARD.has(state)
+  const line = STEP_TAIL_LINE[state]
   const note = STEP_TAIL_NOTE[state]
+  const next = snapshot.recommendedAction
   return (
     <>
       <div
@@ -250,15 +279,40 @@ function StepTailOf({
           if (event.target === event.currentTarget) endGlow()
         }}
       >
-        <p className={shared.stepDone} role="status">
-          <StateDot state={busy && state === 'ready' ? 'ongoing' : STEP_TAIL_DOT[state]} />
-          {busy && state === 'ready' ? t('turn.completing') : t(STEP_TAIL_WORD[state])}
-        </p>
+        {line !== undefined && (
+          <p className={shared.stepDone} role="status">
+            <StateDot state={busy && state === 'ready' ? 'ongoing' : line.dot} />
+            {busy && state === 'ready' ? t('turn.completing') : t(line.word)}
+          </p>
+        )}
+        {state === 'early' && (
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => { void complete() }}>{t('panel.finishEarly')}</Button>
+        )}
         {state === 'ready' && <Button variant="primary" disabled={busy} onClick={() => { void complete() }}>{t('panel.complete')}</Button>}
         {state === 'deciding' && <Working text={t('turn.nextDeciding')} />}
         {state === 'failed' && <Button variant="primary" disabled={busy} onClick={() => { void retryDecision() }}>{t('blocked.retry')}</Button>}
-        {state === 'waiting' && sizesOnShow && <Button variant="outline" size="sm" onClick={pointToNextStep}>{t('turn.chooseNext')}</Button>}
-        {state === 'waiting' && !sizesOnShow && <Button variant="primary" size="sm" onClick={showToday}>{t('turn.nextChoose')}</Button>}
+        {state === 'waiting' && next !== null && next.alternatives.length > 0 && (
+          <div className={shared.stepTailWide}>
+            <StepRows
+              action={next}
+              depth={branchDepthOf(snapshot, next)}
+              busy={busy}
+              onStart={() => { void start() }}
+              onChoose={(size) => { void chooseStep(size) }}
+              t={t}
+            />
+            <Button variant="outline" size="sm" className={shared.stepTailAcross} disabled={busy} onClick={showToday}>
+              {t('panel.detailToday')}
+            </Button>
+          </div>
+        )}
+        {state === 'waiting' && next !== null && next.alternatives.length === 0 && (
+          <>
+            <p className={shared.stepTailTitle}>{item(next.title)}</p>
+            <Button variant="primary" size="sm" disabled={busy} onClick={() => { void start() }}>{t('action.start')}</Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={showToday}>{t('panel.detailToday')}</Button>
+          </>
+        )}
         {state === 'set-aside' && <Button variant="primary" size="sm" onClick={showToday}>{t('turn.nextChoose')}</Button>}
         {state === 'over' && <Button variant="outline" size="sm" onClick={showGoal}>{t('done.viewGoal')}</Button>}
       </div>
@@ -267,19 +321,28 @@ function StepTailOf({
   )
 }
 
+/** How long the glow plays, and a moment more: its animation takes 1.2 seconds. */
+const GLOW_MS = 1300
+
 /**
  * Say once that the way to finish the step has arrived: the card glows as it appears, under a turn that closes
- * on a step already met and under one that meets it while the note stands, and not on any later frame.
+ * on a step already met and under one that meets it while the note stands, and not on any later frame, nor when
+ * the note is drawn again under a new turn while it still asks. The model says which arrival is a new one.
+ * @param sessionId - the conversation.
  * @param arrived - whether the note asks for the step to be finished.
+ * @param arrival - the model's memory of what asked under the conversation before.
  * @returns whether the card glows, and the way to say the glow has played.
  */
-function useArrivalGlow(arrived: boolean): [boolean, () => void] {
-  const [glow, setGlow] = useState(arrived)
-  const before = useRef(arrived)
+function useArrivalGlow(
+  sessionId: SessionId, arrived: boolean, arrival: (sessionId: SessionId, arrived: boolean) => boolean,
+): [boolean, () => void] {
+  const [glow, setGlow] = useState(false)
   useEffect(() => {
-    const was = before.current
-    before.current = arrived
-    if (!was && arrived) setGlow(true)
-  }, [arrived])
+    if (!arrival(sessionId, arrived)) return
+    setGlow(true)
+    // The glow ends with its animation; where the frame is set to less motion there is none, and time ends it.
+    const clock = window.setTimeout(() => { setGlow(false) }, GLOW_MS)
+    return () => { window.clearTimeout(clock) }
+  }, [sessionId, arrived, arrival])
   return [glow, () => { setGlow(false) }]
 }

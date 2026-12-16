@@ -8,10 +8,10 @@ import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { FileActions } from '@deepseek-ai/dsh-client-ui-file-actions/types'
 // Type-only: the model catalog the Models page's learning row lists.
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
-import type { GapFlagId, LearningExport, LearningPreferences, LearningStepSize } from '@deepseek-ai/dsh-learning/types'
+import type { ActionId, GapFlagId, LearningExport, LearningGoalHistory, LearningPreferences, LearningStepSize } from '@deepseek-ai/dsh-learning/types'
 import type { CardFace } from './card-board.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { LearningModel, LearningView, StatusColumnPresentation } from './model.ts'
+import type { DeletionRefusal, LearningModel, LearningView, StatusColumnPresentation } from './model.ts'
 
 /** What became of a backup the learner asked for: kept where they chose, handed to a browser's download, or dismissed. */
 export type BackupOutcome = 'saved' | 'downloaded' | 'cancelled'
@@ -47,6 +47,8 @@ export interface LearningInjected {
   retryDecision: () => Promise<boolean>
   /** Read every learning record for a backup file. */
   exportData: () => Promise<LearningExport | null>
+  /** Read the goals the learner finished before the current one, newest first; none when they cannot be read. */
+  pastGoals: () => Promise<LearningGoalHistory[]>
   /** Keep a backup under its name: Desktop asks where and answers whether it was kept; a browser only starts a download. */
   saveBackup: (name: string, data: LearningExport) => Promise<BackupOutcome>
   /** Replace every learning record with a backup's contents. */
@@ -55,6 +57,11 @@ export interface LearningInjected {
   savePreferences: (preferences: LearningPreferences) => Promise<boolean>
   /** Delete every learning record. */
   clearData: () => Promise<boolean>
+  /**
+   * Forget the conversations of past steps; the steps keep their learning records.
+   * @returns null once they are forgotten; otherwise why the Host kept some.
+   */
+  deleteConversations: (actionIds: readonly ActionId[], sessionIds: readonly SessionId[]) => Promise<DeletionRefusal | null>
   /** Clear the request that failed last. */
   dismissNotice: () => void
   /** Open a new generation of the learning stream after the carrier was lost. */
@@ -63,14 +70,14 @@ export interface LearningInjected {
   showToday: () => void
   /** Show the Goal panel. */
   showGoal: () => void
-  /** Draw the learner to the sizes of the next step on show in the status column. */
-  pointToNextStep: () => void
   /** Show one conversation in the main column. */
   openSession: (sessionId: SessionId) => void
   /** Open settings, on one section when it is named. */
   openSettings: (sectionId?: string) => void
   /** Open or close the status column over the conversation. */
   setOverlay: (open: boolean) => void
+  /** Say whether the card under a conversation's last turn is to glow; it remembers what it answered before. */
+  arrival: (sessionId: SessionId, arrived: boolean) => boolean
   /** Report how the frame shows the status column. */
   presentColumn: (presentation: StatusColumnPresentation) => void
   /** Report whether the frame has room to dock the status column; the status column calls it as the frame resizes. */
@@ -130,6 +137,7 @@ export function learningFace(model: LearningModel, fileActions: FileActions): Le
     completeGoal: () => model.completeGoal(),
     retryDecision: () => model.retryDecision(),
     exportData: () => model.exportData(),
+    pastGoals: () => model.pastGoals(),
     saveBackup: async (name, data) => {
       const saved = await fileActions.save({
         url: '', name, mediaType: 'application/json',
@@ -140,14 +148,15 @@ export function learningFace(model: LearningModel, fileActions: FileActions): Le
     restoreData: data => model.restoreData(data),
     savePreferences: preferences => model.savePreferences(preferences),
     clearData: () => model.clearData(),
+    deleteConversations: (actionIds, sessionIds) => model.deleteConversations(actionIds, sessionIds),
     dismissNotice: model.dismissNotice,
     reconnect: () => { model.reconnect() },
     showToday: model.showToday,
     showGoal: model.showGoal,
-    pointToNextStep: model.callNextStep,
     openSession: (sessionId) => { model.open(sessionId) },
     openSettings: model.settings,
     setOverlay: model.setOverlay,
+    arrival: model.arrival,
     presentColumn: model.presentColumn,
     reportDockable: model.reportDockable,
     modelCatalog: () => model.modelCatalog(),

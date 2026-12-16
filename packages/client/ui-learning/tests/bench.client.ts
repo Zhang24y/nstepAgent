@@ -16,7 +16,7 @@ import type { DesktopFileActions } from '@deepseek-ai/dsh-client-ui-file-actions
 import type {
   ActionId, BranchId, CardId, CompleteResult, EvidenceId, GapFlagId, GoalId, KnowledgeId,
   LearningAction, LearningBranch, LearningCard, LearningCardAnswer, LearningCodeRun, LearningEvidence, LearningExport, LearningFrame,
-  LearningGapFlag,
+  LearningGapFlag, LearningGoalHistory,
   LearningGoal, LearningGoalChange, LearningGoalProposal, LearningKnowledgeItem, LearningPathItem, LearningSnapshot, LearningStepOffer,
 } from '@deepseek-ai/dsh-learning/types'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -143,9 +143,11 @@ export function learningRemote() {
     completeGoal: vi.fn(async () => ok(undefined)),
     retryDecision: vi.fn(async () => ok(undefined)),
     exportData: vi.fn(async () => ok<LearningExport>(EMPTY_EXPORT)),
+    pastGoals: vi.fn(async () => ok<LearningGoalHistory[]>([])),
     restoreData: vi.fn(async () => ok(undefined)),
     savePreferences: vi.fn(async () => ok(undefined)),
     clearData: vi.fn(async () => ok(undefined)),
+    deleteConversations: vi.fn(async () => ok(undefined)),
     // The backend judges every answer right, unless a spec scripts what it keeps.
     answerCard: vi.fn(async (callId: CardId, answer: string) => ok<LearningCardAnswer>({ callId, answer, correct: true })),
     cardAnswers: vi.fn(async () => ok<LearningCardAnswer[]>([])),
@@ -196,7 +198,7 @@ export function settled(callId: string, card: LearningCard, patch: Partial<ToolR
 /** An export of an empty store, as a backup file holds it. */
 export const EMPTY_EXPORT: LearningExport = {
   format: 'nstep-learning-backup', version: 1, exportedAt: TIME, profile: null, preferences: null,
-  goals: [], goalEvents: [], actions: [], knowledge: [], evidence: [], branches: [], gapFlags: [],
+  goals: [], goalEvents: [], actions: [], knowledge: [], evidence: [], branches: [], gapFlags: [], cards: [],
 }
 
 /** The goal the fixtures work on. */
@@ -366,11 +368,23 @@ export const CREATED: LearningGoalChange = {
   proposal: PROPOSAL, status: 'confirmed', createdAt: TIME, confirmedAt: TIME,
 }
 
-/** One row of the path. */
-export function pathItem(sequence: number, title: string, status: LearningPathItem['status'], depth = 0): LearningPathItem {
+/** One row of the path; `sessionId` is the conversation its step kept. */
+export function pathItem(
+  sequence: number, title: string, status: LearningPathItem['status'], depth = 0, sessionId: SessionId | null = null,
+): LearningPathItem {
   return {
-    actionId: brandString<ActionId>(`path-${sequence}`), branchId: depth === 0 ? null : BRANCH.id, depth, title, actionType: 'learn', status, sequence,
+    actionId: brandString<ActionId>(`path-${sequence}`), branchId: depth === 0 ? null : BRANCH.id, depth, title, actionType: 'learn', status,
+    sequence, sessionId,
   }
+}
+
+/** A goal the learner finished before the current one, as the backend lists it for the Goal page. */
+export const PAST: LearningGoalHistory = {
+  goal: { ...GOAL, id: brandString<GoalId>('goal-0'), title: '学会读一张表', status: 'archived', updatedAt: '2026-05-20T09:00:00.000Z' },
+  path: [pathItem(1, '看懂行列', 'completed'), pathItem(2, '读两张表', 'paused')],
+  knowledge: [KNOWLEDGE],
+  goalEvents: [{ ...CREATED, id: 'change-0' }],
+  completedAt: '2026-05-20T09:00:00.000Z',
 }
 
 /**

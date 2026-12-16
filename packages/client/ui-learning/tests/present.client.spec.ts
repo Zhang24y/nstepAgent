@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 /** How a learning surface reads what a model wrote: one line without marks, the points of a list, and a time for a list row. */
 import { describe, expect, it } from 'vitest'
-import type { LearningAction, LearningStepOffer } from '@deepseek-ai/dsh-learning/types'
-import { ACTION, OTHER_SIZES, SIZED } from './bench.client.ts'
-import { choicesOf, firstSentence, isRich, item, line, points, says, summaryOf, suitsOf, when } from '../src/client/present.ts'
+import type { LearningAction, LearningPathItem, LearningStepOffer } from '@deepseek-ai/dsh-learning/types'
+import { ACTION, BRANCH, IN_BRANCH, OTHER_SIZES, SIZED, TIME, pathItem } from './bench.client.ts'
+import {
+  choicesOf, firstSentence, isRich, item, lastDoneToName, line, points, says, summaryOf, suitsOf, when,
+} from '../src/client/present.ts'
 
 describe('a line the model wrote', () => {
   it('keeps plain words as they are, on one line', () => {
@@ -225,5 +227,28 @@ describe('whom a size suits', () => {
     expect(suitsOf('适合做用户调研的人')).toBe('做用户调研的人')
     expect(suitsOf('用户画像还没建立的时候')).toBe('用户画像还没建立的时候')
     expect(suitsOf('   ')).toBe('')
+  })
+})
+
+describe('the step finished last', () => {
+  /** A path row as the backend lists the finished step: its own id, its status, and its branch. */
+  const listed = (actionId: LearningPathItem['actionId'], title: string, depth: number): LearningPathItem =>
+    ({ ...pathItem(1, title, 'completed', depth), actionId })
+  const inBranch = { actionId: IN_BRANCH.id, title: IN_BRANCH.title, completedAt: TIME }
+  const onMainline = { actionId: ACTION.id, title: ACTION.title, completedAt: TIME }
+
+  it('is named on the mainline, and in a branch still open', () => {
+    const inOpenBranch = { lastCompleted: inBranch, path: [listed(IN_BRANCH.id, IN_BRANCH.title, 1)], branchStack: [BRANCH] }
+    expect(lastDoneToName({ lastCompleted: onMainline, path: [listed(ACTION.id, ACTION.title, 0)], branchStack: [] })).toEqual(onMainline)
+    expect(lastDoneToName(inOpenBranch)).toEqual(inBranch)
+  })
+
+  it('is not named once its branch has closed: the step shown was proposed before it', () => {
+    expect(lastDoneToName({ lastCompleted: inBranch, path: [listed(IN_BRANCH.id, IN_BRANCH.title, 1)], branchStack: [] })).toBeNull()
+  })
+
+  it('is not named when the path no longer lists it, nor when nothing finished', () => {
+    expect(lastDoneToName({ lastCompleted: inBranch, path: [], branchStack: [BRANCH] })).toBeNull()
+    expect(lastDoneToName({ lastCompleted: null, path: [], branchStack: [] })).toBeNull()
   })
 })

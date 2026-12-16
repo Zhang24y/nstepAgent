@@ -3,53 +3,56 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-learning/README.md
 /:
-  en: 3850868bbb897d49
-  zh: baf6f20180f9d639
+  en: 9d31fd56943f1967
+  zh: 7b0d68d16aaa7a5b
 /deepseek-ai-dsh-client-ui-learning:
   en: 88badcbbf0390f62
   zh: 5ef105f1667fd588
 /deepseek-ai-dsh-client-ui-learning/summary:
-  en: e4cbad0dfdf3b7fd
-  zh: c401048751c431b0
+  en: 5f33292cf5e60669
+  zh: ce3232c9f825728a
 /deepseek-ai-dsh-client-ui-learning/table-of-contents:
   en: 76368b6b1da79c80
   zh: 52384aee991ac542
 /deepseek-ai-dsh-client-ui-learning/use-this-package:
-  en: 72580fc033986e40
-  zh: 30f76a0c2b541579
+  en: 31aa77020058e520
+  zh: dbaf4e336233e513
 /deepseek-ai-dsh-client-ui-learning/use-this-package/the-today-page:
-  en: 25a8292f72927b49
-  zh: 58f1cdbf5ad48b31
+  en: 62b487fbda300072
+  zh: ebad65e3fdcfcb14
 /deepseek-ai-dsh-client-ui-learning/use-this-package/the-status-column:
-  en: e56218ff7e0230b9
-  zh: f9b7055297b83334
+  en: 0bb29ed3f0c0fd2f
+  zh: b31a81da663d40b3
 /deepseek-ai-dsh-client-ui-learning/use-this-package/the-recent-learning-region:
-  en: 9f0db6430c158bd0
-  zh: 17f54371675d6877
+  en: cc3d59bbb662570e
+  zh: d0097666603825b6
 /deepseek-ai-dsh-client-ui-learning/use-this-package/what-a-learning-conversation-keeps:
-  en: e1531776ff88bbaf
-  zh: f7e405688ea673bf
+  en: 048604f8d0b14191
+  zh: 7a21eb09164e3333
 /deepseek-ai-dsh-client-ui-learning/use-this-package/the-cards-of-a-conversation:
-  en: 6d33eb2fd01ab748
-  zh: bf5a6e5634f8399d
+  en: f40c752af7a8fe72
+  zh: 60dc838bdf4355bc
 /deepseek-ai-dsh-client-ui-learning/use-this-package/the-text-the-model-wrote:
   en: 7637e14777b17853
   zh: 928853a15da7a095
 /deepseek-ai-dsh-client-ui-learning/use-this-package/a-step-and-its-sizes:
-  en: 0e6f33037174091c
-  zh: 31cc7461a98e64a3
+  en: 0e43a7cd5ffbb980
+  zh: 5b5647db4be1361b
 /deepseek-ai-dsh-client-ui-learning/use-this-package/the-label-colors:
   en: efcf29f3ff37841e
   zh: f262908db0c8d0ae
+/deepseek-ai-dsh-client-ui-learning/use-this-package/titles-and-inline-code:
+  en: b51d32041660b31e
+  zh: fcaf54066f33353b
 /deepseek-ai-dsh-client-ui-learning/use-this-package/the-model-in-use:
-  en: 1a42f90397052e46
-  zh: c968541a544d1947
+  en: b6f93b4db19ca147
+  zh: 18baddd94301100c
 /deepseek-ai-dsh-client-ui-learning/use-this-package/failures:
-  en: 1c416fe9164a0f2e
-  zh: 5c52b54609b0f6c0
+  en: 2fc7bc89087dcc73
+  zh: deeb4f792724aec8
 /deepseek-ai-dsh-client-ui-learning/understand-the-implementation:
-  en: 282bd071f2a21407
-  zh: 1895fd9121998953
+  en: e6609243a4a2355d
+  zh: e24d3418c98a83be
 /deepseek-ai-dsh-client-ui-learning/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -66,8 +69,8 @@
   en: ca75c51c89c2c9b0
   zh: bc18dcaf8e5986ea
 /deepseek-ai-dsh-client-ui-learning/known-limitations-and-deferred-work:
-  en: ae5f6a4e09341442
-  zh: 70cd12846c0d0245
+  en: 41f13fc74a4751e6
+  zh: 2db92a15aae378cc
 /deepseek-ai-dsh-client-ui-learning/known-limitations-and-deferred-work/dev-note:
-  en: 39a8c6cb61f43134
-  zh: 1603c104ae8aa923
+  en: 2c9b214ae2df4fe3
+  zh: f16454c4b8bae614

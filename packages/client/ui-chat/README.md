@@ -108,6 +108,8 @@ Work-details modes control process-group display and reasoning previews. Compact
 
 The Settings rows below Work details offer an [independent collapse-timing preference](src/client/conversation-nodes/README.md#collapse-timing) and a [Replies After Collapse preference](src/client/conversation-nodes/README.md#folded-replies) (`ui-chat.foldedReplies`, hidden in Verbose), both saved through the same Host profile configuration.
 
+The `wording` field of the `ui-chat` configuration selects the copy set: `default` keeps the upstream copy and `learner` is the learning product's. Under `learner` the running status reads “Thinking, 4s so far”, and a Turn that has run for 30 seconds adds “This turn is taking a while”. While an approval waits for the learner the running status reads “Waiting for you to allow it” under either copy set, without the time and without the shimmer: the clock stops for as long as it waits, so the time the learner takes is not counted as the Turn's, and the count goes on once the approval is answered (`ChatFlow` reads the Session's pending interaction from `useSessionStatus`). A retry reason and a terminal failure coded `TRANSPORT` say the model service cannot be reached (the local model gateway by default, not naming one cause) instead of showing the provider's text, which stays on the row as its tooltip. Like the Settings rows above, the field reaches the browser through the Host configuration form, and the running status and the failure rows read it from the presentation policy; it has no Settings row of its own.
+
 -----
 
 <a id="grouped-rendering"></a>

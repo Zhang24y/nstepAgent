@@ -27,7 +27,8 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
+import { PendingApproval } from '@deepseek-ai/dsh-client-ui-approval/src/client/contract/slots.ts'
+import type { SessionStatus, SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { KeyedSnapshotSelectorHook, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { allowAllAccess, bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
@@ -37,7 +38,7 @@ import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { createChatStore } from '../src/client/stores.ts'
-import { derivePresentationPolicy, type CollapseTiming, type FoldedReplies } from '../src/client/presentation-policy.ts'
+import { derivePresentationPolicy, type ChatWording, type CollapseTiming, type FoldedReplies } from '../src/client/presentation-policy.ts'
 import { CHAT_FLOW_INJECT, CHAT_NODE_INJECT } from '../src/client/apply.ts'
 import { ChatView } from '../src/client/chat/ChatView.tsx'
 import { ChatFlow } from '../src/client/chat/ChatFlow.tsx'
@@ -442,6 +443,7 @@ function makeHarness(
   const transcriptView = createSnapshotStore<TranscriptViewMode>('compact')
   const collapseTiming = createSnapshotStore<CollapseTiming>('completion')
   const foldedReplies = createSnapshotStore<FoldedReplies>('all')
+  const wording = createSnapshotStore<ChatWording>('default')
   const originRenderer = createSnapshotStore<UserChainState>({ renderer: undefined })
   const t = makeTranslate(zh, commonZh)
   const toolOwners: ToolOwner[] = []
@@ -499,6 +501,7 @@ function makeHarness(
   // SessionProvider seat arrives with the session-scope child declaration;
   // ChatView never invokes it (pass-through stub).
   const connection = createSnapshotStore<ConnectionState | undefined>('connected')
+  const sessionStatus = createSnapshotStore<SessionStatusSnapshot>(new Map())
   const useConnectionState = bindSnapshotSelector(connection)
   const SessionProviderStub: ChatViewSlotProps['SessionProvider'] = ({ children }) => <>{children}</>
   const props: HarnessStandardProps = {
@@ -519,9 +522,7 @@ function makeHarness(
     useContextMenu: contextMenuHook(),
     ...responsiveHooks(), ...themeHooks(),
     useResource,
-    useSessionStatus: bindSnapshotSelector(
-      createSnapshotStore<SessionStatusSnapshot>(new Map()),
-    ),
+    useSessionStatus: bindSnapshotSelector(sessionStatus),
     useWorkspaces: emptyWorkspaces(),
     ...allowAllAccess,
     useProjection: (key: string) => {
@@ -544,7 +545,7 @@ function makeHarness(
     actions: chat.actions,
     useInteractionIds: bindSnapshotSelector(createSnapshotStore<readonly string[]>([])),
     dispatchInteraction: () => null,
-    usePresentation: bindSnapshotSelector(derivePresentationPolicy(transcriptView, collapseTiming, foldedReplies)),
+    usePresentation: bindSnapshotSelector(derivePresentationPolicy(transcriptView, collapseTiming, foldedReplies, wording)),
     // The fixture implements the concrete flow dispatch behind the generic slot signature.
     renderSlot: renderSlot as ChatViewSlotProps['renderSlot'],
     SessionProvider: SessionProviderStub,
@@ -579,6 +580,11 @@ function makeHarness(
   }
   return {
     set, setSession: session.set, setChat: chatSource.set, ChatView, props,
+    setPendingInteraction: (pendingInteraction: SessionStatus['pendingInteraction']) => {
+      sessionStatus.set(new Map(pendingInteraction === undefined ? [] : [[SID, {
+        running: true, pendingInteraction, completionUnread: false, completionFailed: false,
+      }]]))
+    },
     setConnection: (state: ConnectionState) => { connection.set(state) },
     openFile, loadOlder, consumeOlder, prepareOlder, loadThrough,
     setOutline: (value: unknown) => { outlineValue = value },
@@ -590,6 +596,7 @@ function makeHarness(
     setTranscriptView: (mode: TranscriptViewMode) => { transcriptView.set(mode) },
     setCollapseTiming: (timing: CollapseTiming) => { collapseTiming.set(timing) },
     setFoldedReplies: (replies: FoldedReplies) => { foldedReplies.set(replies) },
+    setWording: (next: ChatWording) => { wording.set(next) },
     setNodeRenderer: (renderer: NodeRenderer) => { nodeSlotOverride = renderer },
     setOriginRenderer: (renderer: UserChainRenderer | undefined) => { originRenderer.set({ renderer }) },
   }
@@ -2675,6 +2682,52 @@ describe('ChatView', () => {
     expect(view.queryByRole('button', { name: '去充值' })).toBeNull()
   })
 
+  it('names an unreachable model service for the learner and keeps the provider text on hover', () => {
+    const transport = { ...turnError(3, 'TRANSPORT'), message: 'Connection error.' }
+    const hint = '连不上模型服务：确认它已经启动（默认是本机的模型网关）、网络能连上，然后再发一次。'
+    const h = makeHarness({ nodes: [user(1, 'try'), turnError(2, 'AUTH'), transport, turnError(4, 'TIMEOUT')] })
+    const view = render(<h.ChatView {...h.props} />)
+    const rows = (): (string | null)[] => view.getAllByRole('status').map(status => status.textContent)
+    // Upstream copy: only AUTH, QUOTA, ACCOUNT_QUOTA, and INTERRUPTED are localized.
+    expect(rows()).toEqual([
+      '本轮运行失败API 密钥无效AUTH',
+      '本轮运行失败Connection error.TRANSPORT',
+      '本轮运行失败plugin explodedTIMEOUT',
+    ])
+    expect(view.getByText('Connection error.').getAttribute('title')).toBeNull()
+    act(() => { h.setWording('learner') })
+    expect(rows()).toEqual([
+      '本轮运行失败API 密钥无效AUTH',
+      `本轮运行失败${hint}TRANSPORT`,
+      '本轮运行失败plugin explodedTIMEOUT',
+    ])
+    // The provider's own sentence stays reachable for a diagnosis.
+    expect(view.getByText(hint).getAttribute('title')).toBe('Connection error.')
+    act(() => { h.setWording('default') })
+    expect(view.getByText('Connection error.').getAttribute('title')).toBeNull()
+    expect(view.queryByText(hint)).toBeNull()
+  })
+
+  it('gives a retry reason the learner copy too, with the provider text on hover', () => {
+    const h = makeHarness({ nodes: [user(1, 'try'), retry(2)] }, { running: true })
+    const view = render(<h.ChatView {...h.props} />)
+    const disclosure = view.container.querySelector('[data-retry-row]') as HTMLElement
+    // The reasons sit in the disclosure's details, which render once the row opens.
+    fireEvent.click(disclosure.querySelector('[data-disclosure-row]') as HTMLElement)
+    const reason = (): HTMLElement =>
+      within(disclosure).getByText('失败原因：').parentElement as HTMLElement
+    expect(reason().textContent).toBe('失败原因：连接被重置')
+    expect(reason().getAttribute('title')).toBeNull()
+    act(() => { h.setWording('learner') })
+    expect(reason().textContent).toBe(
+      '失败原因：连不上模型服务：确认它已经启动（默认是本机的模型网关）、网络能连上，然后再发一次。',
+    )
+    expect(reason().getAttribute('title')).toBe('连接被重置')
+    act(() => { h.setWording('default') })
+    expect(reason().textContent).toBe('失败原因：连接被重置')
+    expect(reason().getAttribute('title')).toBeNull()
+  })
+
   it('renders the max-tokens notice with localized guidance, distinct from turn errors', () => {
     const h = makeHarness({ nodes: [user(1, 'try'), assistant(2, 'truncated'), turnMaxTokens(3)] })
     const view = render(<h.ChatView {...h.props} />)
@@ -3918,6 +3971,32 @@ describe('ChatView', () => {
     expect(content.textContent).toBe('深度求索中，用时 19秒 ···')
   }))
 
+  it('the running label follows the Host copy set without remounting its row', withClock(45_000, () => {
+    const startTime = 1_000
+    const trigger = { ...userInTurn(1, 'go', 1), time: startTime + 1 }
+    const h = makeHarness(
+      { nodes: [trigger], turnTimings: new Map([[1, { startTime }]]) },
+      { running: true },
+    )
+    const view = render(<h.ChatView {...h.props} />)
+    const content = runningContent(view.container)!
+    const status = view.getByRole('status')
+    expect(content.textContent).toBe('深度求索中，用时 44秒 ···')
+    expect(status.textContent).toBe('深度求索中')
+    act(() => { h.setWording('learner') })
+    expect(runningContent(view.container)).toBe(content)
+    expect(view.getByRole('status')).toBe(status)
+    // Forty-four seconds in: past the slow-turn interval, so the label says so.
+    expect(content.textContent).toBe('正在想，已经 44秒 · 这一轮比较慢')
+    expect(status.textContent).toBe('正在想')
+    act(() => { h.setWording('default') })
+    expect(runningContent(view.container)).toBe(content)
+    expect(content.textContent).toBe('深度求索中，用时 44秒 ···')
+    expect(status.textContent).toBe('深度求索中')
+    view.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  }))
+
   it('the running clock reads hours once the turn passes an hour', withClock(3_600_000, () => {
     const startTime = 1_000
     const trigger = { ...userInTurn(1, 'go', 1), time: startTime + 1 }
@@ -4730,6 +4809,18 @@ describe('ChatView', () => {
     expect(within(held!).queryByRole('status')).toBeNull()
     act(() => { h.setChat({ turnEnds: new Map([[1, 2]]) }) })
     expect(column.querySelector('[data-chat-running]')).toBeNull()
+  })
+
+  it('says under the Turn that an approval waits for the learner, and counts again once it is answered', () => {
+    const h = makeHarness({ nodes: [user(1, 'do the thing'), assistant(2, 'working')] }, { running: true })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(runningContent(view.container)?.textContent).toBe('深度求索中')
+    act(() => { h.setPendingInteraction(new PendingApproval(SID, { toolName: 'bash' })) })
+    expect(runningContent(view.container)?.textContent).toBe('等你点一下允许')
+    expect(view.container.querySelector('[data-chat-running]')?.hasAttribute('data-waiting')).toBe(true)
+    act(() => { h.setPendingInteraction(undefined) })
+    expect(runningContent(view.container)?.textContent).toBe('深度求索中')
+    expect(view.container.querySelector('[data-chat-running]')?.hasAttribute('data-waiting')).toBe(false)
   })
 
   it('marks the steering row whose data carries a batch start, and no other input', () => {

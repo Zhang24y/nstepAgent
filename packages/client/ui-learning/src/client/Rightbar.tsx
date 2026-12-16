@@ -18,7 +18,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { LearningPanel } from './LearningPanel.tsx'
 import type { LearningInjected } from './face.ts'
-import { GOAL_PANEL, TODAY_PANEL } from './panels.ts'
+import { GOAL_PANEL } from './panels.ts'
 import css from './Rightbar.module.css'
 
 /** Full props of the right column's occupant. */
@@ -35,20 +35,18 @@ export const DOCK_MIN_VIEWPORT = 1024
 
 /**
  * Occupy the frame's right column.
- * @param props - the frame's geometry, the panel and session hooks, copy, and the injected learning face.
+ * @param props - the frame's geometry, the panel and session hooks, copy, and the injected learning face. The
+ *   session hook arrives with the slot's props and is read by nothing in the column.
  * @returns the status column, or nothing while it has no place on screen.
  */
 export function LearningRightbar({
-  width, viewportWidth, canShow, usePanelInfo, useSessions, presentColumn, reportDockable, ...panel
+  width, viewportWidth, canShow, usePanelInfo, useSessions: _sessions, presentColumn, reportDockable, ...panel
 }: LearningRightbarProps): ReactNode {
   const { useLearning, setOverlay } = panel
   const state = useLearning(view => view.snapshot?.state ?? 'connecting')
   const overlayOpen = useLearning(view => view.overlayOpen)
   const conversation = usePanelInfo(info => info.activePanelId === null)
-  const onToday = usePanelInfo(info => info.activePanelId === TODAY_PANEL)
   const onGoal = usePanelInfo(info => info.activePanelId === GOAL_PANEL)
-  const onScreenSession = useSessions(list =>
-    Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)?.id ?? null)
   // With no goal there is nothing to show, and the question on the Today page is the one thing on screen.
   const roomToDock = canShow && viewportWidth >= DOCK_MIN_VIEWPORT
   const docked = roomToDock && state !== 'onboarding' && state !== 'connecting'
@@ -81,8 +79,6 @@ export function LearningRightbar({
       <LearningPanel
         {...panel}
         inConversation={conversation}
-        onScreenSession={onScreenSession}
-        onToday={onToday}
         onGoal={onGoal}
         overlay={overlay}
       />

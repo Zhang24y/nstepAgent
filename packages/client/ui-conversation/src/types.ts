@@ -15,4 +15,9 @@ export interface ConversationConfig {
    * menu, and picked, dropped, and pasted files.
    */
   attachments: Volatile<boolean>
+  /**
+   * How long a queued message no composer submitted stays unshown. The Host claims most such messages within
+   * milliseconds, so a positive value keeps a claim that quick from flashing as a queued row; 0 shows every row at once.
+   */
+  queuedRowDelayMs: Volatile<number>
 }

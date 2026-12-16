@@ -32,6 +32,18 @@ export type FoldedReplies = typeof FOLDED_REPLIES[number]
 /** Keep every Assistant reply visible when no folded-reply preference is saved. */
 export const DEFAULT_FOLDED_REPLIES: FoldedReplies = 'all'
 
+/** Field carrying the copy set: the upstream wording, or the learner-facing wording. */
+export const WORDING_FIELD = 'wording'
+
+/** Copy sets Chat can show: the upstream wording, or the learner-facing wording. */
+export const CHAT_WORDINGS = ['default', 'learner'] as const
+
+/** Copy set shown while a Turn runs and when one fails. */
+export type ChatWording = typeof CHAT_WORDINGS[number]
+
+/** Keep the upstream copy when no wording is configured. */
+export const DEFAULT_CHAT_WORDING: ChatWording = 'default'
+
 /** Work-details presentation modes a user can choose. */
 export const TRANSCRIPT_VIEW_MODES = ['compact', 'standard', 'detailed', 'verbose'] as const
 
@@ -63,12 +75,15 @@ export interface ChatSettings {
   collapseTiming?: CollapseTiming
   /** Replies kept visible in a folded Turn; absence keeps every reply. */
   foldedReplies?: FoldedReplies
+  /** Copy set; absence keeps the upstream wording. */
+  wording?: ChatWording
 }
 
 /** Durable Chat schema; also the wire envelope the browser scope validates against. */
 export const ChatSettingsFields = {
   [COLLAPSE_TIMING_FIELD]: z.union([...COLLAPSE_TIMINGS]).default(DEFAULT_COLLAPSE_TIMING),
   [FOLDED_REPLIES_FIELD]: z.union([...FOLDED_REPLIES]).default(DEFAULT_FOLDED_REPLIES),
+  [WORDING_FIELD]: z.union([...CHAT_WORDINGS]).default(DEFAULT_CHAT_WORDING),
   // Missing and unrecognized modes defer to the client's default.
   [TRANSCRIPT_VIEW_FIELD]: z.union([...TRANSCRIPT_VIEW_SETTING_VALUES]).loose(),
 }

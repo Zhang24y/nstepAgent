@@ -14,18 +14,30 @@ import { act, cleanup, fireEvent, within } from '@testing-library/react'
 import type { RenderResult } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CardBoard, cardFrom } from '../src/client/card-board.ts'
+import { memoryCodeDrafts } from '../src/client/code-drafts.ts'
 import { cardFace } from '../src/client/face.ts'
 import { LearningCardView } from '../src/client/LearningCard.tsx'
 import { en } from '../src/client/locales.ts'
+import { codeOf, editorGeometry, isReadOnly, placeholderOf, select, selectionOf, write } from './editor.client.ts'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { CHOICE, CODE, DIALOGUE, PRINT, RUN, TIME, bench, ok, refused, settle, settled, show, t } from './bench.client.ts'
 import type { Bench } from './bench.client.ts'
 
-afterEach(cleanup)
+// The code card's editor measures no text in jsdom; see editor.client.ts.
+editorGeometry()
 
 /** The conversation the cards stand in. */
 const SESSION = SessionId('session-cards')
 const CALL = 'call-1'
+
+/** Where the browser keeps the code written on the conversation's first card. */
+const DRAFT_KEY = `nstep.learning.code-draft.v1.${SESSION}.${CALL}`
+
+// Each test starts with a browser that kept no code: a draft an earlier test left would open the next card.
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+})
 
 /** An explanation, with the replies a learner may send. */
 const EXPLAIN: LearningCard = {
@@ -108,10 +120,10 @@ function option(card: Shown, text: string): HTMLButtonElement {
   return button
 }
 
-/** The editor of a code card. */
-function editorOf(card: Shown): HTMLTextAreaElement {
+/** The editor of a code card: the area the learner writes in. */
+function editorOf(card: Shown): HTMLElement {
   const editor = within(card.container).getByRole('textbox', { name: en['card.code'] })
-  if (!(editor instanceof HTMLTextAreaElement)) throw new Error('no code editor')
+  if (!(editor instanceof HTMLElement)) throw new Error('no code editor')
   return editor
 }
 
@@ -170,7 +182,7 @@ describe('the cards of a conversation', () => {
     const empty = board.getSnapshot()
     expect(empty).toEqual({
       latest: 0, shown: 0, answers: new Map(), sent: new Map(), runs: new Map(), busy: new Set(), running: new Set(), failed: new Set(),
-      closed: false, verifying: false,
+      closed: false, verifying: false, deciding: false,
     })
     board.see(20, false)
     const refusedOnly = board.getSnapshot()
@@ -219,6 +231,32 @@ describe('the cards of a conversation', () => {
     board.startRun('call-1')
     board.endRun('call-1', null)
     expect(board.getSnapshot()).toMatchObject({ running: new Set(), failed: new Set(['call-1']), runs: new Map([['call-1', RUN]]) })
+  })
+
+  it('hand what the learner wrote to what keeps it, and take it back once the card is handed in', () => {
+    const kept = memoryCodeDrafts()
+    const board = new CardBoard(async () => [], kept)
+    board.keep('call-1', 'print(1)')
+    board.keep('call-2', 'print(2)')
+    expect(kept.read('call-1')).toBe('print(1)')
+    // A reply closes its card, but is no hand-in: the code stays.
+    board.settle('call-2', { sent: '继续' })
+    expect(kept.read('call-2')).toBe('print(2)')
+    board.settle('call-2', { answer: KEPT })
+    expect(kept.read('call-2')).toBeUndefined()
+    // A card the backend holds an answer for takes no draft, not even from a write that comes after it.
+    board.keep('call-2', 'print(3)')
+    expect(kept.read('call-2')).toBeUndefined()
+    expect(board.draft('call-1')).toBe('print(1)')
+  })
+
+  it('drop the draft of a card the backend holds an answer for, once its answers arrive', async () => {
+    const kept = memoryCodeDrafts()
+    const board = new CardBoard(async () => [KEPT], kept)
+    board.keep('call-1', 'print(1)')
+    expect(kept.read('call-1')).toBe('print(1)')
+    await settle()
+    expect(kept.read('call-1')).toBeUndefined()
   })
 
   it('run a code card through the backend, and hand its code in', async () => {
@@ -286,22 +324,28 @@ describe('the cards of a conversation', () => {
 })
 
 describe('a code card', () => {
-  it('opens with the code the card starts with, and keeps what the learner wrote when it leaves the screen and comes back', () => {
+  it('opens with the code the card starts with, and keeps what the learner wrote when it leaves the screen, or the page', () => {
     const b = bench()
     const first = shown(b, settled(CALL, CODE))
     expect(within(first.container).getByText(CODE.title)).toBeTruthy()
     expect(within(first.container).getByText(CODE.body)).toBeTruthy()
-    expect(editorOf(first).value).toBe(PRINT)
-    fireEvent.change(editorOf(first), { target: { value: 'print("hi")' } })
-    expect(editorOf(first).value).toBe('print("hi")')
+    expect(codeOf(editorOf(first))).toBe(PRINT)
+    // A card nobody wrote on keeps nothing.
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+    write(editorOf(first), 'print("hi")')
+    expect(codeOf(editorOf(first))).toBe('print("hi")')
+    expect(localStorage.getItem(DRAFT_KEY)).toBe('print("hi")')
     cleanup()
     // The code is the conversation's, not the card's: a card that leaves the screen and comes back shows it again.
     const again = shown(b, settled(CALL, CODE))
-    expect(editorOf(again).value).toBe('print("hi")')
+    expect(codeOf(editorOf(again))).toBe('print("hi")')
+    // The browser keeps it too: with the page opened again, the card starts from what was written.
+    const reopened = shown(bench(), settled(CALL, CODE))
+    expect(codeOf(editorOf(reopened))).toBe('print("hi")')
     // A card that starts blank names the place the code goes.
     const blank = shown(b, settled('call-blank', { ...CODE, starter: '' }))
-    expect(editorOf(blank).value).toBe('')
-    expect(editorOf(blank).placeholder).toBe(en['card.codePlaceholder'])
+    expect(codeOf(editorOf(blank))).toBe('')
+    expect(placeholderOf(editorOf(blank))).toBe(en['card.codePlaceholder'])
   })
 
   it('runs the code on the spot, shows what it printed, and hands it in only once it ran', async () => {
@@ -322,8 +366,10 @@ describe('a code card', () => {
     expect(statusOf(card)).toBe(en['card.runDone'].replace('{seconds}', '0.1'))
     expect(control(card, 'card.handIn').disabled).toBe(false)
     // Code changed since the last run is not what the agent would judge.
-    fireEvent.change(editorOf(card), { target: { value: 'print("bye")' } })
+    write(editorOf(card), 'print("bye")')
     expect(control(card, 'card.handIn').disabled).toBe(true)
+    // What the learner wrote is the browser's to keep until the card is handed in.
+    expect(localStorage.getItem(DRAFT_KEY)).toBe('print("bye")')
     fireEvent.click(control(card, 'card.run'))
     await settle()
     let finishHandIn: (answer: ReturnType<typeof ok<LearningCardAnswer>>) => void = () => {}
@@ -334,11 +380,14 @@ describe('a code card', () => {
     expect(control(card, 'card.run').disabled).toBe(true)
     await act(async () => { finishHandIn(ok({ callId: brandString<CardId>(CALL), answer: 'print("bye")', correct: null })) })
     // Handed in: the card is closed, shows the code as handed in, and says so.
-    expect(editorOf(card).value).toBe('print("bye")')
-    expect(editorOf(card).readOnly).toBe(true)
+    expect(codeOf(editorOf(card))).toBe('print("bye")')
+    expect(isReadOnly(editorOf(card))).toBe(true)
     expect(control(card, 'card.run').disabled).toBe(true)
     expect(control(card, 'card.handIn').disabled).toBe(true)
     expect(statusOf(card)).toBe(en['card.handedIn'])
+    // Handed in, the code is the answer the backend keeps: the browser keeps no draft of it, here or after a reload.
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+    expect(codeOf(editorOf(shown(bench(), settled(CALL, CODE))))).toBe(PRINT)
     expect(card.container.querySelector('[data-nstep-card="code"]')?.hasAttribute('data-open')).toBe(false)
   })
 
@@ -387,36 +436,42 @@ describe('a code card', () => {
     expect(statusOf(card)).toBe(en['card.runDone'].replace('{seconds}', '0.1'))
   })
 
-  it('indents with Tab, and leaves the editor with Escape or Shift+Tab', () => {
+  it('indents with Tab, takes the indentation off with Shift+Tab, and leaves the editor with Escape', () => {
     const b = bench()
     const card = shown(b, settled(CALL, CODE))
     const editor = editorOf(card)
     editor.focus()
-    editor.setSelectionRange(6, 6)
+    select(editor, 6, 6)
     fireEvent.keyDown(editor, { key: 'Tab' })
-    expect(editor.value).toBe('print(    "hello")')
-    expect([editor.selectionStart, editor.selectionEnd]).toEqual([10, 10])
-    // A selected stretch gives way to the indentation.
-    editor.setSelectionRange(0, 6)
-    fireEvent.keyDown(editor, { key: 'Tab' })
-    expect(editor.value).toBe('        "hello")')
-    // Shift+Tab is left to the browser, as in any field: the field keeps its text.
-    const before = editor.value
+    // Tab indents the line the caret is on by Python's four spaces, and the caret moves with it.
+    expect(codeOf(editor)).toBe('    print("hello")')
+    expect(selectionOf(editor)).toEqual([10, 10])
+    // Shift+Tab takes one indentation off that line.
     fireEvent.keyDown(editor, { key: 'Tab', shiftKey: true })
-    expect(editor.value).toBe(before)
+    expect(codeOf(editor)).toBe(PRINT)
+    // A line with nothing to take off keeps its text: Shift+Tab is left to the browser, as in any field.
+    fireEvent.keyDown(editor, { key: 'Tab', shiftKey: true })
+    expect(codeOf(editor)).toBe(PRINT)
+    // A selection over several lines indents each of them.
+    write(editor, 'print(1)\nprint(2)')
+    select(editor, 0, 17)
+    fireEvent.keyDown(editor, { key: 'Tab' })
+    expect(codeOf(editor)).toBe('    print(1)\n    print(2)')
+    expect(selectionOf(editor)).toEqual([4, 25])
     fireEvent.keyDown(editor, { key: 'Escape' })
     expect(document.activeElement).not.toBe(editor)
     // A card a newer card passed is read-only: Tab indents nothing there.
     shown(b, settled('call-later', CODE, { seq: 41 }))
-    expect(editor.readOnly).toBe(true)
+    expect(isReadOnly(editor)).toBe(true)
+    const before = codeOf(editor)
     fireEvent.keyDown(editor, { key: 'Tab' })
-    expect(editor.value).toBe(before)
+    expect(codeOf(editor)).toBe(before)
   })
 
   it('lets the learner keep writing and running while the agent answers, but hands nothing in until it is idle', async () => {
     const b = bench()
     const card = shown(b, settled(CALL, CODE), true)
-    expect(editorOf(card).readOnly).toBe(false)
+    expect(isReadOnly(editorOf(card))).toBe(false)
     fireEvent.click(control(card, 'card.run'))
     await settle()
     expect(printedOf(card)).toBe(`${en['card.output']}hello\n`)
@@ -430,12 +485,12 @@ describe('a code card', () => {
     const card = shown(b, settled(CALL, CODE))
     const old = shown(b, settled('call-old', CODE))
     await settle()
-    expect(editorOf(card).value).toBe(PRINT)
-    expect(editorOf(card).readOnly).toBe(true)
+    expect(codeOf(editorOf(card))).toBe(PRINT)
+    expect(isReadOnly(editorOf(card))).toBe(true)
     expect(statusOf(card)).toBe(en['card.handedIn'])
     expect(printedOf(card)).toBe(`${en['card.output']}hello\n`)
     // A hand-in from before runs were kept with them shows the code, and nothing printed.
-    expect(editorOf(old).value).toBe('print(1)')
+    expect(codeOf(editorOf(old))).toBe('print(1)')
     expect(printedOf(old)).toBeNull()
   })
 })
@@ -476,7 +531,7 @@ describe('the card view', () => {
     expect(view.getByText('变量').tagName).toBe('P')
     expect(view.getByText('值').tagName).toBe('STRONG')
     const chips = within(view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button')
-    expect(chips.map(chip => chip.textContent)).toEqual(['继续', '没听懂'])
+    expect(chips.map(chip => chip.textContent)).toEqual(['继续', '没听懂', en['card.goDeeper'], en['card.coreMechanism']])
     const [go] = chips
     if (go === undefined) throw new Error('the card offers no reply')
     fireEvent.click(go)
@@ -485,6 +540,38 @@ describe('the card view', () => {
     // The reply closes the card: its replies take no more clicks.
     expect(chips.every(chip => chip.hasAttribute('disabled'))).toBe(true)
     expect(b.learning.answerCard).not.toHaveBeenCalled()
+  })
+
+  it('ends an explanation with two replies of its own, which go into the conversation as what the learner said', async () => {
+    const b = bench()
+    const { view } = shown(b, settled(CALL, { ...EXPLAIN, chips: [] }))
+    const group = view.getByRole('group', { name: en['card.chipsLabel'] })
+    expect(within(group).getAllByRole('button').map(chip => chip.textContent)).toEqual([en['card.goDeeper'], en['card.coreMechanism']])
+    // How many replies there are tells the stylesheet how many share a row.
+    expect(group.getAttribute('data-count')).toBe('2')
+    fireEvent.click(within(group).getByRole('button', { name: en['card.coreMechanism'] }))
+    await settle()
+    expect(b.navigation.send).toHaveBeenCalledWith(SESSION, en['card.coreMechanism'])
+    expect(b.learning.answerCard).not.toHaveBeenCalled()
+  })
+
+  it('shows each of those two replies once, in the words of the page, and on an explanation only', () => {
+    const b = bench()
+    // The agent's reply that repeats one of them is read as what the learner would click, and is left out.
+    const repeated = shown(b, settled(CALL, { ...EXPLAIN, chips: [en['card.goDeeper'], `**${en['card.coreMechanism']}**`, '继续'] }))
+    const group = repeated.view.getByRole('group', { name: en['card.chipsLabel'] })
+    expect(within(group).getAllByRole('button').map(chip => chip.textContent)).toEqual(['继续', en['card.goDeeper'], en['card.coreMechanism']])
+    expect(group.getAttribute('data-count')).toBe('3')
+    cleanup()
+    const longer = shown(b, settled(CALL, { ...EXPLAIN, chips: ['看完了', '继续', '换个例子', '没听懂', '再讲一遍为什么'] }))
+    expect(longer.view.getByRole('group', { name: en['card.chipsLabel'] }).getAttribute('data-count')).toBe('7')
+    // A question and code wait for what is written on them: the two replies would close them with nothing in its place.
+    for (const card of [REPLIES, PICK, FILL, CODE]) {
+      cleanup()
+      const other = shown(b, settled(CALL, card))
+      expect(within(other.container).queryByRole('button', { name: en['card.goDeeper'] })).toBeNull()
+      expect(within(other.container).queryByRole('button', { name: en['card.coreMechanism'] })).toBeNull()
+    }
   })
 
   it('shows a question that only offers replies, with nothing to read above it', async () => {
@@ -610,12 +697,34 @@ describe('the card view', () => {
     const explaining = shown(b, settled(CALL, { ...EXPLAIN, chips: ['继续'] }))
     act(() => { explaining.board.setVerifying(true) })
     expect(within(explaining.view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button').map(chip => chip.textContent))
-      .toEqual(['继续'])
+      .toEqual(['继续', en['card.goDeeper'], en['card.coreMechanism']])
     // On an explanation there is nothing to hand in: a reply that says the reading is done goes on with it.
     cleanup()
     const reading = shown(b, settled(CALL, { ...EXPLAIN, chips: ['看完了', '继续'] }))
     expect(within(reading.view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button').map(chip => chip.textContent))
-      .toEqual(['看完了', '继续'])
+      .toEqual(['看完了', '继续', en['card.goDeeper'], en['card.coreMechanism']])
+  })
+
+  it('shows no reply on a card of any kind while a change of the goal waits for the learner, and the replies once it is settled', () => {
+    const b = bench()
+    const waiting: readonly LearningCard[] = [
+      EXPLAIN, REPLIES, { ...FILL, chips: ['装值的盒子。', '想不起来了，给点提示'] }, PICK, { ...CODE, chips: ['不知道从哪开始'] },
+    ]
+    for (const card of waiting) {
+      const shownCard = shown(b, settled(CALL, card))
+      const replies = (): (string | null)[] =>
+        within(shownCard.view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button').map(chip => chip.textContent)
+      const before = replies()
+      expect(before.length).toBeGreaterThan(0)
+      // The decision is taken on the status column's card or the Today page's: a reply here would send the agent
+      // words that settle nothing.
+      act(() => { shownCard.board.setDeciding(true) })
+      expect(shownCard.view.queryByRole('group', { name: en['card.chipsLabel'] })).toBeNull()
+      // The card itself stays as it was: its body, options, and field are still there to read.
+      act(() => { shownCard.board.setDeciding(false) })
+      expect(replies()).toEqual(before)
+      cleanup()
+    }
   })
 
   it('asks once when the title already carries the question', async () => {
@@ -704,13 +813,13 @@ describe('the card view', () => {
     expect(option(choice, '竹子').hasAttribute('disabled')).toBe(true)
     expect(option(choice, '继续').hasAttribute('disabled')).toBe(true)
     expect(fill.view.getByRole('textbox', { name: FILL.question }).hasAttribute('disabled')).toBe(true)
-    expect(editorOf(code).readOnly).toBe(true)
+    expect(isReadOnly(editorOf(code))).toBe(true)
     expect(option(code, '运行报错了').hasAttribute('disabled')).toBe(true)
     // A step a branch set aside and back on hand: its cards take input again.
     act(() => { choice.board.setClosed(false) })
     expect(option(choice, '竹子').hasAttribute('disabled')).toBe(false)
     expect(fill.view.getByRole('textbox', { name: FILL.question }).hasAttribute('disabled')).toBe(false)
-    expect(editorOf(code).readOnly).toBe(false)
+    expect(isReadOnly(editorOf(code))).toBe(false)
   })
 
   it('lets only the newest card take input, and only while the conversation is idle', () => {
@@ -774,6 +883,24 @@ describe('the card view', () => {
     fireEvent.click(option(card, '竹子'))
     await settle()
     expect(within(card.container).getByText('df.columns').tagName).toBe('CODE')
+  })
+
+  it('mark inline code with the full-width mark beside it, on the side the mark is on', () => {
+    const b = bench()
+    const body = shown(b, settled(CALL, {
+      ...EXPLAIN, body: '先用`read_excel()`（工作目录里）读表，`merge()`把它们合起来。「`main.py`」是入口，再运行 `python main.py`。\n\n```python\nprint(1)\n```',
+    }))
+    // L: a comma or a closing bracket before the code, whose blank half comes after it. R: an opening bracket after it.
+    const sides = (root: HTMLElement): string[] => [...root.querySelectorAll('code')].map((code) => {
+      const mark = (side: string, letter: string): string => (code.hasAttribute(side) ? letter : '')
+      return `${code.textContent}=${mark('data-cjk-before', 'L')}${mark('data-cjk-after', 'R')}`
+    })
+    // Opening marks before the code and closing ones after it keep their blank half on the other side; a code block
+    // stands on lines of its own.
+    expect(sides(body.container)).toEqual(['read_excel()=R', 'merge()=L', 'main.py=', 'python main.py=', 'print(1)='])
+    // A question is Markdown too.
+    const question = shown(b, settled('call-2', { ...PICK, question: '，`groupby()` 之后呢？' }))
+    expect(sides(question.container)).toEqual(['groupby()=L'])
   })
 
   it('says when an answer did not go through, and leaves the card to take it again', async () => {

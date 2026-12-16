@@ -8,3 +8,6 @@ export const GOAL_PANEL = 'goal' as MainPanelId
 
 /** The settings section that exports, restores, and clears the learning records. */
 export const DATA_SECTION = 'learning-data'
+
+/** The settings section that shows the product's license and its third-party notices. */
+export const LICENSES_SECTION = 'licenses'

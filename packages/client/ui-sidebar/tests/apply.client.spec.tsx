@@ -1,4 +1,5 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { SyncedConfigRef } from '@deepseek-ai/dsh-client-config/types'
 /** Sidebar shell slot registration and its Session/layout callbacks. */
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
@@ -89,6 +90,9 @@ describe('ui-sidebar apply', () => {
     expect(injected.hooks.panels.getSnapshot()).toEqual([])
     expect(injected.hooks.entryPins.getSnapshot()).toEqual([])
     expect(injected.hooks.entryActions.getSnapshot()).toBe(false)
+    // No synced Config: both Host choices are absent, and the shell keeps New Session and its rail controls.
+    expect(injected.hooks.sessionStart.getSnapshot()).toBeUndefined()
+    expect(injected.hooks.hiddenCollapsed.getSnapshot()).toBeUndefined()
     expect(b.slots.entries('main')).toEqual([])
     // Both arms delegate to the Workspace UI's shared New Session action.
     injected.startSession('workspace' as never)
@@ -101,6 +105,17 @@ describe('ui-sidebar apply', () => {
     injected.selectPanel(panelId)
     expect(b.layout.selectPanel).toHaveBeenCalledExactlyOnceWith(panelId)
     expectTypeOf<Parameters<SidebarRootInjected['selectPanel']>[0]>().toEqualTypeOf<MainPanelId>()
+  })
+
+  it('hands the shell the Host-synced choices as they stand', async () => {
+    const b = await bench()
+    const choice = (value: boolean): SyncedConfigRef<boolean> => ({ get: () => value, getSnapshot: () => value, subscribe: () => () => {} })
+    await b.ctx.plugin({ inject: [...inject], apply }, { newSession: choice(false), hiddenCollapsed: choice(true) }).await()
+    const injected = (b.slots.entries('sidebar')[0]!.inject as () => SidebarRootInjected)()
+    expect(injected.hooks.sessionStart.getSnapshot()).toBe(false)
+    expect(injected.hooks.hiddenCollapsed.getSnapshot()).toBe(true)
+    // The window-chrome occupant reads the same choices.
+    expect(b.slots.entries('shell.leading')[0]!.inject).toBe(b.slots.entries('sidebar')[0]!.inject)
   })
 
   it('navigates through the layout for each selected panel', async () => {

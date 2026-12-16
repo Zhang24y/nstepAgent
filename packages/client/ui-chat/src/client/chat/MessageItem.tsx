@@ -1,14 +1,15 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { InjectFace, PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UserTextFacts } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
   DisclosureRow, IconBranchOutlineRegular, IconWarningOutlineRegular, IconWifiOffOutlineRegular, IconWifiOutlineRegular,
   JsonBlock, StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ChatWording } from '../../chat-settings.ts'
 import type {
-  ChatNodeViewProps, ChatViewSlotProps, UserContentAttachment, UserContentData, UserContentInput,
+  ChatNodeViewProps, ChatViewSlotProps, PresentationInjected, UserContentAttachment, UserContentData, UserContentInput,
 } from '../contract/slots.ts'
 import type { ModelRetryNode, TurnErrorNode, UserMessageNode } from '../contract/snapshot.ts'
 import { CommandStatusRow } from './CommandStatusRow.tsx'
@@ -51,14 +52,32 @@ interface RetryCountdown {
   seconds: number
 }
 
-function failureMessage(
+/** A failure sentence for a row; `raw` is the provider text a localized sentence replaced. */
+interface FailureCopy {
+  readonly text: string
+  readonly raw: string | undefined
+}
+
+/**
+ * Localized failure copy for a retry reason or a terminal Turn row.
+ * @param message - the provider's failure text.
+ * @param code - failure code the classifier assigned.
+ * @param t - translate seat.
+ * @param wording - copy set in use; the learner wording names an unreachable model service in the learner's words.
+ * @returns the sentence to show, with the replaced provider text in `raw` for a tooltip.
+ */
+function failureCopy(
   message: string,
   code: unknown,
   t: ChatViewSlotProps['t'],
-): string {
-  if (code === 'INTERRUPTED') return t('message.failure.interrupted')
-  if (code === 'QUOTA' || code === 'ACCOUNT_QUOTA') return t('message.failure.quota')
-  return code === 'AUTH' ? t('message.failure.auth') : message
+  wording: ChatWording,
+): FailureCopy {
+  if (code === 'INTERRUPTED') return { text: t('message.failure.interrupted'), raw: undefined }
+  if (code === 'QUOTA' || code === 'ACCOUNT_QUOTA') return { text: t('message.failure.quota'), raw: undefined }
+  if (code === 'AUTH') return { text: t('message.failure.auth'), raw: undefined }
+  return wording === 'learner' && code === 'TRANSPORT'
+    ? { text: t('message.failure.transport'), raw: message }
+    : { text: message, raw: undefined }
 }
 
 /** The retry glyph: an empty model answer is a warning; other failures read as connection trouble. */
@@ -67,7 +86,7 @@ function retryIcon(node: ModelRetryNode, failed: boolean): ReactNode {
   return failed ? <IconWifiOffOutlineRegular /> : <IconWifiOutlineRegular />
 }
 
-function ModelRetryItem({ node, active, inFlight, failed, grouped, t }: {
+function ModelRetryItem({ node, active, inFlight, failed, grouped, usePresentation, t }: {
   node: ModelRetryNode
   /** The retry is waiting out its delay; the countdown runs. */
   active: boolean
@@ -76,8 +95,11 @@ function ModelRetryItem({ node, active, inFlight, failed, grouped, t }: {
   failed: boolean
   /** Whether the row sits beside step-group headers and uses their type size. */
   grouped: boolean
+  usePresentation: InjectFace<PresentationInjected>['usePresentation']
   t: ChatViewSlotProps['t']
 }) {
+  const wording = usePresentation(policy => policy.wording)
+  const failure = failureCopy(node.failure.message, node.failure.code, t, wording)
   const [open, setOpen] = useState(false)
   const toggle = useCallback(() => { setOpen(value => !value) }, [])
   // Anchor the host-scheduled delay to this browser's first render of the
@@ -142,9 +164,9 @@ function ModelRetryItem({ node, active, inFlight, failed, grouped, t }: {
             <span className={css.retryDetailLabel}>{t('message.retry.delay')}</span>
             {t('duration.milliseconds', { milliseconds: Math.round(node.delayMs) })}
           </div>
-          <div>
+          <div title={failure.raw}>
             <span className={css.retryDetailLabel}>{t('message.retry.failure')}</span>
-            {failureMessage(node.failure.message, node.failure.code, t)}
+            {failure.text}
           </div>
         </div>
       </DisclosureRow>
@@ -153,16 +175,19 @@ function ModelRetryItem({ node, active, inFlight, failed, grouped, t }: {
 }
 
 /** Persistent, turn-positioned feedback for a terminal failure. */
-function TurnErrorItem({ node, t }: {
+function TurnErrorItem({ node, usePresentation, t }: {
   node: TurnErrorNode
+  usePresentation: InjectFace<PresentationInjected>['usePresentation']
   t: ChatViewSlotProps['t']
 }) {
+  const wording = usePresentation(policy => policy.wording)
+  const failure = failureCopy(node.message, node.code, t, wording)
   return (
     <div className={css.turnErrorRow} role="status">
       <StateDot state="error" className={css.turnErrorDot} />
       <div className={css.turnErrorCopy}>
         <span className={css.turnErrorTitle}>{node.code === 'INTERRUPTED' ? t('message.taskStopped') : t('message.turnError')}</span>
-        <span className={css.turnErrorMessage}>{failureMessage(node.message, node.code, t)}</span>
+        <span className={css.turnErrorMessage} title={failure.raw}>{failure.text}</span>
       </div>
       {node.code !== undefined && node.code !== 'INTERRUPTED' && <code className={css.turnErrorCode}>{node.code}</code>}
     </div>
@@ -413,15 +438,20 @@ export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({
   )
 })
 
-/** Correlated retry-chain keyed Chat renderer. */
-export const RetryNodeView = memo(function RetryNodeView({ node, stepRunsGrouped, t }: ChatNodeViewProps<'model-retry'>) {
+/** Correlated retry-chain keyed Chat renderer; its reason follows the configured copy set. */
+export const RetryNodeView = memo(function RetryNodeView({
+  node, stepRunsGrouped, usePresentation, t,
+}: ChatNodeViewProps<'model-retry'> & InjectFace<PresentationInjected>) {
   const { current, failed, inFlight } = node.data
-  return <ModelRetryItem node={current} active={current.retryState === 'scheduled'} inFlight={inFlight} failed={failed} grouped={stepRunsGrouped === true} t={t} />
+  return <ModelRetryItem node={current} active={current.retryState === 'scheduled'} inFlight={inFlight} failed={failed}
+    grouped={stepRunsGrouped === true} usePresentation={usePresentation} t={t} />
 })
 
-/** Terminal turn-error keyed Chat renderer. */
-export const TurnErrorNodeView = memo(function TurnErrorNodeView({ node, t }: ChatNodeViewProps<'turn-error'>) {
-  return <TurnErrorItem node={node.data} t={t} />
+/** Terminal turn-error keyed Chat renderer; its reason follows the configured copy set. */
+export const TurnErrorNodeView = memo(function TurnErrorNodeView({
+  node, usePresentation, t,
+}: ChatNodeViewProps<'turn-error'> & InjectFace<PresentationInjected>) {
+  return <TurnErrorItem node={node.data} usePresentation={usePresentation} t={t} />
 })
 
 /** Max-tokens turn-end notice keyed Chat renderer. */

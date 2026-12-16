@@ -162,7 +162,9 @@ export function apply(ctx: Context): void {
   const chatScrollPositions = new Map<SessionId, ChatScrollPosition>()
   const chatSettings = ctx.configForms.get<ChatSettings>(CHAT_SETTINGS_NAMESPACE)
   const transcriptView = new TranscriptViewPolicy(chatSettings, 'dshDesktop' in globalThis ? 'standard' : DEFAULT_TRANSCRIPT_VIEW_MODE)
-  const presentation = derivePresentationPolicy(transcriptView.mode, transcriptView.collapseTiming, transcriptView.foldedReplies)
+  const presentation = derivePresentationPolicy(
+    transcriptView.mode, transcriptView.collapseTiming, transcriptView.foldedReplies, transcriptView.wording,
+  )
   ctx.effect(() => () => { transcriptView.dispose() })
   registerChatNodeRenderers(ctx, presentation)
   ctx.slots.registerFactory({ name: 'conversation.chat.user.content', scope: 'session', locale: NS }, UserContent)

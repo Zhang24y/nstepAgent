@@ -15,11 +15,11 @@ describe('ui-chat Host settings', () => {
     const { fiber } = configuration
 
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
-      collapseTiming: 'completion', foldedReplies: 'all',
+      collapseTiming: 'completion', foldedReplies: 'all', wording: 'default',
     })
     await configuration.update({ transcriptView: 'normal' })
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
-      transcriptView: 'normal', collapseTiming: 'completion', foldedReplies: 'all',
+      transcriptView: 'normal', collapseTiming: 'completion', foldedReplies: 'all', wording: 'default',
     })
     for (const mode of ['expanded', 'compact', 'standard', 'detailed', 'verbose']) {
       await configuration.update({ transcriptView: mode })
@@ -59,6 +59,21 @@ describe('ui-chat Host settings', () => {
     await configuration.fiber.dispose()
     const restored = await liveConfig(ctx, { Config, apply }, saved)
     expect(plainConfig(restored.fiber.effectiveConfig)).toMatchObject({ foldedReplies: 'final' })
+    await restored.fiber.dispose()
+  })
+
+  it('defaults to the upstream copy set, accepts the learner one, and restores the saved choice', async () => {
+    const ctx = new Context()
+    const configuration = await liveConfig(ctx, { Config, apply })
+    expect(plainConfig(configuration.fiber.effectiveConfig)).toMatchObject({ wording: 'default' })
+    await configuration.update({ wording: 'learner' })
+    const saved = plainConfig(configuration.fiber.effectiveConfig)
+    if (typeof saved !== 'object' || saved === null) throw new Error('expected saved configuration object')
+    expect(saved).toMatchObject({ wording: 'learner' })
+    await expect(configuration.update({ wording: 'formal' })).rejects.toThrow()
+    await configuration.fiber.dispose()
+    const restored = await liveConfig(ctx, { Config, apply }, saved)
+    expect(plainConfig(restored.fiber.effectiveConfig)).toMatchObject({ wording: 'learner' })
     await restored.fiber.dispose()
   })
 

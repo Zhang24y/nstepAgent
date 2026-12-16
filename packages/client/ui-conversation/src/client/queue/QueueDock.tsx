@@ -16,7 +16,6 @@ import type { UserTextFacts } from '../index.ts'
 import { NS } from '../locales.ts'
 import css from './QueueDock.module.css'
 
-const EMPTY_QUEUE = [] as const
 const QUEUE_TEXT_FACTS: Readonly<Partial<UserTextFacts>> = {
   collapseWhitespace: true,
   trimWhitespace: true,
@@ -102,17 +101,18 @@ export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDock
  * Queue strip: one item renders directly; multiple items default to a
  * collapsible count header; an empty queue renders nothing. Local queued submissions
  * show sending status and disabled actions until their Host queue rows arrive.
+ * Rows come from the input state's queue: the Inbox's next-turn list, without a row
+ * the input still holds back because no composer submitted it.
  */
-export function QueueDock({ useSession, useProjection, updateQueue, notify, loadImage, renderFactorySlot, t }: QueueDockProps) {
-  const inbox = useProjection('inbox') as unknown as InboxState | undefined
+export function QueueDock({ useSession, useInput, updateQueue, notify, loadImage, renderFactorySlot, t }: QueueDockProps) {
+  const rows = useInput(s => s.queue)
   const pendingSubmissions = useSession(s => s.pendingSubmissions)
   const queue = useMemo(() => {
-    const rows = inbox?.['next-turn'] ?? EMPTY_QUEUE
     const inChat = new Set(pendingSubmissions.filter(item => item.placement === 'transcript').map(item => item.requestId))
     return inChat.size === 0 ? rows : rows.filter(({ source }) => (
       source.kind !== 'user' || !('rpcId' in source) || !inChat.has(source.rpcId)
     ))
-  }, [inbox, pendingSubmissions])
+  }, [rows, pendingSubmissions])
   const pendingQueue = useMemo(() => {
     const admitted = new Set(queue.flatMap(({ source }) => (
       source.kind === 'user' && 'rpcId' in source ? [source.rpcId] : []

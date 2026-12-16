@@ -146,6 +146,7 @@ export function SidebarRoot({
   useShortcuts,
   usePanelInfo,
   useSessionStart,
+  useHiddenCollapsed,
   t,
   renderSlot,
   renderFactorySlot,
@@ -161,6 +162,7 @@ export function SidebarRoot({
   const createAccess = useRemoteAccess('session/create')
   const sessionStart = useSessionStart(allowed => allowed !== false)
   const canStartSession = createAccess && sessionStart
+  const hiddenCollapsed = useHiddenCollapsed(choice => choice === true)
   const toggleLabel = collapsed ? t('toggle.open') : t('toggle.collapse')
   // Wide content stays mounted while the collapse animates (fading via
   // .collapsed .wide), unmounts at settle, and remounts right away on expand.
@@ -172,6 +174,11 @@ export function SidebarRoot({
     return () => { window.clearTimeout(timer) }
   }, [collapsed, drawer])
   const windowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
+  const darwinDesktop = isDarwinDesktop()
+  // The macOS desktop shell keeps no rail: once the frame has collapsed the column into nothing, no pointer
+  // reaches anything in it. Under `hiddenCollapsed` the shell then leaves the page — the frame's window-chrome
+  // seat holds the one opener — instead of keeping its own toggle in the tab order.
+  const hidden = hiddenCollapsed && darwinDesktop && collapsed && !drawer && width === 0
   const wide = drawer || (windowsTitlebar ? !collapsed : !collapsed || !settled)
   const [scrollHandoff] = useState(createScrollHandoff)
   const sectionHookContext = useMemo<SidebarSectionHookContext>(
@@ -201,14 +208,24 @@ export function SidebarRoot({
   useModalLayer(column, drawer && !collapsed, toggleSidebar)
   useLayoutEffect(() => {
     if (!collapsed) return
-    const controlled = sidebarFocus.current?.getAttribute('aria-controls')?.split(/\s+/) ?? []
+    const focused = sidebarFocus.current
+    const active = document.activeElement
+    // A control the column dropped — its own toggle, once the column hides — takes the focus with it, and the active
+    // element falls to the body: only then does the column owe the focus a new home. A record whose control is gone
+    // while the focus sits elsewhere is stale, and is forgotten without moving the focus the learner chose.
+    const stranded = focused !== null && !focused.isConnected && active === document.body
+    if (focused !== null && !stranded && focused !== active) sidebarFocus.current = null
+    const controlled = focused?.getAttribute('aria-controls')?.split(/\s+/) ?? []
     const ownsMenuFocus = controlled.some(id => document.getElementById(id)?.contains(document.activeElement))
-    if (sidebarFocus.current !== document.activeElement && !ownsMenuFocus) return
-    const opener = drawer
+    if (sidebarFocus.current === null && !ownsMenuFocus) return
+    // A closed drawer and a hidden column have no control of their own: focus goes to the window-chrome opener.
+    const opener = drawer || hidden
       ? column.current?.ownerDocument.querySelector<HTMLElement>('[data-sidebar-opener]')
       : column.current?.querySelector<HTMLElement>('[data-sidebar-toggle]')
-    if (opener != null && !isBehindModal(opener)) focusWithoutRing(opener, { preventScroll: true })
-  }, [drawer, collapsed])
+    if (opener == null || isBehindModal(opener)) return
+    sidebarFocus.current = null
+    focusWithoutRing(opener, { preventScroll: true })
+  }, [drawer, collapsed, hidden])
   const [pointerInside, setPointerInside] = useState(false)
   // Inside is decided by the column's BOX, not by DOM containment, for every
   // pointer move that reaches the column. ui-settings renders its
@@ -235,7 +252,6 @@ export function SidebarRoot({
     })
   }
 
-  const darwinDesktop = isDarwinDesktop()
   // Rail resting state is the whale mark; hovering swaps in the panel icon
   // (the expand affordance, figma sidebar-hover flow). Expanded it is a plain
   // panel icon.
@@ -265,6 +281,7 @@ export function SidebarRoot({
   return (
     <div
       ref={column}
+      inert={hidden || undefined}
       onFocusCapture={(event) => { sidebarFocus.current = event.target }}
       role={drawer ? 'dialog' : undefined}
       data-shortcut-modal={drawer ? 'sidebar' : undefined}
@@ -282,8 +299,9 @@ export function SidebarRoot({
       onPointerLeave={() => { setPointerInside(false) }}
     >
       {/* macOS hiddenInset titlebar: the strip shares the row with the
-          traffic lights and keeps the toggle at the sidebar's top-right. */}
-      {darwinDesktop && <div className={css.topStrip} data-window-drag>{toggle}</div>}
+          traffic lights and keeps the toggle at the sidebar's top-right; a column
+          hidden altogether leaves it out (see `hidden`). */}
+      {darwinDesktop && !hidden && <div className={css.topStrip} data-window-drag>{toggle}</div>}
       <div className={css.logoRow} data-window-drag>
         {/* Expanded, the brand doubles as a New Session shortcut while the
             access snapshot allows `session/create` — except on

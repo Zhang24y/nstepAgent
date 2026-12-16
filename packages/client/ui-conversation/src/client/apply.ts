@@ -294,7 +294,8 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     }, 'ui-conversation: fixed stop reference')
   })
 
-  const inputHub = new InputHub(ctx, t)
+  // An absent synced value (an older Host, or a spec that mounts without it) keeps every queued row shown at once.
+  const inputHub = new InputHub(ctx, t, () => config.queuedRowDelayMs.get() ?? 0)
   const composerBlocks = new ComposerBlockRegistry()
 
   ctx.inject(['commandUi'], (scope) => {

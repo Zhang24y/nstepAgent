@@ -2,14 +2,14 @@
 
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { CollapseTiming, FoldedReplies } from './presentation-policy.ts'
+import type { CollapseTiming, ChatWording, FoldedReplies } from './presentation-policy.ts'
 import {
-  COLLAPSE_TIMING_FIELD, DEFAULT_COLLAPSE_TIMING, DEFAULT_FOLDED_REPLIES, FOLDED_REPLIES_FIELD,
+  COLLAPSE_TIMING_FIELD, DEFAULT_CHAT_WORDING, DEFAULT_COLLAPSE_TIMING, DEFAULT_FOLDED_REPLIES, FOLDED_REPLIES_FIELD,
   DEFAULT_TRANSCRIPT_VIEW_MODE, LEGACY_TRANSCRIPT_VIEW_MODE, LEGACY_EXPANDED_TRANSCRIPT_VIEW_MODE, TRANSCRIPT_VIEW_FIELD,
   type ChatSettings, type TranscriptViewMode,
 } from '../chat-settings.ts'
 
-/** Live work-details preference consumed by Chat and its Settings row. */
+/** Live work-details preferences and copy set read by Chat; its Settings row edits the preferences only. */
 export class TranscriptViewPolicy {
   private readonly unsubscribe: () => void
   /** Reactive current mode, including the client default before Host settings arrive. */
@@ -18,6 +18,8 @@ export class TranscriptViewPolicy {
   readonly collapseTiming: SnapshotStore<CollapseTiming> = createSnapshotStore<CollapseTiming>(DEFAULT_COLLAPSE_TIMING)
   /** Reactive folded-reply choice, keeping every reply until Host settings arrive. */
   readonly foldedReplies: SnapshotStore<FoldedReplies> = createSnapshotStore<FoldedReplies>(DEFAULT_FOLDED_REPLIES)
+  /** Reactive copy set, keeping the upstream wording until Host settings arrive; no Settings row edits it. */
+  readonly wording: SnapshotStore<ChatWording> = createSnapshotStore<ChatWording>(DEFAULT_CHAT_WORDING)
 
   /**
    * @param host - durable Chat settings scope.
@@ -77,5 +79,7 @@ export class TranscriptViewPolicy {
     if (this.collapseTiming.getSnapshot() !== timing) this.collapseTiming.set(timing)
     const replies = section.foldedReplies ?? DEFAULT_FOLDED_REPLIES
     if (this.foldedReplies.getSnapshot() !== replies) this.foldedReplies.set(replies)
+    const wording = section.wording ?? DEFAULT_CHAT_WORDING
+    if (this.wording.getSnapshot() !== wording) this.wording.set(wording)
   }
 }

@@ -33,6 +33,7 @@
   font: var(--dsw-font-s-strong-14);
   line-height: 24px;
   overflow-wrap: anywhere;
+  word-break: auto-phrase;
 }
 
 .body {
@@ -179,21 +180,36 @@
   flex: none;
 }
 
+/* Replies share the row they are in: three to a row, two for two or four, and the last row of a longer list
+   shares its width among its own replies. A hair less than a third keeps three from wrapping by rounding. */
 .chips {
+  --chip-gap: 8px;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--chip-gap);
 }
 
 /* A reply may run past one line; it grows instead of overflowing the shared button's fixed height. */
 .chips .chip {
+  flex: 1 1 calc((100% - 2 * var(--chip-gap)) / 3 - 0.1px);
+  min-width: 0;
   height: auto;
   min-height: 36px;
   padding-top: 8px;
   padding-bottom: 8px;
   line-height: 20px;
-  text-align: left;
+  text-align: center;
   overflow-wrap: anywhere;
+}
+
+/* One reply takes the words it needs; two and four sit two to a row. */
+.chips[data-count='1'] .chip {
+  flex: 0 1 auto;
+}
+
+.chips[data-count='2'] .chip,
+.chips[data-count='4'] .chip {
+  flex-basis: calc((100% - var(--chip-gap)) / 2 - 0.1px);
 }
 
 /* A code card: where the learner writes, how they run the code and hand it in, and what the run printed. */
@@ -208,14 +224,14 @@
   line-height: 24px;
 }
 
+/* The editor's box, on the editor's root element. The code area inside it, its padding, its font and its selection
+   come from the editor's theme in code-editor.tsx; the focus ring is the page's own, on the editable area. */
 .codeEditor {
   box-sizing: border-box;
   width: 100%;
   min-height: 120px;
   /* Beyond this the code scrolls inside the editor; the card keeps its place in the conversation. */
   max-height: 440px;
-  padding: 12px;
-  overflow: auto;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-2);
@@ -223,14 +239,6 @@
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   color: var(--dsw-alias-label-primary);
-  font: var(--dsw-font-markdown-code-block);
-  line-height: 20px;
-  resize: none;
-}
-
-.codeEditor:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 2px;
 }
 
 .codeBar {

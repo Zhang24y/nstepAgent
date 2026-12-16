@@ -2,7 +2,8 @@
 /** The Today page over a scripted backend: what each state of the goal shows there, and what each control does. */
 import { cleanup, fireEvent, within } from '@testing-library/react'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import type { LearningSnapshot } from '@deepseek-ai/dsh-learning/types'
+import type { ActionId, LearningSnapshot } from '@deepseek-ai/dsh-learning/types'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FunctionComponent } from 'react'
 import { TodayPage } from '../src/client/TodayPage.tsx'
@@ -95,6 +96,49 @@ describe('the Today page', () => {
     expect(open).toHaveBeenCalledWith('models')
   })
 
+  it('says the gateway cannot be reached above the start control, without disabling it', async () => {
+    // The first word the learner says goes to the model, so the warning sits over the card that takes it.
+    const asking = await arrived(TodayPage, snapshot({ preferences: ANSWERED, modelReachable: false }))
+    const hint = asking.view.getByText(t('model.unreachable'))
+    expect(hint.getAttribute('role')).toBe('status')
+    // It sits directly above the card, as a line of its own.
+    expect(hint.nextElementSibling?.tagName).toBe('SECTION')
+    const box = asking.view.getByPlaceholderText(t('ask.placeholder'))
+    const start = asking.view.getByRole('button', { name: t('ask.start') })
+    expect((start as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(box, { target: { value: '学会写脚本' } })
+    expect((start as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(start)
+    await settle()
+    expect(asking.learning.sayToGoal).toHaveBeenCalledExactlyOnceWith('学会写脚本')
+    // A waiting step, in one card or in its sizes, and a step in progress, carry the same warning over their own controls.
+    for (const [recommendedAction, label] of [[ACTION, t('action.start')], [SIZED, t('offer.start')]] as const) {
+      cleanup()
+      const waiting = await arrived(TodayPage, snapshot({ ...WITH_GOAL, state: 'waiting_for_action', recommendedAction, modelReachable: false }))
+      expect(waiting.view.getByText(t('model.unreachable')).getAttribute('role')).toBe('status')
+      expect((waiting.view.getAllByRole('button', { name: label })[0] as HTMLButtonElement).disabled).toBe(false)
+    }
+    cleanup()
+    const running = await arrived(TodayPage, snapshot({ ...WITH_GOAL, state: 'action_in_progress', currentAction: STARTED, modelReachable: false }))
+    expect(running.view.getByText(t('model.unreachable')).getAttribute('role')).toBe('status')
+    expect((running.view.getByRole('button', { name: t('progress.resume') }) as HTMLButtonElement).disabled).toBe(false)
+    // Above the model settings card it would repeat what that card already says.
+    cleanup()
+    const unconfigured = await arrived(TodayPage, snapshot({ modelConfigured: false, modelReachable: false }))
+    expect(unconfigured.view.queryByText(t('model.unreachable'))).toBeNull()
+    expect(unconfigured.view.getByRole('heading', { level: 1 }).textContent).toBe(t('model.heading'))
+  })
+
+  it('says nothing about the gateway while it answers, or before it has answered', async () => {
+    // The fixture carries no `modelReachable`, as a snapshot from before the field existed does not either.
+    for (const state of [snapshot({ preferences: ANSWERED }), snapshot({ preferences: ANSWERED, modelReachable: true })]) {
+      const { view } = await arrived(TodayPage, state)
+      expect(view.queryByText(t('model.unreachable'))).toBeNull()
+      expect(view.getByRole('button', { name: t('ask.start') })).toBeDefined()
+      cleanup()
+    }
+  })
+
   it('returns the learner to the goal dialogue while the goal is being understood', async () => {
     for (const kind of ['create', 'revise'] as const) {
       const { view, navigation } = await arrived(TodayPage, snapshot({
@@ -153,6 +197,20 @@ describe('the Today page', () => {
     await settle()
     expect(learning.declineGoal).toHaveBeenCalledExactlyOnceWith('')
     expect(navigation.openSession).not.toHaveBeenCalled()
+  })
+
+  it('stays where it is, and keeps the learner’s note, when the backend refuses the decline', async () => {
+    const { view, learning, navigation } = await arrived(TodayPage, snapshot({ goalProposal: PROPOSAL, goalDialogue: { sessionId: DIALOGUE, kind: 'create' } }))
+    learning.declineGoal.mockImplementationOnce(async () => refused('learning/no-proposal', 'Nothing waits for the learner.'))
+    fireEvent.click(view.getByRole('button', { name: t('proposal.decline') }))
+    const note = view.getByLabelText(t('proposal.declinePlaceholder'))
+    fireEvent.change(note, { target: { value: '想再聊两句' } })
+    fireEvent.click(view.getByRole('button', { name: t('proposal.declineSend') }))
+    await settle()
+    // A refused decline moves the learner nowhere: the note they wrote is still in the page, and the failure shows.
+    expect(navigation.openSession).not.toHaveBeenCalled()
+    expect((note as HTMLInputElement).value).toBe('想再聊两句')
+    expect(view.getByText(t('notice.detail', { message: 'Nothing waits for the learner.' }))).toBeTruthy()
   })
 
   it('says the next step is being decided', async () => {
@@ -316,8 +374,31 @@ describe('the Today page', () => {
     expect(view.getByRole('status').textContent).toBe(t('deciding.body'))
     // The step finished last is named above the cards.
     cleanup()
-    const finished = await arrived(TodayPage, snapshot({ ...WITH_GOAL, state: 'waiting_for_action', lastCompleted: { actionId: ACTION.id, title: ACTION.title, completedAt: TIME } }))
+    const finished = await arrived(TodayPage, snapshot({
+      ...WITH_GOAL, state: 'waiting_for_action', lastCompleted: { actionId: ACTION.id, title: ACTION.title, completedAt: TIME },
+      path: [{ ...pathItem(1, ACTION.title, 'completed'), actionId: ACTION.id }],
+    }))
     expect(finished.view.getByText(t('action.lastDone', { title: ACTION.title }))).toBeTruthy()
+  })
+
+  it('names no last step once the learner is back from a branch', async () => {
+    // The mainline step is offered again after the branch closed; the step finished last lies in that branch.
+    const returned = {
+      ...WITH_GOAL, state: 'waiting_for_action', recommendedAction: ACTION, branchStack: [],
+      path: [pathItem(1, ACTION.title, 'recommended'), { ...pathItem(2, IN_BRANCH.title, 'completed', 1), actionId: IN_BRANCH.id }],
+      lastCompleted: { actionId: IN_BRANCH.id, title: IN_BRANCH.title, completedAt: TIME },
+    } satisfies Partial<LearningSnapshot>
+    const left = await arrived(TodayPage, snapshot(returned))
+    expect(left.view.getByRole('heading', { level: 1 }).textContent).toBe(ACTION.title)
+    expect(left.view.queryByText(t('action.lastDone', { title: IN_BRANCH.title }))).toBeNull()
+    // While the branch is open, the step finished in it is on the way to the next step offered in it.
+    cleanup()
+    const next = { ...ACTION, id: brandString<ActionId>('action-3'), sequence: 3, branchId: BRANCH.id, title: '用 DataFrame 读两张表' }
+    const inside = await arrived(TodayPage, snapshot({
+      ...returned, recommendedAction: next, branchStack: [BRANCH], path: [...returned.path, { ...pathItem(3, next.title, 'recommended', 1), actionId: next.id }],
+    }))
+    expect(inside.view.getByRole('heading', { level: 1 }).textContent).toBe(next.title)
+    expect(inside.view.getByText(t('action.lastDone', { title: IN_BRANCH.title }))).toBeTruthy()
   })
 
   it('returns the learner to the step in progress, saying what it still needs', async () => {
@@ -410,13 +491,17 @@ describe('the Today page', () => {
     fireEvent.click(leave)
     fireEvent.click(view.getByRole('button', { name: t('dialog.close') }))
     expect(view.queryByText(t('panel.returnConfirmBody'))).toBeNull()
-    // A step merely recommended inside the branch carries its tag too, and no way back.
+    // A step merely recommended inside the branch carries its tag too, and the way back as well: the learner can
+    // leave the branch before the step is started.
     cleanup()
     const waiting = await arrived(TodayPage, snapshot({
       ...WITH_GOAL, state: 'waiting_for_action', recommendedAction: IN_BRANCH, branchStack: [BRANCH],
     }))
     expect(waiting.view.getByText(t('action.branchTag'))).toBeTruthy()
-    expect(waiting.view.queryByRole('button', { name: t('panel.returnMainline') })).toBeNull()
+    fireEvent.click(waiting.view.getByRole('button', { name: t('panel.returnMainline') }))
+    fireEvent.click(within(waiting.view.getByRole('dialog')).getByRole('button', { name: t('panel.returnConfirm') }))
+    await settle()
+    expect(waiting.learning.returnToMainline).toHaveBeenCalledOnce()
     // A branch the path no longer lists reads as no branch.
     cleanup()
     const gone = await arrived(TodayPage, snapshot({ ...WITH_GOAL, state: 'waiting_for_action', recommendedAction: IN_BRANCH }))
@@ -508,6 +593,8 @@ describe('the Today page', () => {
     const { view, navigation } = await arrived(TodayPage, snapshot({ ...WITH_GOAL, state: 'waiting_for_action', recommendedAction: ACTION }))
     fireEvent.click(view.getByRole('button', { name: GOAL.title }))
     expect(navigation.selectPanel).toHaveBeenCalledWith('goal')
+    // A name cut to the link's width is read in whole on hover.
+    expect(view.getByText(GOAL.title).getAttribute('title')).toBe(GOAL.title)
   })
 
   it('shows a request that failed until it is dismissed', async () => {

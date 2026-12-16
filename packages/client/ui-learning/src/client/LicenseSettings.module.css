@@ -1,0 +1,15 @@
+/* The open source licenses settings page: the two documents of the repository, each as it is written. Tokens only. */
+
+/* A document is shown verbatim. Its own line breaks stay, a line longer than the card wraps, and it is set in the
+   page's reading size rather than as code: on an inset, so that what the document says stands apart from what the
+   product says around it. */
+.document {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-document-preview);
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

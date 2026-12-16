@@ -5,3 +5,14 @@
 html body[data-nstep] {
   --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary);
 }
+
+/* Inline code beside a full-width mark, as the learning Markdown marks the side the mark is on
+   (`LearningMarkdown`): the mark carries a blank half of its own on that side, so the code's box keeps
+   less there and the code sits where a character after the mark would. */
+[data-learning-prose] code[data-cjk-before] {
+  padding-inline-start: 2px;
+}
+
+[data-learning-prose] code[data-cjk-after] {
+  padding-inline-end: 2px;
+}

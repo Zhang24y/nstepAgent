@@ -87,7 +87,7 @@
   }
 }
 
-/* The same surface inside the narrow status column. */
+/* The same surface where there is less room: at the end of a conversation. */
 .card[data-size='compact'] {
   padding: 16px;
   border-radius: var(--dsw-radius-lg);
@@ -229,6 +229,7 @@
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
+  word-break: auto-phrase;
 }
 
 .body {
@@ -310,6 +311,31 @@
 .stepCard .stepDone {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* What the card holds under its first line: the sizes of the next step, and the way to read them in full. */
+.stepTailWide {
+  display: flex;
+  flex: 1 0 100%;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* A control under the sizes takes its own width; the sizes themselves fill the card. */
+.stepTailWide > .stepTailAcross {
+  align-self: flex-start;
+}
+
+/* The step a card of one size starts next. */
+.stepTailTitle {
+  flex: 1 1 160px;
+  min-width: 0;
+  margin: 0;
+  font: var(--dsh-font-xs-13);
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
 }
 
 /* What the card adds under itself: how long the wait is, or why the next step was not decided. */
@@ -464,16 +490,6 @@
   border: 0;
 }
 
-/* The smaller type of the status column. */
-.list[data-density='panel'] .criterion {
-  font: var(--dsw-font-xs-13);
-  line-height: 20px;
-}
-
-.list[data-density='panel'] .mark {
-  margin-top: 2px;
-}
-
 /* The learning path: one row per step, indented by branch depth. */
 .path {
   list-style: none;
@@ -488,8 +504,6 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  /* Four indentation levels: the mainline and branches nested up to three deep. */
-  padding-inline-start: calc(var(--path-depth, 0) * 12px);
   font: var(--dsw-font-xs-13);
   line-height: 20px;
   color: var(--dsw-alias-label-secondary);
@@ -500,7 +514,9 @@
   font-weight: 500;
 }
 
-.pathItem[data-state='skipped'] .pathTitle {
+/* Pointed at, the title of a skipped step stays struck through: the pointer only darkens it. */
+.pathItem[data-state='skipped'] .pathTitle,
+.pathItem[data-state='skipped'][data-open] .pathTitle:hover {
   text-decoration: line-through;
   text-decoration-color: var(--dsw-alias-border-l4);
 }
@@ -532,6 +548,41 @@
   flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
+  /* A title that runs over two lines shares its words between them, rather than leave one on the second. */
+  text-wrap: balance;
+}
+
+/* The word before the first step of a branch, in place of an indentation that read as a row out of line. */
+.pathBranch {
+  flex: none;
+  font: var(--dsw-font-xxs-12);
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* A step that kept its conversation opens it from its title, which reads as the other titles do. */
+.pathItem[data-open] .pathTitle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  line-height: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pathItem[data-open] .pathTitle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+@media (hover: hover) {
+  .pathItem[data-open] .pathTitle:hover {
+    color: var(--dsw-alias-label-primary);
+    text-decoration: underline;
+  }
 }
 
 .pathState {

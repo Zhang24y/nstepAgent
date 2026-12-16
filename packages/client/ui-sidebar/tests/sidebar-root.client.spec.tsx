@@ -48,17 +48,22 @@ function makeHeaderProps(): HeaderLeadingControlsProps {
     usePanels: selector => selector([]), useShortcuts: selector => selector([]),
     useEntryPins: selector => selector([]), useEntryActions: selector => selector(false),
     useSessionStart: selector => selector(undefined),
+    useHiddenCollapsed: selector => selector(undefined),
     selectPanel: vi.fn(), setPinned: vi.fn(), toggleSidebar: vi.fn(),
     startSession: vi.fn(), t,
   }
 }
 
-function mountShell({ collapsed = false, width = 300, drawer = false, shortcuts = [], panels = [], content, sessionStart }: {
+function mountShell({
+  collapsed = false, width = 300, drawer = false, shortcuts = [], panels = [], content, sessionStart, hiddenCollapsed,
+}: {
   collapsed?: boolean
   width?: number
   drawer?: boolean
   /** Host-synced choice of whether New Session is offered; absent keeps it. */
   sessionStart?: boolean | undefined
+  /** Host-synced choice of whether a column collapsed into nothing leaves the page; absent keeps its controls. */
+  hiddenCollapsed?: boolean | undefined
   shortcuts?: readonly ShortcutCatalogEntry[]
   panels?: readonly SidebarPanelMetadata[]
   content?: ReactNode
@@ -80,7 +85,8 @@ function mountShell({ collapsed = false, width = 300, drawer = false, shortcuts 
       collapsed={current.collapsed} width={current.width}
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
       usePanelInfo={usePanelInfo} selectPanel={() => {}} usePanels={selector => selector(panels)} useEntryPins={selector => selector([])}
-      useEntryActions={selector => selector(false)} useSessionStart={selector => selector(sessionStart)} setPinned={vi.fn()}
+      useEntryActions={selector => selector(false)} useSessionStart={selector => selector(sessionStart)}
+      useHiddenCollapsed={selector => selector(hiddenCollapsed)} setPinned={vi.fn()}
       useShortcuts={selector => selector(shortcuts)}
       useContextMenu={contextMenuHook()} {...responsiveHooks()} {...themeHooks()} useResource={useResource} useWorkspaces={neverHook}
       {...allowAllAccess}
@@ -201,6 +207,7 @@ describe('SidebarRoot shell', () => {
     document.documentElement.dataset.platform = 'darwin'
     render(<HeaderLeadingControls toggleSidebar={vi.fn()} startSession={vi.fn()} selectPanel={vi.fn()} t={t}
       usePanelInfo={neverHook} useSessions={neverHook} useSessionStatus={neverHook} useSessionStart={selector => selector(undefined)}
+      useHiddenCollapsed={selector => selector(undefined)}
       useSessionRetainInfo={neverHook} useContextMenu={contextMenuHook()} useResource={useResource} useWorkspaces={neverHook}
       {...responsiveHooks()} {...themeHooks()}
       {...allowAllAccess}
@@ -242,6 +249,7 @@ describe('SidebarRoot shell', () => {
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
       usePanelInfo={usePanelInfo} selectPanel={() => {}} usePanels={selector => selector([])} useEntryPins={selector => selector([])}
       useEntryActions={selector => selector(false)} useSessionStart={selector => selector(undefined)} setPinned={vi.fn()}
+      useHiddenCollapsed={selector => selector(undefined)}
       useShortcuts={selector => selector([])}
       useContextMenu={contextMenuHook()} {...responsiveHooks()} {...themeHooks()} useResource={useResource} useWorkspaces={neverHook}
       {...allowAllAccess}
@@ -275,6 +283,7 @@ describe('SidebarRoot shell', () => {
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
       usePanelInfo={usePanelInfo} selectPanel={() => {}} usePanels={selector => selector([])} useEntryPins={selector => selector([])}
       useEntryActions={selector => selector(false)} useSessionStart={selector => selector(undefined)} setPinned={vi.fn()}
+      useHiddenCollapsed={selector => selector(undefined)}
       useShortcuts={selector => selector([])}
       useContextMenu={contextMenuHook()} {...responsiveHooks()} {...themeHooks()} useResource={useResource} useWorkspaces={neverHook}
       {...allowAllAccess}
@@ -300,6 +309,7 @@ describe('SidebarRoot shell', () => {
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
       usePanelInfo={usePanelInfo} selectPanel={() => {}} usePanels={selector => selector([])} useEntryPins={selector => selector([])}
       useEntryActions={selector => selector(false)} useSessionStart={selector => selector(undefined)} setPinned={vi.fn()}
+      useHiddenCollapsed={selector => selector(undefined)}
       useShortcuts={selector => selector([])}
       useContextMenu={contextMenuHook()} {...responsiveHooks()} {...themeHooks()} useResource={useResource} useWorkspaces={neverHook}
       {...allowAllAccess}
@@ -328,6 +338,7 @@ describe('SidebarRoot shell', () => {
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
       usePanelInfo={usePanelInfo} selectPanel={() => {}} usePanels={selector => selector([])} useEntryPins={selector => selector([])}
       useEntryActions={selector => selector(false)} useSessionStart={selector => selector(undefined)} setPinned={vi.fn()}
+      useHiddenCollapsed={selector => selector(undefined)}
       useShortcuts={selector => selector([])}
       useContextMenu={contextMenuHook()} {...responsiveHooks()} {...themeHooks()} useResource={useResource} useWorkspaces={neverHook}
       {...allowAllAccess}
@@ -377,6 +388,7 @@ describe('SidebarRoot shell', () => {
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
       usePanelInfo={usePanelInfo} selectPanel={() => {}} usePanels={selector => selector([])} useEntryPins={selector => selector([])}
       useEntryActions={selector => selector(false)} useSessionStart={selector => selector(undefined)} setPinned={vi.fn()}
+      useHiddenCollapsed={selector => selector(undefined)}
       useShortcuts={selector => selector([])}
       useContextMenu={contextMenuHook()} {...responsiveHooks()} {...themeHooks()} useResource={useResource} useWorkspaces={neverHook}
       {...allowAllAccess}
@@ -449,6 +461,7 @@ describe('SidebarRoot shell', () => {
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
       usePanelInfo={usePanelInfo} selectPanel={() => {}} usePanels={selector => selector([])} useEntryPins={selector => selector([])}
       useEntryActions={selector => selector(false)} useSessionStart={selector => selector(undefined)} setPinned={vi.fn()}
+      useHiddenCollapsed={selector => selector(undefined)}
       useShortcuts={selector => selector([])}
       useContextMenu={contextMenuHook()} {...responsiveHooks()} {...themeHooks()} useResource={useResource} useWorkspaces={neverHook}
       {...allowAllAccess}
@@ -486,6 +499,86 @@ it('keeps the macOS sidebar toggle in its top strip', () => {
   expect(screen.getByTestId('custom-brand-mark')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(shell.startSession).toHaveBeenCalledOnce()
+})
+
+/** The shell's own toggles in the document, reached through a seat that renders in every state of the column. */
+const ownToggles = (): NodeListOf<HTMLElement> => screen.getByTestId('settings-seat').ownerDocument.querySelectorAll<HTMLElement>('[data-sidebar-toggle]')
+
+it('keeps no toggle of its own, and leaves the tab order, while the macOS column is collapsed into nothing', () => {
+  document.documentElement.dataset.platform = 'darwin'
+  // Off, and while the choice has not arrived, the hidden column keeps its controls as before.
+  for (const hiddenCollapsed of [undefined, false]) {
+    mountShell({ collapsed: true, width: 0, hiddenCollapsed })
+    expect(ownToggles()).toHaveLength(1)
+    expect(screen.getByTestId('settings-seat').closest('[inert]')).toBeNull()
+    cleanup()
+  }
+  const shell = mountShell({ collapsed: true, width: 0, hiddenCollapsed: true })
+  expect(ownToggles()).toHaveLength(0)
+  // The whole hidden column leaves the tab order, settings and footer with it.
+  expect(screen.getByTestId('settings-seat').closest('[inert]')).toBe(screen.getByTestId('region').closest('[inert]'))
+  expect(screen.getByTestId('settings-seat').closest('[inert]')).not.toBeNull()
+  // Expanded again, the top strip carries the toggle and the content is back in the tab order.
+  shell.rerender({ collapsed: false, width: 300 })
+  expect(ownToggles()).toHaveLength(1)
+  expect(screen.getByTestId('settings-seat').closest('[inert]')).toBeNull()
+  // A closed drawer keeps its content, toggle included: the frame takes that column out of the tab order.
+  shell.rerender({ collapsed: true, width: 300, drawer: true })
+  expect(ownToggles()).toHaveLength(1)
+  expect(screen.getByTestId('settings-seat').closest('[inert]')).toBeNull()
+  // A rail that shows keeps its toggle, wherever the choice stands.
+  cleanup()
+  delete document.documentElement.dataset.platform
+  mountShell({ collapsed: true, width: 56, hiddenCollapsed: true })
+  expect(ownToggles()).toHaveLength(1)
+  expect(screen.getByTestId('settings-seat').closest('[inert]')).toBeNull()
+})
+
+it('moves focus to the window-chrome opener when the macOS column collapses into nothing', () => {
+  document.documentElement.dataset.platform = 'darwin'
+  const opener = document.createElement('button')
+  opener.setAttribute('data-sidebar-opener', '')
+  document.body.append(opener)
+  try {
+    // The learner collapses the sidebar from its own toggle.
+    const shell = mountShell({ hiddenCollapsed: true })
+    screen.getByRole('button', { name: en['toggle.collapse'] }).focus()
+    shell.rerender({ collapsed: true, width: 0 })
+    expect(ownToggles()).toHaveLength(0)
+    expect(document.activeElement).toBe(opener)
+    // A drawer that closes into nothing, with the focus in its content, lands there too.
+    cleanup()
+    opener.focus()
+    const drawer = mountShell({ drawer: true, hiddenCollapsed: true })
+    expect(screen.getByRole('dialog', { name: 'Navigation' }).contains(document.activeElement)).toBe(true)
+    drawer.rerender({ drawer: false, collapsed: true, width: 0 })
+    expect(document.activeElement).toBe(opener)
+  } finally {
+    opener.remove()
+  }
+})
+
+it('leaves the focus where the learner put it when its stale record points at an unmounted control', () => {
+  // A control of the column was focused once and is now gone from the document; the record still names it, but the
+  // focus sits elsewhere. Collapsing takes nothing from that focus, so it stays: a stale record moves no one.
+  const outside = document.createElement('button')
+  outside.textContent = 'outside'
+  document.body.append(outside)
+  try {
+    const shell = mountShell()
+    // Focus a real control of the column, then remove it from the document as an unmounted row would, and move the
+    // focus to a control outside the column.
+    const inside = screen.getAllByRole('button', { name: en['session.new.label'] })[0]!
+    inside.focus()
+    expect(document.activeElement).toBe(inside)
+    inside.remove()
+    outside.focus()
+    expect(document.activeElement).toBe(outside)
+    shell.rerender({ collapsed: true, width: 56 })
+    expect(document.activeElement).toBe(outside)
+  } finally {
+    outside.remove()
+  }
 })
 
 it('wires the shell.leading controls to the shared sidebar actions', () => {

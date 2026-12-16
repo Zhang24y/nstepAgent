@@ -1,8 +1,14 @@
-/** Chat presentation derived from Host-backed detail, collapse timing, and folded replies. */
+/** Chat presentation derived from Host-backed detail, collapse timing, folded replies, and copy set. */
 
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import { DEFAULT_FOLDED_REPLIES, type CollapseTiming, type FoldedReplies, type TranscriptViewMode } from '../chat-settings.ts'
-export { COLLAPSE_TIMINGS, FOLDED_REPLIES, type CollapseTiming, type FoldedReplies } from '../chat-settings.ts'
+import {
+  DEFAULT_CHAT_WORDING, DEFAULT_FOLDED_REPLIES,
+  type ChatWording, type CollapseTiming, type FoldedReplies, type TranscriptViewMode,
+} from '../chat-settings.ts'
+export {
+  CHAT_WORDINGS, COLLAPSE_TIMINGS, FOLDED_REPLIES,
+  type ChatWording, type CollapseTiming, type FoldedReplies,
+} from '../chat-settings.ts'
 
 /** Presentation capabilities that one work-details mode enables. */
 export interface ChatPresentationPolicy {
@@ -12,6 +18,8 @@ export interface ChatPresentationPolicy {
   readonly collapseTiming: CollapseTiming
   /** Assistant replies that stay visible while a completed Turn folds: every reply, or only the final answer. */
   readonly foldedReplies: FoldedReplies
+  /** Copy set the renderers choose from: the upstream wording, or the learner-facing wording. */
+  readonly wording: ChatWording
   /** Whether a normally completed Turn folds its process rows behind the whole-Turn control. */
   readonly foldCompletedTurns: boolean
   /** Collapsible group headers for all Turns, historical Turns only, or no Turns. */
@@ -22,7 +30,7 @@ export interface ChatPresentationPolicy {
   readonly settledReasoningPreview: boolean
 }
 
-const POLICIES: Readonly<Record<TranscriptViewMode, Omit<ChatPresentationPolicy, 'collapseTiming' | 'foldedReplies'>>> = {
+const POLICIES: Readonly<Record<TranscriptViewMode, Omit<ChatPresentationPolicy, 'collapseTiming' | 'foldedReplies' | 'wording'>>> = {
   compact: {
     mode: 'compact',
     foldCompletedTurns: true,
@@ -54,56 +62,77 @@ const POLICIES: Readonly<Record<TranscriptViewMode, Omit<ChatPresentationPolicy,
 }
 
 function withTiming(
+  wording: ChatWording,
   collapseTiming: CollapseTiming,
   foldedReplies: FoldedReplies,
 ): Readonly<Record<TranscriptViewMode, ChatPresentationPolicy>> {
   return {
-    compact: { ...POLICIES.compact, collapseTiming, foldedReplies },
-    standard: { ...POLICIES.standard, collapseTiming, foldedReplies },
-    detailed: { ...POLICIES.detailed, collapseTiming, foldedReplies },
-    verbose: { ...POLICIES.verbose, collapseTiming, foldedReplies },
+    compact: { ...POLICIES.compact, wording, collapseTiming, foldedReplies },
+    standard: { ...POLICIES.standard, wording, collapseTiming, foldedReplies },
+    detailed: { ...POLICIES.detailed, wording, collapseTiming, foldedReplies },
+    verbose: { ...POLICIES.verbose, wording, collapseTiming, foldedReplies },
   }
 }
 
-const TIMING_POLICIES = {
-  completion: { all: withTiming('completion', 'all'), final: withTiming('completion', 'final') },
-  'next-input': { all: withTiming('next-input', 'all'), final: withTiming('next-input', 'final') },
+/** Cached policies of one copy set, indexed by collapse timing and then folded replies. */
+type TimingPolicies = Readonly<
+  Record<CollapseTiming, Readonly<Record<FoldedReplies, Readonly<Record<TranscriptViewMode, ChatPresentationPolicy>>>>>
+>
+
+function timingPoliciesFor(wording: ChatWording): TimingPolicies {
+  return {
+    completion: { all: withTiming(wording, 'completion', 'all'), final: withTiming(wording, 'completion', 'final') },
+    'next-input': { all: withTiming(wording, 'next-input', 'all'), final: withTiming(wording, 'next-input', 'final') },
+  }
 }
 
+/** Every stable policy: one table per copy set. */
+const WORDING_POLICIES = {
+  default: timingPoliciesFor('default'),
+  learner: timingPoliciesFor('learner'),
+} satisfies Record<ChatWording, TimingPolicies>
+
 /**
- * Resolve a stable policy for one detail mode, collapse timing, and folded-reply choice.
+ * Resolve a stable policy for one detail mode, collapse timing, folded-reply choice, and copy set.
  * @param mode - persisted work-details mode.
  * @param collapseTiming - persisted timing; defaults to immediate completion folding.
  * @param foldedReplies - persisted folded-reply choice; defaults to keeping every reply visible.
+ * @param wording - configured copy set; defaults to the upstream wording.
  * @returns the same policy object for the same choices.
  */
 export function presentationPolicyFor(
   mode: TranscriptViewMode,
   collapseTiming: CollapseTiming = 'completion',
   foldedReplies: FoldedReplies = DEFAULT_FOLDED_REPLIES,
+  wording: ChatWording = DEFAULT_CHAT_WORDING,
 ): ChatPresentationPolicy {
-  return TIMING_POLICIES[collapseTiming][foldedReplies][mode]
+  return WORDING_POLICIES[wording][collapseTiming][foldedReplies][mode]
 }
 
 /**
- * Combine Host-backed detail, persisted timing, and folded replies without owning subscriptions.
+ * Combine Host-backed detail, persisted timing, folded replies, and copy set without owning subscriptions.
  * @param mode - live work-details mode.
  * @param collapseTiming - live Host-backed collapse timing.
  * @param foldedReplies - live Host-backed folded-reply choice.
- * @returns observable policy whose subscriptions follow all three preferences.
+ * @param wording - live Host-backed copy set.
+ * @returns observable policy whose subscriptions follow all four preferences.
  */
 export function derivePresentationPolicy(
   mode: ObservableSnapshot<TranscriptViewMode>,
   collapseTiming: ObservableSnapshot<CollapseTiming>,
   foldedReplies: ObservableSnapshot<FoldedReplies>,
+  wording: ObservableSnapshot<ChatWording>,
 ): ObservableSnapshot<ChatPresentationPolicy> {
   return {
-    getSnapshot: () => presentationPolicyFor(mode.getSnapshot(), collapseTiming.getSnapshot(), foldedReplies.getSnapshot()),
+    getSnapshot: () => presentationPolicyFor(
+      mode.getSnapshot(), collapseTiming.getSnapshot(), foldedReplies.getSnapshot(), wording.getSnapshot(),
+    ),
     subscribe: (listener) => {
       const unsubscribeMode = mode.subscribe(listener)
       const unsubscribeTiming = collapseTiming.subscribe(listener)
       const unsubscribeReplies = foldedReplies.subscribe(listener)
-      return () => { unsubscribeMode(); unsubscribeTiming(); unsubscribeReplies() }
+      const unsubscribeWording = wording.subscribe(listener)
+      return () => { unsubscribeMode(); unsubscribeTiming(); unsubscribeReplies(); unsubscribeWording() }
     },
   }
 }

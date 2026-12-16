@@ -13,11 +13,18 @@ export interface Config {
    * window-chrome control. A product whose conversations start from its own pages sets false.
    */
   newSession: Volatile<boolean>
+  /**
+   * Whether a sidebar the frame has collapsed into nothing leaves the page: the macOS desktop shell keeps
+   * no rail, so the shell then renders no toggle of its own and its hidden content leaves the tab order —
+   * the window-chrome opener is the one control. Off keeps the rail controls mounted, as on Web.
+   */
+  hiddenCollapsed: Volatile<boolean>
 }
 
 /** Sidebar configuration projected to the browser. */
 export const Config = z.object({
   newSession: z.boolean().default(true).volatile(),
+  hiddenCollapsed: z.boolean().default(false).volatile(),
 })
 
 /** Register the browser plugin without further Host behavior. */

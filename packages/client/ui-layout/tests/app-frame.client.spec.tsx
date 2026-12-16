@@ -281,6 +281,26 @@ describe('AppFrame', () => {
     expect(queryByTestId('shell.leading-content')).toBeNull()
   })
 
+  it('seats the reopen controls beside the traffic lights when a narrow frame collapses the darwin column', () => {
+    document.documentElement.dataset.platform = 'darwin'
+    // 900px: below the auto-collapse width and above the drawer breakpoint, so the column hides with no rail.
+    frameWidth = 900
+    const { frame, sidebarOwner, getByTestId, queryByTestId } = mountFrame()
+    expect(tracks(frame)).toEqual([0, 0])
+    expect(frame.hasAttribute('data-sidebar-drawer')).toBe(false)
+    expect(sidebarOwner()).toMatchObject({ collapsed: true, width: 0, drawer: false })
+    // The seat's opener is the one control that reaches the hidden column; the frame leaves the column itself
+    // to the sidebar shell (ui-sidebar `hiddenCollapsed` takes its controls out of the tab order).
+    expect(getByTestId('shell.leading-content')).toBeTruthy()
+    expect(getByTestId('sidebar-content').closest('[inert]')).toBeNull()
+    // Narrower still, the drawer takes over: its collapsed column leaves the page by the frame's own hand.
+    resize(760)
+    expect(frame.hasAttribute('data-sidebar-drawer')).toBe(true)
+    expect(sidebarOwner()).toMatchObject({ collapsed: true, drawer: true })
+    expect(getByTestId('sidebar-content').closest('[inert]')).not.toBeNull()
+    expect(queryByTestId('shell.leading-content')).toBeTruthy()
+  })
+
   it('switches only the keyed main outlet when the active panel changes', () => {
     selectedSessionTitle = 'Session title'
     const { instance, frame, slotCalls, getByTestId } = mountFrame()

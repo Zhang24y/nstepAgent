@@ -21,8 +21,10 @@ import type { LearningAction, LearningSnapshot, LearningStepSize } from '@deepse
 import type { LearningInjected } from './face.ts'
 import { GapCard, GoalProposalCard, PauseProposalCard, ReturnMainlineButton } from './decisions.tsx'
 import { Onboarding } from './Onboarding.tsx'
-import { Prose, Skeleton, StreamStatus, Working, actionStatusLabel, coveredIndexes, submitOnEnter, type LearningT } from './parts.tsx'
-import { item } from './present.ts'
+import {
+  Prose, Skeleton, StreamStatus, Working, actionStatusLabel, branchDepthOf, coveredIndexes, submitOnEnter, type LearningT,
+} from './parts.tsx'
+import { item, lastDoneToName } from './present.ts'
 import { StepChoices, StepCompare, StepFacts } from './step.tsx'
 import css from './TodayPage.module.css'
 import shared from './shared.module.css'
@@ -49,7 +51,8 @@ export function TodayPage(props: TodayPageProps): ReactNode {
           <div className={css.top}>
             <span className={css.topLabel}>{t('today.goalLabel')}</span>
             <Button variant="ghost" size="sm" className={css.goalLink} onClick={showGoal}>
-              <span className={css.goalTitle}>{item(goal.title)}</span>
+              {/* A long name is cut to the link’s width; the whole of it is read on hover. */}
+              <span className={css.goalTitle} title={item(goal.title)}>{item(goal.title)}</span>
             </Button>
           </div>
         )}
@@ -73,16 +76,17 @@ function StateCards({ snapshot, busy, t, ...actions }: { snapshot: LearningSnaps
   const pauseReason = snapshot.pauseProposal
     ? snapshot.goalEvents.find(event => event.kind === 'pause' && event.status === 'proposed')?.changeReason ?? ''
     : null
-  // A declined note continues the conversation that proposed the change: go where the answer will be read.
+  // A declined note continues the conversation that proposed the change: go where the answer will be read, but only
+  // when the backend took the decline. A refused decline stays on this page, where its failure is shown.
   const decline = async (note: string): Promise<void> => {
-    await actions.declineGoal(note)
+    if (!await actions.declineGoal(note)) return
     const target = snapshot.goalDialogue?.sessionId ?? snapshot.currentAction?.sessionId ?? null
     if (target !== null) actions.openSession(target)
   }
-  const depthOf = (action: LearningAction): number | null =>
-    action.branchId === null ? null : snapshot.branchStack.find(branch => branch.id === action.branchId)?.depth ?? null
-  // A step finished last is worth naming only while the learner waits for what came after it.
-  const lastDone = snapshot.state === 'waiting_for_action' || snapshot.state === 'awaiting_decision' ? snapshot.lastCompleted : null
+  const depthOf = (action: LearningAction): number | null => branchDepthOf(snapshot, action)
+  // A step finished last is worth naming only while the learner waits for what came after it, and only
+  // while it lies on the way to the step shown (lastDoneToName).
+  const lastDone = snapshot.state === 'waiting_for_action' || snapshot.state === 'awaiting_decision' ? lastDoneToName(snapshot) : null
 
   let main: ReactNode
   if (!snapshot.modelConfigured) {
@@ -175,16 +179,26 @@ function StateCards({ snapshot, busy, t, ...actions }: { snapshot: LearningSnaps
             </SimpleCard>
           )
           : (
-            <NextStep
-              action={snapshot.recommendedAction}
-              depth={depthOf(snapshot.recommendedAction)}
-              covered={coveredIndexes(snapshot.evidence)}
-              busy={busy}
-              onStart={() => { void actions.start() }}
-              onChoose={(size) => { void actions.chooseStep(size) }}
-              onAdjust={(reason) => { void actions.adjust(reason) }}
-              t={t}
-            />
+            <>
+              <NextStep
+                action={snapshot.recommendedAction}
+                depth={depthOf(snapshot.recommendedAction)}
+                covered={coveredIndexes(snapshot.evidence)}
+                busy={busy}
+                onStart={() => { void actions.start() }}
+                onChoose={(size) => { void actions.chooseStep(size) }}
+                onAdjust={(reason) => { void actions.adjust(reason) }}
+                t={t}
+              />
+              {/* The next step lies in a branch: the learner can leave the branch from here, before starting it. */}
+              {depthOf(snapshot.recommendedAction) !== null && (
+                <section className={`${shared.card} ${css.beside}`}>
+                  <div className={shared.actions}>
+                    <ReturnMainlineButton busy={busy} onConfirm={() => { void actions.returnToMainline() }} t={t} />
+                  </div>
+                </section>
+              )}
+            </>
           )
         break
       case 'action_in_progress':
@@ -254,7 +268,6 @@ function StateCards({ snapshot, busy, t, ...actions }: { snapshot: LearningSnaps
       {openGap !== null && (
         <GapCard
           flag={openGap}
-          size="page"
           busy={busy}
           onAccept={() => { void actions.acceptGap(openGap.id) }}
           onDismiss={() => { void actions.dismissGap(openGap.id) }}
@@ -264,16 +277,24 @@ function StateCards({ snapshot, busy, t, ...actions }: { snapshot: LearningSnaps
       {pauseReason !== null && (
         <PauseProposalCard
           reason={pauseReason}
-          size="page"
           busy={busy}
           onPause={() => { void actions.confirmGoal() }}
           onContinue={() => { void decline('') }}
           t={t}
         />
       )}
+      {/* Said above the card whose action calls the model; that action stays usable, so the learner can still try. */}
+      {snapshot.modelReachable === false && callsModelNext(snapshot) && (
+        <p className={css.gatewayHint} role="status">{t('model.unreachable')}</p>
+      )}
       {main}
     </>
   )
+}
+
+/** Whether the page's next action calls the model, which is what an unreachable gateway warns about. */
+function callsModelNext(snapshot: LearningSnapshot): boolean {
+  return snapshot.modelConfigured && snapshot.goalProposal === null && snapshot.state !== 'blocked'
 }
 
 /** A heading, an optional sentence, and the one action that leaves the state. */
@@ -346,7 +367,7 @@ function NextStep({ action, depth, covered, busy, onStart, onChoose, onAdjust, t
     return (
       <section className={shared.card} aria-labelledby={headingId}>
         <div className={shared.stack}>
-          <StepFacts action={action} depth={depth} covered={covered} density="page" headingId={headingId} t={t} />
+          <StepFacts action={action} depth={depth} covered={covered} headingId={headingId} t={t} />
           <div className={shared.actions}>
             <Button variant="primary" disabled={busy} onClick={onStart}>{t('action.start')}</Button>
           </div>
@@ -464,7 +485,6 @@ function ProgressCard({ action, depth, covered, verifying, busy, onStart, onRetu
               depth={depth}
               state={actionStatusLabel(t, action.status)}
               covered={covered}
-              density="page"
               headingId={headingId}
               t={t}
             />
@@ -473,7 +493,7 @@ function ProgressCard({ action, depth, covered, verifying, busy, onStart, onRetu
             <div>
               <p className={shared.eyebrow}>
                 <span>{t('action.step', { n: action.sequence })}</span>
-                {depth !== null && <span>{t('action.branchTag', { depth })}</span>}
+                {depth !== null && <span>{t('action.branchTag')}</span>}
                 <span>{actionStatusLabel(t, action.status)}</span>
               </p>
               <h1 className={shared.title} id={headingId}>{t('progress.verifyingHeading')}</h1>

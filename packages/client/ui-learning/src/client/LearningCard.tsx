@@ -5,15 +5,16 @@
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { Button, IconCheckOutlineRegular, IconCloseOutlineRegular, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconCheckOutlineRegular, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the tool view seat and the props its owner hands the card.
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { LearningCard, LearningCardAnswer, LearningCodeRun } from '@deepseek-ai/dsh-learning/types'
 import { cardFrom, type CardFace } from './card-board.ts'
+import { CodeEditor } from './code-editor.tsx'
 import { item, line, says } from './present.ts'
-import { submitOnEnter, type LearningT } from './parts.tsx'
+import { LearningMarkdown, submitOnEnter, type LearningT } from './parts.tsx'
 import css from './LearningCard.module.css'
 import shared from './shared.module.css'
 
@@ -86,9 +87,6 @@ interface VerdictProps {
   readonly t: LearningT
 }
 
-/** How far the Tab key indents code. */
-const INDENT = '    '
-
 /** Full props of the card view: what the Tool call carries, the conversation's cards, and the copy. */
 export type LearningCardViewProps = ToolCallViewProps & InjectFace<CardFace> & { readonly t: LearningT }
 
@@ -116,7 +114,7 @@ function Verdict({ kept, choice, explanation, labels, t }: VerdictProps): ReactN
         </span>
       </p>
       {/* The explanation names code in the model's own notation: it is Markdown, as the body is. */}
-      {explanation !== '' && <div className={css.explanation} data-learning-prose=""><MarkdownText text={explanation} labels={labels} /></div>}
+      {explanation !== '' && <LearningMarkdown className={css.explanation} text={explanation} labels={labels} />}
     </div>
   )
 }
@@ -192,20 +190,13 @@ function printedParts(run: LearningCodeRun, t: LearningT): Printed[] {
 function CodeCell({
   callId, starter, written, past, answering, handed, run, running, handingIn, keep, runCode, handIn, t,
 }: CodeCellProps): ReactNode {
-  const editor = useRef<HTMLTextAreaElement>(null)
-  const label = useId()
-  // What the learner wrote outlives the card's time on screen: it starts from what they wrote there before.
+  // What the learner wrote outlives the card's time on screen and the page: it starts from what they wrote there
+  // before, and each change is kept as it is made.
   const [draft, setDraft] = useState(() => written ?? starter)
-  // Where the caret goes once new text is in place; null when it stays where it is.
-  const [caret, setCaret] = useState<number | null>(null)
-  useEffect(() => () => { keep(callId, draft) }, [keep, callId, draft])
-  useEffect(() => {
-    if (caret === null) return
-    editor.current?.setSelectionRange(caret, caret)
-    setCaret(null)
-  }, [caret])
-  // The editor grows with its code, to a height the stylesheet sets: what the learner wrote stays in view.
-  useGrowsWithContent(editor, handed?.answer ?? draft)
+  const write = (code: string): void => {
+    setDraft(code)
+    keep(callId, code)
+  }
   const editable = !past && handed === undefined
   // The learner may run while the agent answers elsewhere: a run reaches no model.
   const mayRun = editable && !running && !handingIn && draft.trim() !== ''
@@ -220,31 +211,18 @@ function CodeCell({
   const parts = printed === undefined ? [] : printedParts(printed, t)
   return (
     <div className={css.codeCell}>
-      <label className={css.codeLabel} htmlFor={label}>{t('card.code')}</label>
-      <textarea
-        ref={editor}
-        id={label}
-        className={css.codeEditor}
+      {/* The editor grows with its code, to a height the stylesheet caps: what the learner wrote stays in view. */}
+      <CodeEditor
+        label={t('card.code')}
+        /* v8 ignore next -- the stylesheet declares the class; the fallback only satisfies the indexed class type */
+        labelClassName={css.codeLabel ?? ''}
+        /* v8 ignore next -- the stylesheet declares the class; the fallback only satisfies the indexed class type */
+        className={css.codeEditor ?? ''}
         value={handed?.answer ?? draft}
         readOnly={!editable}
-        spellCheck={false}
-        autoCapitalize="off"
-        autoCorrect="off"
         placeholder={t('card.codePlaceholder')}
-        onChange={(event) => { setDraft(event.target.value) }}
-        onKeyDown={(event) => {
-          // Escape leaves the editor.
-          if (event.key === 'Escape') {
-            event.currentTarget.blur()
-            return
-          }
-          // Shift+Tab leaves it backwards, as in any field; Tab indents, where the browser would move the focus on.
-          if (event.key !== 'Tab' || event.shiftKey || event.currentTarget.readOnly) return
-          event.preventDefault()
-          const { selectionStart, selectionEnd, value } = event.currentTarget
-          setDraft(`${value.slice(0, selectionStart)}${INDENT}${value.slice(selectionEnd)}`)
-          setCaret(selectionStart + INDENT.length)
-        }}
+        t={t}
+        onChange={write}
       />
       <div className={css.codeBar}>
         <Button variant="primary" disabled={!mayRun} onClick={() => { runCode(callId, draft) }}>{t('card.run')}</Button>
@@ -322,10 +300,15 @@ export function LearningCardView(
   const open = live && seq !== null && !answering && !busy && kept === undefined && sent === undefined
   // The replies the learner may send: those that only ask to complete the step are not shown, nor, on a
   // question or a code card, those that give no answer. A question shown while a verification waits is one the
-  // verification asks: it has no replies, as each would be the agent's own answer to it.
-  const chips = question && board.verifying
-    ? []
-    : card.chips.filter(chip => !asksToComplete(line(chip)) && !((question || code) && saysNoAnswer(line(chip))))
+  // verification asks: it has no replies, as each would be the agent's own answer to it. While a change of the
+  // goal waits for the learner's decision, a card of any kind has none either: the decision is taken on the card
+  // at the end of the conversation or on the Today page's, and a reply would only send the agent words that settle nothing.
+  // An explanation ends with the page's own two replies, to be told more deeply or told the mechanism itself;
+  // the agent's replies come first, and one that repeats either of the two is not shown twice.
+  const deeper = card.kind === 'explain' ? [t('card.goDeeper'), t('card.coreMechanism')] : []
+  const own = card.chips.map(line)
+    .filter(chip => !deeper.includes(chip) && !asksToComplete(chip) && !((question || code) && saysNoAnswer(chip)))
+  const chips = board.deciding || (question && board.verifying) ? [] : [...own, ...deeper]
   return (
     <section
       className={css.card}
@@ -335,11 +318,11 @@ export function LearningCardView(
     >
       {/* A title, an option, and a reply each take one line of plain words: what marks the model wrote around them are not shown. */}
       {card.title !== '' && <p className={css.title}>{item(card.title)}</p>}
-      {card.body !== '' && <div className={css.body} data-learning-prose=""><MarkdownText text={card.body} labels={labels} /></div>}
+      {card.body !== '' && <LearningMarkdown className={css.body} text={card.body} labels={labels} />}
       {/* A question may carry code to read; it is Markdown, as the body is. A card whose title already
           asks its question asks it once: the options then take the question as their name. */}
       {askedApart && (
-        <div className={css.question} id={questionId} data-learning-prose=""><MarkdownText text={card.question} labels={labels} /></div>
+        <LearningMarkdown className={css.question} id={questionId} text={card.question} labels={labels} />
       )}
       {card.kind === 'choice' && (
         <ul
@@ -419,17 +402,17 @@ export function LearningCardView(
         />
       )}
       {chips.length > 0 && (
-        <div className={css.chips} role="group" aria-label={t('card.chipsLabel')}>
+        <div className={css.chips} data-count={chips.length} role="group" aria-label={t('card.chipsLabel')}>
           {chips.map((chip, index) => (
             <Button
               key={index}
               className={css.chip}
               data-chip=""
-              variant={sent === line(chip) ? 'primary' : 'outline'}
+              variant={sent === chip ? 'primary' : 'outline'}
               disabled={!open}
               onClick={() => { reply(callId, chip) }}
             >
-              {line(chip)}
+              {chip}
             </Button>
           ))}
         </div>

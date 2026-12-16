@@ -4,12 +4,13 @@ import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-c
  * QueueDock rendering and operations: authoritative rows, inline editing,
  * collapse state, removal, QueueDock Steer, failure notices, and live retirement.
  */
+import { Context } from '@deepseek-ai/cordis'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
 import type {
-  SessionListState, SessionSnapshot, UseProjection,
+  SessionListState, SessionSnapshot,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { UserMessage } from '@deepseek-ai/dsh-llm/types'
@@ -23,6 +24,7 @@ import {
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import type { InputState } from '../src/client/contract/input.ts'
+import { SessionInputShell } from '../src/client/input/facade.ts'
 import { zh } from '../src/client/locales.ts'
 import { QueueDock, queueDockEntry, type QueueDockInjected, type QueueDockProps } from '../src/client/queue/QueueDock.tsx'
 import type { UserTextInput } from '../src/client/index.ts'
@@ -63,39 +65,29 @@ function snapshotWith(queue: UserMessage[], nextStep: UserMessage[] = []): TestS
   }
 }
 
-/** Minimal live source backing the Session and Inbox projection hooks. */
+const INPUT_STATE: InputState = { draft: '', attachmentIds: [], draftRev: 0, phase: 'plain', occurrences: [], queue: [] }
+
+/** Minimal live source backing the Session hook and the input-state queue (the Inbox's next-turn list). */
 function liveSession(initial: TestSnapshot) {
   let snapshot = initial
   const listeners = new Set<() => void>()
+  const subscribe = (listener: () => void): (() => void) => {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  }
   const useSession: SnapshotSelectorHook<SessionSnapshot> = selector =>
-    useSyncExternalStore(
-      (listener) => {
-        listeners.add(listener)
-        return () => listeners.delete(listener)
-      },
-      () => selector(snapshot),
-    )
-  const useProjection = ((
-    key: string,
-    selector: (value: InboxState | undefined) => unknown = value => value,
-  ) => useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-    () => selector(key === 'inbox' ? snapshot.testInbox : undefined),
-  )) as UseProjection
+    useSyncExternalStore(subscribe, () => selector(snapshot))
+  const useInput: SnapshotSelectorHook<InputState> = selector =>
+    useSyncExternalStore(subscribe, () => selector({ ...INPUT_STATE, queue: snapshot.testInbox['next-turn'] }))
   return {
     useSession,
-    useProjection,
+    useInput,
     push(next: TestSnapshot): void {
       snapshot = next
       for (const listener of [...listeners]) listener()
     },
   }
 }
-
-const INPUT_STATE: InputState = { draft: '', attachmentIds: [], draftRev: 0, phase: 'plain', occurrences: [], queue: [] }
 
 const t: QueueDockProps['t'] = makeTranslate(zh, commonZh)
 const usePanelInfo: GlobalStandardProps['usePanelInfo'] = selector => selector({ activePanelId: null })
@@ -156,7 +148,7 @@ describe('QueueDock', () => {
     const initial = { ...snapshotWith([]), pendingSubmissions: [{ requestId, placement: 'queued' as const,
       time: 1000, text: content[0]!.text, attachments: [] }] }
     const source = liveSession(initial)
-    const view = render(<QueueDock {...kitFor(initial)} useSession={source.useSession} useProjection={source.useProjection} />)
+    const view = render(<QueueDock {...kitFor(initial)} useSession={source.useSession} useInput={source.useInput} />)
     expect(view.container.querySelector('[data-quote-preview-text]')?.textContent).toBe('@literal /review')
     const queued: UserMessage = { ...row('accepted-quote', ''), content, source: { kind: 'user', rpcId: requestId } }
     act(() => { source.push(snapshotWith([queued])) })
@@ -173,7 +165,7 @@ describe('QueueDock', () => {
       }))
       const initial = { ...snapshotWith([]), pendingSubmissions: pending }
       const source = liveSession(initial)
-      const view = render(<QueueDock {...kitFor(initial)} useSession={source.useSession} useProjection={source.useProjection} />)
+      const view = render(<QueueDock {...kitFor(initial)} useSession={source.useSession} useInput={source.useInput} />)
       fireEvent.click(view.getByRole('button', { name: /3 条排队消息/ }))
       const order = () => [...view.container.querySelectorAll('[data-queue-dock] li')]
         .map(element => pending.find(input => element.textContent?.includes(input.text))!.requestId)
@@ -197,7 +189,7 @@ describe('QueueDock', () => {
   it('renders null while the queue is empty', () => {
     const snap = snapshotWith([])
     const source = liveSession(snap)
-    const { container } = render(<QueueDock {...kitFor(snap)} useSession={source.useSession} useProjection={source.useProjection} />)
+    const { container } = render(<QueueDock {...kitFor(snap)} useSession={source.useSession} useInput={source.useInput} />)
     expect(container.innerHTML).toBe('')
   })
 
@@ -227,7 +219,7 @@ describe('QueueDock', () => {
     }
     const source = liveSession(pending)
     const props = kitFor(pending)
-    const view = render(<QueueDock {...props} useSession={source.useSession} useProjection={source.useProjection} />)
+    const view = render(<QueueDock {...props} useSession={source.useSession} useInput={source.useInput} />)
     expect(view.getByText('等待上传').closest('[data-submission-echo]')).not.toBeNull()
     expect(view.getByRole('img', { name: '排队消息图片' }).getAttribute('src')).toBe('blob:queue-preview')
     expect(view.getByLabelText('排队文件 notes.txt').textContent).toContain('2.4GB')
@@ -265,7 +257,7 @@ describe('QueueDock', () => {
       }],
     }
     const source = liveSession(pending)
-    const view = render(<QueueDock {...kitFor(pending)} useSession={source.useSession} useProjection={source.useProjection} />)
+    const view = render(<QueueDock {...kitFor(pending)} useSession={source.useSession} useInput={source.useInput} />)
     expect(view.queryByText('留在正文')).toBeNull()
     expect(view.getByText('原有排队')).toBeTruthy()
     expect((view.getByRole('button', { name: '编辑排队消息' }) as HTMLButtonElement).disabled).toBe(false)
@@ -293,7 +285,7 @@ describe('QueueDock', () => {
     const loadImage = vi.fn(() => image.promise)
     const source = liveSession(pending)
     const view = render(
-      <QueueDock {...kitFor(pending, { loadImage })} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(pending, { loadImage })} useSession={source.useSession} useInput={source.useInput} />,
     )
     expect(view.getByRole('img', { name: '排队消息图片' }).getAttribute('src')).toBe('blob:local-preview')
     expect(loadImage).not.toHaveBeenCalled()
@@ -325,7 +317,7 @@ describe('QueueDock', () => {
       }],
     }
     const source = liveSession(pending)
-    const view = render(<QueueDock {...kitFor(pending)} useSession={source.useSession} useProjection={source.useProjection} />)
+    const view = render(<QueueDock {...kitFor(pending)} useSession={source.useSession} useInput={source.useInput} />)
     expect(view.getByRole('status').textContent).toBe('发送中…')
     const header = view.getByRole('button', { name: /2 条排队消息\s*发送中…/ })
     expect(header.getAttribute('aria-expanded')).toBe('false')
@@ -339,14 +331,14 @@ describe('QueueDock', () => {
   it('leaves pending steering to the conversation flow', () => {
     const snap = snapshotWith([], [row('s-1', 'interrupt')])
     const source = liveSession(snap)
-    const { container } = render(<QueueDock {...kitFor(snap)} useSession={source.useSession} useProjection={source.useProjection} />)
+    const { container } = render(<QueueDock {...kitFor(snap)} useSession={source.useSession} useInput={source.useInput} />)
     expect(container.innerHTML).toBe('')
   })
 
   it('renders one row directly and defaults multiple rows to a collapsible count header', () => {
     const single = snapshotWith([row('i-1', 'one')])
     const source = liveSession(single)
-    const view = render(<QueueDock {...kitFor(single)} useSession={source.useSession} useProjection={source.useProjection} />)
+    const view = render(<QueueDock {...kitFor(single)} useSession={source.useSession} useInput={source.useInput} />)
     expect(view.queryByRole('button', { name: '1 条排队消息' })).toBeNull()
     expect(view.getByText('one')).toBeTruthy()
 
@@ -375,7 +367,7 @@ describe('QueueDock', () => {
   it('keeps an active single-row editor visible when another item arrives', () => {
     const single = snapshotWith([row('i-edit', 'before')])
     const source = liveSession(single)
-    const view = render(<QueueDock {...kitFor(single)} useSession={source.useSession} useProjection={source.useProjection} />)
+    const view = render(<QueueDock {...kitFor(single)} useSession={source.useSession} useInput={source.useInput} />)
 
     fireEvent.click(view.getByLabelText('编辑排队消息'))
     fireEvent.change(view.getByLabelText('编辑排队消息'), { target: { value: 'draft' } })
@@ -400,7 +392,7 @@ describe('QueueDock', () => {
     try {
       const single = snapshotWith([row('i-tip', 'queued draft')])
       const source = liveSession(single)
-      const view = render(<QueueDock {...kitFor(single)} useSession={source.useSession} useProjection={source.useProjection} />)
+      const view = render(<QueueDock {...kitFor(single)} useSession={source.useSession} useInput={source.useInput} />)
       fireEvent.pointerEnter(view.getByLabelText('删除排队消息'))
       act(() => { vi.advanceTimersByTime(500) })
       const tooltip = view.getByRole('tooltip')
@@ -417,7 +409,7 @@ describe('QueueDock', () => {
     let finishUpdate: (() => void) | undefined
     const updateQueue = vi.fn(() => new Promise<void>((resolve) => { finishUpdate = resolve }))
     const view = render(
-      <QueueDock {...kitFor(single, { updateQueue })} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(single, { updateQueue })} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     fireEvent.click(view.getByLabelText('删除排队消息'))
@@ -445,7 +437,7 @@ describe('QueueDock', () => {
   it('defaults a new multi-row queue to collapsed after the prior queue empties', () => {
     const first = snapshotWith([row('i-1', 'one'), row('i-2', 'two')])
     const source = liveSession(first)
-    const view = render(<QueueDock {...kitFor(first)} useSession={source.useSession} useProjection={source.useProjection} />)
+    const view = render(<QueueDock {...kitFor(first)} useSession={source.useSession} useInput={source.useInput} />)
     fireEvent.click(view.getByRole('button', { name: '2 条排队消息' }))
     expect(view.getByText('one')).toBeTruthy()
 
@@ -466,7 +458,7 @@ describe('QueueDock', () => {
     const source = liveSession(snap)
     const props = kitFor(snap)
     const renderFactory = vi.spyOn(props, 'renderFactorySlot')
-    const view = render(<QueueDock {...props} useSession={source.useSession} useProjection={source.useProjection} />)
+    const view = render(<QueueDock {...props} useSession={source.useSession} useInput={source.useInput} />)
     expect(renderFactory).toHaveBeenCalledWith('conversation.user.text', {
       text, facts: { collapseWhitespace: true, trimWhitespace: true }, interactive: false, ellipsis: true,
     })
@@ -481,7 +473,7 @@ describe('QueueDock', () => {
     const source = liveSession(snap)
     const updateQueue = vi.fn(() => Promise.resolve())
     const { getByLabelText } = render(
-      <QueueDock {...kitFor(snap, { updateQueue })} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(snap, { updateQueue })} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     fireEvent.click(getByLabelText('编辑排队消息'))
@@ -510,7 +502,7 @@ describe('QueueDock', () => {
     ])
     const source = liveSession(snap)
     const { container, getByRole } = render(
-      <QueueDock {...kitFor(snap)} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(snap)} useSession={source.useSession} useInput={source.useInput} />,
     )
     fireEvent.click(getByRole('button', { name: '2 条排队消息' }))
     expect([...container.querySelectorAll('li')].map(item => item.textContent))
@@ -530,7 +522,7 @@ describe('QueueDock', () => {
     const snap = snapshotWith([imageRow('i-img', 'att-9', '带图消息')])
     const source = liveSession(snap)
     const { container } = render(
-      <QueueDock {...kitFor(snap, { loadImage })} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(snap, { loadImage })} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     await waitFor(() => {
@@ -561,7 +553,7 @@ describe('QueueDock', () => {
     }
     const snap = snapshotWith([mixed])
     const source = liveSession(snap)
-    const view = render(<QueueDock {...kitFor(snap, { loadImage })} useSession={source.useSession} useProjection={source.useProjection} />)
+    const view = render(<QueueDock {...kitFor(snap, { loadImage })} useSession={source.useSession} useInput={source.useInput} />)
     await waitFor(() => { expect(view.container.querySelector('img')).not.toBeNull() })
     const group = view.getByLabelText('排队文件 report.csv').parentElement
     expect(group?.children).toHaveLength(2)
@@ -574,7 +566,7 @@ describe('QueueDock', () => {
     const snap = snapshotWith([imageRow('i-broken', 'att-x')])
     const source = liveSession(snap)
     const { container } = render(
-      <QueueDock {...kitFor(snap, { loadImage })} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(snap, { loadImage })} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     await act(async () => { await Promise.resolve() })
@@ -588,7 +580,7 @@ describe('QueueDock', () => {
     const snap = snapshotWith([imageRow('i-late', 'att-late')])
     const source = liveSession(snap)
     const { unmount } = render(
-      <QueueDock {...kitFor(snap, { loadImage })} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(snap, { loadImage })} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     unmount()
@@ -604,7 +596,7 @@ describe('QueueDock', () => {
     const source = liveSession(snap)
     const updateQueue = vi.fn(() => Promise.resolve())
     const { getByLabelText, queryByLabelText } = render(
-      <QueueDock {...kitFor(snap, { updateQueue })} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(snap, { updateQueue })} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     fireEvent.click(getByLabelText('编辑排队消息'))
@@ -628,7 +620,7 @@ describe('QueueDock', () => {
     const source = liveSession(snap)
     const updateQueue = vi.fn(() => Promise.resolve())
     const { getByLabelText, getByText } = render(
-      <QueueDock {...kitFor(snap, { updateQueue })} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(snap, { updateQueue })} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     fireEvent.click(getByLabelText('编辑排队消息'))
@@ -647,7 +639,7 @@ describe('QueueDock', () => {
     const source = liveSession(snap)
     const updateQueue = vi.fn(() => Promise.resolve())
     const { getByLabelText } = render(
-      <QueueDock {...kitFor(snap, { updateQueue })} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(snap, { updateQueue })} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     fireEvent.click(getByLabelText('编辑排队消息'))
@@ -665,7 +657,7 @@ describe('QueueDock', () => {
     const source = liveSession(snap)
     const updateQueue = vi.fn(() => Promise.resolve())
     const { getAllByLabelText, getByRole } = render(
-      <QueueDock {...kitFor(snap, { updateQueue })} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(snap, { updateQueue })} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     fireEvent.click(getByRole('button', { name: '2 条排队消息' }))
@@ -680,7 +672,7 @@ describe('QueueDock', () => {
     const source = liveSession(running)
     const updateQueue = vi.fn(() => Promise.resolve())
     const rendered = render(
-      <QueueDock {...kitFor(running, { updateQueue })} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(running, { updateQueue })} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     const button = rendered.getByLabelText('插话发送')
@@ -708,7 +700,7 @@ describe('QueueDock', () => {
     }
     const source = liveSession(snap)
     const view = render(
-      <QueueDock {...kitFor(snap)} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(snap)} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     expect(view.getByText('pending child follow-up')).toBeTruthy()
@@ -730,7 +722,7 @@ describe('QueueDock', () => {
     }
     const source = liveSession(snap)
     const view = render(
-      <QueueDock {...kitFor(snap)} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(snap)} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     expect(view.getByText('pending child follow-up')).toBeTruthy()
@@ -745,7 +737,7 @@ describe('QueueDock', () => {
     const notify = vi.fn()
     const updateQueue = vi.fn(() => Promise.reject(new Error('transport failed')))
     const { getByLabelText, getByText } = render(
-      <QueueDock {...kitFor(snap, { updateQueue, notify })} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(snap, { updateQueue, notify })} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     fireEvent.click(getByLabelText('插话发送'))
@@ -764,7 +756,7 @@ describe('QueueDock', () => {
     const notify = vi.fn()
     const updateQueue = vi.fn(() => Promise.reject(new Error('not found')))
     const { getByLabelText, getByText } = render(
-      <QueueDock {...kitFor(snap, { updateQueue, notify })} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...kitFor(snap, { updateQueue, notify })} useSession={source.useSession} useInput={source.useInput} />,
     )
 
     fireEvent.click(getByLabelText('删除排队消息'))
@@ -777,10 +769,38 @@ describe('QueueDock', () => {
   it('follows authoritative retirement back to null', () => {
     const snap = snapshotWith([row('i-1', '在场')])
     const source = liveSession(snap)
-    const { container } = render(<QueueDock {...kitFor(snap)} useSession={source.useSession} useProjection={source.useProjection} />)
+    const { container } = render(<QueueDock {...kitFor(snap)} useSession={source.useSession} useInput={source.useInput} />)
     expect(container.textContent).toContain('在场')
     act(() => { source.push(snapshotWith([])) })
     expect(container.innerHTML).toBe('')
+  })
+
+  it('renders nothing while the input holds back a row no composer submitted, then the row once it has settled', () => {
+    vi.useFakeTimers()
+    try {
+      const inbox = createSnapshotStore<InboxState>({ 'next-turn': [row('card-answer', 'card answer')], 'next-step': [] })
+      const input = new SessionInputShell({
+        actx: new Context(), defaultSink: vi.fn(),
+        commandAttachments: { serialize: async () => [], release: () => {}, unsupportedNotice: () => '' },
+        inbox, queuedRowDelayMs: 400,
+      })
+      const snap = snapshotWith([])
+      const source = liveSession(snap)
+      const view = render(<QueueDock {...kitFor(snap)} useSession={source.useSession}
+        useInput={bindSnapshotSelector(input.state)} />)
+      // The Host inserted the row and has not claimed it yet: nothing is shown, so nothing can flash.
+      expect(view.container.innerHTML).toBe('')
+      act(() => { vi.advanceTimersByTime(399) })
+      expect(view.container.innerHTML).toBe('')
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(view.container.querySelectorAll('[data-queue-dock] li')).toHaveLength(1)
+      expect(view.container.textContent).toContain('card answer')
+      view.unmount()
+      input.dispose()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('registers as the terminal composer-context entry', () => {

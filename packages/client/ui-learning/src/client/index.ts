@@ -3,8 +3,8 @@
  * and carries every write; its registrations show it: the Today page and the Goal page in the
  * frame's main column, their rows in the sidebar's navigation, the recent-learning region in
  * place of the session browser, the learning status column in the frame's right column, the
- * product's brand, the learning data settings page, and the card each turn of a conversation
- * ends with. The product opens on the Today page.
+ * product's brand, the learning data settings page, the open source licenses settings page, and the card each turn
+ * of a conversation ends with. The product opens on the Today page.
  * Export discipline: packages/client/AGENTS.md.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
@@ -47,9 +47,10 @@ import { cardFace, learningFace } from './face.ts'
 import { GoalPage } from './GoalPage.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type LearningKey } from './locales.ts'
 import { LearningCardView } from './LearningCard.tsx'
+import { LicenseSettings } from './LicenseSettings.tsx'
 import { LearningModel } from './model.ts'
 import { ModelPicker } from './ModelPicker.tsx'
-import { TODAY_PANEL, GOAL_PANEL, DATA_SECTION } from './panels.ts'
+import { DATA_SECTION, GOAL_PANEL, LICENSES_SECTION, TODAY_PANEL } from './panels.ts'
 import { GoalIcon, TodayIcon } from './PanelIcons.tsx'
 import { RecentLearning } from './RecentLearning.tsx'
 import { LearningRightbar } from './Rightbar.tsx'
@@ -150,6 +151,11 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section', id: DATA_SECTION, order: 30, label: () => t('data.nav'), locale: NS, inject: () => face,
   }, DataSettings))
+  // The license and the third-party notices are the repository's own documents: the page needs nothing of the
+  // learning state.
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section', id: LICENSES_SECTION, order: 40, label: () => t('licenses.nav'), locale: NS,
+  }, LicenseSettings))
 
   // A learning conversation keeps the editor and Send and takes text only: the typed-trigger menu would
   // offer files, compaction, and other commands, none of which a learner decides here.
@@ -167,13 +173,14 @@ export function apply(ctx: ClientContext): void {
     name: 'conversation.chat.node', key: 'turn-process', priority: SHADOW, locale: NS,
   }, LearningTurnProcess))
   // Under the last turn of a step's conversation: where the learner stands and the way on. A step that is over
-  // leaves cards that still end with the step itself, and a step whose standards are all met is finished from
-  // where its last card says so.
+  // leaves cards that still end with the step itself; a step whose standards are all met is finished from where
+  // its last card says so, and the next step is chosen there, in its sizes.
   ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
     name: 'conversation.chat.turnTail', id: 'learning-step-tail', order: 10, locale: NS,
     inject: (): StepTailInjected => ({
-      hooks: face.hooks, complete: face.complete, retryDecision: face.retryDecision, pointToNextStep: face.pointToNextStep,
-      showToday: model.showToday, showGoal: model.showGoal,
+      hooks: face.hooks, complete: face.complete, start: face.start, chooseStep: face.chooseStep,
+      retryDecision: face.retryDecision, showToday: model.showToday, showGoal: model.showGoal,
+      confirmGoal: face.confirmGoal, declineGoal: face.declineGoal, arrival: model.arrival,
     }),
   }, StepTailNote))
   // Each turn of a learning conversation ends with a card. It stays in the turn, outside the process

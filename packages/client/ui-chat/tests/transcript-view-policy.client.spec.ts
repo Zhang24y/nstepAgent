@@ -110,6 +110,32 @@ describe('TranscriptViewPolicy', () => {
     }
   })
 
+  it('keeps the upstream copy set until the Host names one, and never writes it back', () => {
+    const host = stubConfigForm<ChatSettings>()
+    const policy = new TranscriptViewPolicy(host.scope)
+    const changed = vi.fn()
+    const unsubscribe = policy.wording.subscribe(changed)
+    try {
+      expect(policy.wording.getSnapshot()).toBe('default')
+      host.publish({ value: { collapseTiming: 'completion' }, revision: 1 })
+      expect(policy.wording.getSnapshot()).toBe('default')
+      expect(changed).not.toHaveBeenCalled()
+      host.publish({ value: { wording: 'learner' }, revision: 2 })
+      expect(policy.wording.getSnapshot()).toBe('learner')
+      expect(changed).toHaveBeenCalledTimes(1)
+      host.publish({ value: { wording: 'learner' }, revision: 3 })
+      expect(policy.wording.getSnapshot()).toBe('learner')
+      expect(changed).toHaveBeenCalledTimes(1)
+      host.publish({ value: {}, revision: 4 })
+      expect(policy.wording.getSnapshot()).toBe('default')
+      expect(changed).toHaveBeenCalledTimes(2)
+      expect(host.set).not.toHaveBeenCalled()
+    } finally {
+      unsubscribe()
+      policy.dispose()
+    }
+  })
+
   it('defaults to Detailed and publishes explicit choices before persistence settles', () => {
     const host = stubConfigForm<ChatSettings>()
     const observed: string[] = []

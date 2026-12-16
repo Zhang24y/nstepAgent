@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 /** What a learning conversation keeps of the coding product's controls, the product's mark, and the pieces every surface shares. */
-import { cleanup, fireEvent } from '@testing-library/react'
+import { act, cleanup, fireEvent, within } from '@testing-library/react'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ActionId, CompleteResult, EvidenceId, LearningActionType, LearningPathItem } from '@deepseek-ai/dsh-learning/types'
+import type {
+  ActionId, BranchId, CompleteResult, EvidenceId, LearningActionType, LearningPathItem,
+} from '@deepseek-ai/dsh-learning/types'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LearningBrandMark, LearningBrandName } from '../src/client/Brand.tsx'
@@ -15,7 +17,10 @@ import {
   CriteriaList, KnowledgeList, Notice, PathList, Prose, Skeleton, StreamStatus, TypeTag, UnavailableCard, Working,
   actionStatusLabel, actionTypeLabel, byStanding, coveredIndexes, formatDate, masteryLabel, pathStateOf,
 } from '../src/client/parts.tsx'
-import { ACTION, BRANCH, GAP, GOAL, KNOWLEDGE, PASSED, PROPOSAL, SIZED, STARTED, TIME, baseline, bench, common, ok, pathItem, redraw, settle, show, snapshot, t } from './bench.client.ts'
+import {
+  ACTION, BRANCH, DIALOGUE, GAP, GOAL, KNOWLEDGE, OTHER_SIZES, PASSED, PROPOSAL, SIZED, STARTED, TIME, baseline, bench, common, ok,
+  pathItem, redraw, settle, show, snapshot, t,
+} from './bench.client.ts'
 
 afterEach(cleanup)
 
@@ -89,41 +94,47 @@ describe('what a learning conversation keeps', () => {
     expect(show(LearningTurnProcess, { t, node: { location: { kind: 'message' } } as never }).container.textContent).toBe('')
   })
 
-  it('says under a step’s conversation where the learner stands and gives the way on, under the last turn alone', async () => {
+  it('says where the learner stands in the conversation of a step', () => {
     const done = { actionId: STARTED.id, title: STARTED.title, completedAt: TIME }
     const finished = { ...STARTED, status: 'completed' as const }
     const over = { goal: GOAL, lastCompleted: done, recentActions: [finished] }
     const both = [PASSED, { ...PASSED, id: brandString<EvidenceId>('evidence-2'), criterionIndexes: [1] }]
-    // A step in progress says something only once passing evidence covers every standard, and only in its own conversation.
+    const failed = { phase: 'failed', trigger: 'action_completed', error: 'no model' } as const
+    // Nothing is said before the first frame, or in any conversation but the step's own.
     expect(stepTailState(null, STARTED.sessionId!)).toBeNull()
-    expect(stepTailState(snapshot({ goal: GOAL, currentAction: STARTED, evidence: [PASSED] }), STARTED.sessionId!)).toBeNull()
     expect(stepTailState(snapshot({ goal: GOAL, currentAction: STARTED, evidence: both }), session)).toBeNull()
+    // A step in progress can be finished ahead of the evidence, and is ready once every standard is met.
+    expect(stepTailState(snapshot({ goal: GOAL, currentAction: STARTED, evidence: [PASSED] }), STARTED.sessionId!)).toBe('early')
     expect(stepTailState(snapshot({ goal: GOAL, currentAction: STARTED, evidence: both }), STARTED.sessionId!)).toBe('ready')
-    // A gap an agent reported or a pause it suggested is the status column's to show: the note speaks only of the standards.
-    const proposed = snapshot({
-      goal: GOAL, currentAction: STARTED, evidence: both, pauseProposal: true,
-      gapFlags: [{ ...GAP, status: 'open' }],
-    })
+    // A gap an agent reported or a pause it suggested is answered on the Today page: the note speaks only of the step.
+    const proposed = snapshot({ goal: GOAL, currentAction: STARTED, evidence: both, pauseProposal: true, gapFlags: [{ ...GAP, status: 'open' }] })
     expect(stepTailState(proposed, STARTED.sessionId!)).toBe('ready')
-    const uncovered = snapshot({ goal: GOAL, currentAction: STARTED, evidence: [PASSED], pauseProposal: true })
-    expect(stepTailState(uncovered, STARTED.sessionId!)).toBeNull()
+    expect(stepTailState(snapshot({ ...proposed, evidence: [PASSED] }), STARTED.sessionId!)).toBe('early')
     // A step being verified leaves the saying to its questions.
     expect(stepTailState(snapshot({ goal: GOAL, currentAction: { ...STARTED, status: 'awaiting_verification' }, evidence: both }), STARTED.sessionId!)).toBeNull()
-    // Nothing is said of another conversation, of a step still in progress, or of a step nothing leads on from.
+    // Nothing is said of another conversation, or of a step nothing leads on from.
     expect(stepTailState(snapshot({ ...over, recentActions: [] }), STARTED.sessionId!)).toBeNull()
     expect(stepTailState(snapshot(over), session)).toBeNull()
-    expect(stepTailState(snapshot({ ...over, currentAction: STARTED }), STARTED.sessionId!)).toBeNull()
-    // A next step that was not decided says so: on a narrow screen the column that reports it is out of sight.
-    expect(stepTailState(snapshot({ ...over, state: 'blocked', decision: { phase: 'failed', trigger: 'action_completed', error: 'no model' } }), STARTED.sessionId!)).toBe('failed')
+    expect(stepTailState(snapshot({ ...over, state: 'waiting_for_action', recommendedAction: null }), STARTED.sessionId!)).toBeNull()
+    // A next step that was not decided says so.
+    expect(stepTailState(snapshot({ ...over, state: 'blocked', decision: failed }), STARTED.sessionId!)).toBe('failed')
     // A goal at rest says nothing.
     expect(stepTailState(snapshot({ ...over, state: 'paused', goal: { ...GOAL, status: 'paused' } }), STARTED.sessionId!)).toBeNull()
-    // The next step is being decided (from the first frame after the step, before the decision runs), then waits to be
-    // started, and the goal may end with the step.
+    // The next step is being decided, then waits to be started, and the goal may end with the step. While a gap or a
+    // suggested pause waits for the learner on the Today page, the note says only that the step is over.
     expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision' }), STARTED.sessionId!)).toBe('deciding')
-    expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision', pauseProposal: true }), STARTED.sessionId!)).toBeNull()
+    expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision', pauseProposal: true }), STARTED.sessionId!)).toBe('resting')
+    expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision', gapFlags: [{ ...GAP, status: 'open' }] }), STARTED.sessionId!)).toBe('resting')
     expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision', decision: { phase: 'running', trigger: 'action_completed' } }), STARTED.sessionId!)).toBe('deciding')
     expect(stepTailState(snapshot({ ...over, state: 'waiting_for_action', recommendedAction: ACTION }), STARTED.sessionId!)).toBe('waiting')
     expect(stepTailState(snapshot({ ...over, state: 'goal_completed', goal: { ...GOAL, status: 'completed' } }), STARTED.sessionId!)).toBe('over')
+    // A change of the goal waits in the conversation that proposed it, and in the one of the step in hand; in the
+    // conversation of a finished step it is the Today page's, and the note says only that the step is over.
+    expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision', goalProposal: PROPOSAL }), STARTED.sessionId!)).toBe('resting')
+    expect(stepTailState(snapshot({ goal: GOAL, currentAction: STARTED, evidence: [PASSED], goalProposal: PROPOSAL }), STARTED.sessionId!)).toBe('proposal')
+    const dialogue = snapshot({ goalDialogue: { sessionId: DIALOGUE, kind: 'create' }, goalProposal: PROPOSAL })
+    expect(stepTailState(dialogue, DIALOGUE)).toBe('proposal')
+    expect(stepTailState(dialogue, session)).toBeNull()
     // A step a branch set aside says it comes back; a step another replaced says it is gone. A paused goal is no branch.
     // The branch's own step is the one on hand meanwhile.
     const setAside = {
@@ -138,13 +149,17 @@ describe('what a learning conversation keeps', () => {
     const branchStep = { ...STARTED, id: brandString<ActionId>('action-branch'), sessionId: SessionId('session-branch'), branchId: BRANCH.id, status: 'replaced' as const }
     expect(stepTailState(snapshot({ ...over, recentActions: [finished, branchStep] }), branchStep.sessionId)).toBe('branch-ended')
     expect(stepTailState(snapshot({ ...over, recentActions: [finished, branchStep], branchStack: [BRANCH] }), branchStep.sessionId)).toBe('replaced')
-    // A conversation that is no step's says nothing; nor does a finished step while its next step is not decided yet,
-    // nor one whose decision is the learner's to make on a gap or a goal in proposal.
-    expect(stepTailState(snapshot({ goal: GOAL }), session)).toBeNull()
-    expect(stepTailState(snapshot({ ...over, state: 'waiting_for_action', recommendedAction: null }), STARTED.sessionId!)).toBeNull()
-    expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision', gapFlags: [{ ...GAP, status: 'open' }] }), STARTED.sessionId!)).toBeNull()
-    expect(stepTailState(snapshot({ ...over, state: 'awaiting_decision', goalProposal: PROPOSAL }), STARTED.sessionId!)).toBeNull()
+  })
 
+  it('says under a step’s conversation where the learner stands and gives the way on, under the last turn alone', async () => {
+    const done = { actionId: STARTED.id, title: STARTED.title, completedAt: TIME }
+    const finished = { ...STARTED, status: 'completed' as const }
+    const over = { goal: GOAL, lastCompleted: done, recentActions: [finished] }
+    const both = [PASSED, { ...PASSED, id: brandString<EvidenceId>('evidence-2'), criterionIndexes: [1] }]
+    const setAside = {
+      ...over, lastCompleted: null, currentAction: { ...STARTED, id: brandString<ActionId>('action-branch'), sessionId: SessionId('session-branch'), branchId: BRANCH.id },
+      recentActions: [{ ...STARTED, status: 'paused' as const }], branchStack: [BRANCH], state: 'branch_in_progress' as const,
+    }
     const b = bench()
     b.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, evidence: [PASSED] })))
     await settle()
@@ -153,15 +168,22 @@ describe('what a learning conversation keeps', () => {
     expect(show(StepTailNote, { ...common(b), ...tail, last: false, sessionId: STARTED.sessionId! }).container.textContent).toBe('')
     cleanup()
     const note = show(StepTailNote, { ...common(b), ...tail, sessionId: STARTED.sessionId! })
-    // A standard still lacks evidence: nothing asks for the step to be finished.
-    expect(note.container.textContent).toBe('')
+    const card = (): HTMLElement => note.container.querySelector<HTMLElement>('[data-step-tail]')!
+    // A standard still lacks evidence: the card offers to finish the step ahead of the evidence. Nothing arrived to
+    // draw the eye, so it does not glow.
+    expect(card().getAttribute('data-step-tail')).toBe('early')
+    expect(card().hasAttribute('data-glow')).toBe(false)
+    expect(note.queryByText(t('turn.stepReady'))).toBeNull()
+    fireEvent.click(note.getByRole('button', { name: t('panel.finishEarly') }))
+    await settle()
+    expect(b.learning.requestComplete).toHaveBeenCalledOnce()
     // Every standard is met: the step is finished from where the conversation ends. The way arrives once, and the
     // card that carries it glows as it appears; the glow leaves once it has played and does not return.
     b.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, evidence: both })))
     await settle()
-    const card = () => note.container.querySelector<HTMLElement>('[data-step-tail]')!
     expect(note.getByText(t('turn.stepReady')).getAttribute('role')).toBe('status')
     expect(card().hasAttribute('data-glow')).toBe(true)
+    expect(note.queryByRole('button', { name: t('panel.finishEarly') })).toBeNull()
     // An animation that ends inside the card is not the glow: the card glows on until its own ends.
     fireEvent(note.getByRole('button', { name: t('panel.complete') }), new Event('webkitAnimationEnd', { bubbles: true }))
     expect(card().hasAttribute('data-glow')).toBe(true)
@@ -176,7 +198,7 @@ describe('what a learning conversation keeps', () => {
     expect(note.getByText(t('turn.completing')).getAttribute('role')).toBe('status')
     expect((note.getByRole('button', { name: t('panel.complete') }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(note.getByRole('button', { name: t('panel.complete') }))
-    expect(b.learning.requestComplete).toHaveBeenCalledOnce()
+    expect(b.learning.requestComplete).toHaveBeenCalledTimes(2)
     release?.(ok<CompleteResult>({ kind: 'completed' }))
     await settle()
     expect(note.getByText(t('turn.stepReady'))).toBeTruthy()
@@ -187,26 +209,55 @@ describe('what a learning conversation keeps', () => {
     expect(note.container.textContent).toContain(t('turn.nextDeciding'))
     expect(note.getByText(t('turn.nextDecidingHint'))).toBeTruthy()
     expect(note.queryByRole('button')).toBeNull()
-    // The sizes of the next step are on show in the status column: the note says the step is over and offers the
-    // way across to them, and to nowhere else. Where the column cannot dock, the Today page is still the way to them.
-    b.follow(baseline(snapshot({ ...over, state: 'waiting_for_action', recommendedAction: SIZED })))
+    // What came after the step waits for the learner on the Today page: the note says the step is over, and nothing more.
+    b.follow(baseline(snapshot({ ...over, state: 'awaiting_decision', pauseProposal: true })))
     await settle()
     expect(note.getByText(t('turn.stepDone'))).toBeTruthy()
-    expect(note.getAllByRole('button').map(button => button.textContent)).toEqual([t('turn.chooseNext')])
-    fireEvent.click(note.getByRole('button', { name: t('turn.chooseNext') }))
-    expect(b.model.getSnapshot().nextStepCall).toBe(1)
-    expect(b.navigation.selectPanel).not.toHaveBeenCalledWith('today')
-    b.model.reportDockable(false)
+    expect(note.queryByRole('button')).toBeNull()
+    expect(note.container.textContent).not.toContain(t('turn.nextDeciding'))
+    // The next step waits in its sizes: it is chosen right there. The card glows as the sizes arrive, and offers the
+    // Today page as the way to read the step in full and to ask for another.
+    b.follow(baseline(snapshot({ ...over, state: 'waiting_for_action', recommendedAction: SIZED })))
     await settle()
-    fireEvent.click(note.getByRole('button', { name: t('turn.nextChoose') }))
+    expect(card().getAttribute('data-step-tail')).toBe('waiting')
+    expect(card().hasAttribute('data-glow')).toBe(true)
+    playGlow(card())
+    expect(card().hasAttribute('data-glow')).toBe(false)
+    const rows = within(note.container).getByRole('region', { name: t('panel.next') })
+    expect(within(rows).getAllByRole('button')).toHaveLength(3)
+    fireEvent.click(within(rows).getAllByRole('button')[0]!)
+    expect(b.learning.chooseStep).toHaveBeenCalledWith('small')
+    await settle()
+    // The size the agent recommends is the one started by the step's own start.
+    fireEvent.click(within(rows).getAllByRole('button')[1]!)
+    expect(b.learning.startAction).toHaveBeenCalledOnce()
+    await settle()
+    fireEvent.click(note.getByRole('button', { name: t('panel.detailToday') }))
     expect(b.navigation.selectPanel).toHaveBeenCalledWith('today')
-    b.model.reportDockable(true)
+    // A step inside a branch says so above its sizes; sizes that share their title have the title said once above
+    // them, and each row says what that size has the learner do.
+    b.follow(baseline(snapshot({
+      ...over, state: 'waiting_for_action', branchStack: [BRANCH],
+      recommendedAction: { ...SIZED, branchId: BRANCH.id, alternatives: OTHER_SIZES.map(size => ({ ...size, title: SIZED.title })) },
+    })))
     await settle()
-    // The next step waits: the way to it is the Today page.
+    const inBranch = within(note.container).getByRole('region', { name: t('panel.next') })
+    expect(within(inBranch).getByText(t('action.branchTag'))).toBeTruthy()
+    expect(within(inBranch).getAllByText(SIZED.title)).toHaveLength(1)
+    const offered = within(inBranch).getAllByRole('button').map(button => button.textContent ?? '')
+    expect(offered).toHaveLength(3)
+    expect(offered[0]?.startsWith(t('offer.size.small'))).toBe(true)
+    expect(offered[2]?.startsWith(t('offer.size.large'))).toBe(true)
+    for (const [index, text] of [OTHER_SIZES[0]!.summary, SIZED.summary, OTHER_SIZES[1]!.summary].entries()) {
+      expect(offered[index]).toContain(text.split('。')[0] ?? '')
+    }
+    // A next step that comes in one size is started from the card, which names it.
     b.follow(baseline(snapshot({ ...over, state: 'waiting_for_action', recommendedAction: ACTION })))
     await settle()
-    fireEvent.click(note.getByRole('button', { name: t('turn.nextChoose') }))
-    expect(b.navigation.selectPanel).toHaveBeenCalledWith('today')
+    expect(note.getByText(ACTION.title)).toBeTruthy()
+    fireEvent.click(note.getByRole('button', { name: t('action.start') }))
+    await settle()
+    expect(b.learning.startAction).toHaveBeenCalledTimes(2)
     // The next step was not decided: the conversation says so and offers to ask for it again.
     b.follow(baseline(snapshot({ ...over, state: 'blocked', decision: { phase: 'failed', trigger: 'action_completed', error: 'no model' } })))
     await settle()
@@ -244,13 +295,79 @@ describe('what a learning conversation keeps', () => {
     b.follow(baseline(snapshot({ ...over, state: 'paused', goal: { ...GOAL, status: 'paused' } })))
     await settle()
     expect(note.container.textContent).toBe('')
+    // A change the agent proposed in the conversation of the step in hand waits there, as the card it is confirmed on;
+    // declining it sends the learner's note where the proposal was made.
+    b.follow(baseline(snapshot({
+      goal: GOAL, currentAction: STARTED, evidence: [PASSED], goalProposal: { ...PROPOSAL, kind: 'revise', changeReason: '只学读表' },
+    })))
+    await settle()
+    expect(note.getByText('只学读表')).toBeTruthy()
+    expect(card()).toBeNull()
+    fireEvent.click(note.getByRole('button', { name: t('proposal.decline') }))
+    fireEvent.change(note.getByRole('textbox'), { target: { value: '范围再小一点' } })
+    fireEvent.click(note.getByRole('button', { name: t('proposal.declineSend') }))
+    expect(b.learning.declineGoal).toHaveBeenCalledWith('范围再小一点')
+    await settle()
+    fireEvent.click(note.getByRole('button', { name: t('proposal.confirmRevise') }))
+    expect(b.learning.confirmGoal).toHaveBeenCalledOnce()
+    expect(b.navigation.selectPanel).toHaveBeenLastCalledWith('today')
+    // A conversation opened on the goal dialogue with a proposal waiting carries the card too.
+    b.follow(baseline(snapshot({ goalDialogue: { sessionId: DIALOGUE, kind: 'create' }, goalProposal: PROPOSAL })))
+    await settle()
+    const dialogue = show(StepTailNote, { ...common(b), ...tail, sessionId: DIALOGUE })
+    expect(dialogue.getByRole('button', { name: t('proposal.confirmCreate') })).toBeTruthy()
+    fireEvent.click(dialogue.getByRole('button', { name: t('proposal.confirmCreate') }))
+    expect(b.learning.confirmGoal).toHaveBeenCalledTimes(2)
     // A conversation opened while its step is already met shows the card glowing once, as it appears.
     b.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, evidence: both })))
     await settle()
-    const reopened = show(StepTailNote, { ...common(b), ...tail, sessionId: STARTED.sessionId! })
+    // The page is opened anew: nothing of the conversation's card is remembered.
+    const opened = bench()
+    opened.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, evidence: both })))
+    await settle()
+    const reopened = show(StepTailNote, { ...common(opened), ...tail, sessionId: STARTED.sessionId! })
     expect(reopened.container.querySelector('[data-step-tail="ready"][data-glow]')).not.toBeNull()
     playGlow(reopened.container.querySelector<HTMLElement>('[data-step-tail]')!)
     expect(reopened.container.querySelector('[data-glow]')).toBeNull()
+  })
+
+  it('glows the card once for each arrival of the way to finish, and not when the note is drawn again under a new turn', async () => {
+    const b = bench()
+    b.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, evidence: [PASSED] })))
+    await settle()
+    const both = [PASSED, { ...PASSED, id: brandString<EvidenceId>('evidence-3'), criterionIndexes: [1] }]
+    const tail = { turn: { status: 'closed' } as never, seq: 9, openFile: () => {}, last: true }
+    const under = (turn: number) =>
+      show(StepTailNote, { ...common(b), ...tail, turn: { seq: turn } as never, sessionId: STARTED.sessionId! })
+    const marked = (view: ReturnType<typeof under>): boolean => view.container.querySelector('[data-glow]') !== null
+    b.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, evidence: both })))
+    await settle()
+    const first = under(9)
+    expect(marked(first)).toBe(true)
+    playGlow(first.container.querySelector<HTMLElement>('[data-step-tail]')!)
+    // A turn of the agent ends above the note while the way is still there: the note is drawn again under the new
+    // turn, and nothing arrived, so it does not glow.
+    first.unmount()
+    const moved = under(10)
+    expect(moved.container.querySelector('[data-step-tail]')?.getAttribute('data-step-tail')).toBe('ready')
+    expect(marked(moved)).toBe(false)
+    // The way leaves, and arrives again: the card glows again.
+    b.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, evidence: [PASSED] })))
+    await settle()
+    expect(moved.container.querySelector('[data-step-tail]')?.getAttribute('data-step-tail')).toBe('early')
+    const waits = vi.spyOn(window, 'setTimeout')
+    try {
+      b.follow(baseline(snapshot({ goal: GOAL, currentAction: STARTED, evidence: both })))
+      await settle()
+      expect(marked(moved)).toBe(true)
+      // Where the frame is set to less motion the glow has no animation to end it: time takes the mark off.
+      const wait = waits.mock.calls.find(call => call[1] === 1300)?.[0]
+      if (typeof wait !== 'function') throw new Error('the glow set no timer')
+      act(() => { wait() })
+      expect(marked(moved)).toBe(false)
+    } finally {
+      waits.mockRestore()
+    }
   })
 
   it('hands the settings shell’s way of opening a section to the learning model', () => {
@@ -315,10 +432,23 @@ describe('the pieces every surface shares', () => {
     expect(view.getByText(t('path.more', { n: 1 }))).toBeTruthy()
     expect(view.container.querySelectorAll('li')).toHaveLength(3)
     expect(view.container.querySelector('li')?.getAttribute('data-state')).toBe('done')
-    expect(view.container.querySelector('li')?.getAttribute('style')).toContain('--path-depth: 1')
+    // The rows begin at one line: the step where a branch begins names it, and those after it in the same branch
+    // do not; a branch that follows another is named again.
+    const words = (rows: readonly LearningPathItem[]): number[] =>
+      [...show(PathList, { items: rows, emptyLabel: '还没有', t }).container.querySelectorAll('li')]
+        .map(row => row.querySelectorAll('[data-branch-mark]').length)
+    expect(words(items)).toEqual([0, 1, 0, 0])
+    expect(words([
+      pathItem(1, '主线', 'completed'), pathItem(2, '支线里的第一步', 'completed', 1), pathItem(3, '支线里的第二步', 'replaced', 1),
+      { ...pathItem(4, '另一条支线', 'completed', 1), branchId: brandString<BranchId>('branch-other') },
+      pathItem(5, '回到主线', 'replaced'),
+    ])).toEqual([0, 1, 0, 1, 0])
+    expect([...view.container.querySelectorAll('li')].every(row => row.getAttribute('style') === null)).toBe(true)
     // In full when no limit is given, and a line when there is nothing.
     expect(show(PathList, { items, emptyLabel: '还没有', t }).container.querySelectorAll('li')).toHaveLength(4)
     expect(show(PathList, { items: [], emptyLabel: '还没有', t }).container.textContent).toBe('还没有')
+    // A list its caller shows only when it has rows is given no words, and says nothing when it has none.
+    expect(show(PathList, { items: [], t }).container.textContent).toBe('')
     // A limit longer than the path hides nothing.
     expect(show(PathList, { items, limit: 10, emptyLabel: '还没有', t }).container.textContent).not.toContain(t('path.more', { n: 0 }))
   })
@@ -335,6 +465,7 @@ describe('the pieces every surface shares', () => {
     // Without descriptions, and when there is nothing.
     expect(show(KnowledgeList, { items: [shown], emptyLabel: '还没有记录', t }).container.textContent).not.toContain('一列带标签的值')
     expect(show(KnowledgeList, { items: [], emptyLabel: '还没有记录', t }).container.textContent).toBe('还没有记录')
+    expect(show(KnowledgeList, { items: [], t }).container.textContent).toBe('')
     // A blank description is left out even when descriptions are shown.
     const blank = { ...KNOWLEDGE, description: ' ' }
     expect(show(KnowledgeList, { items: [blank], emptyLabel: '还没有记录', describe: true, t }).container.textContent).toBe('DataFrame' + t('mastery.developing'))
@@ -354,10 +485,6 @@ describe('the pieces every surface shares', () => {
   it('read a criterion, a step’s name, and a concept as plain words, whatever the model wrote around them', () => {
     const view = show(CriteriaList, { criteria: ['**能说出**三步。', '- 能指出'], covered: new Set(), coveredLabel: '已覆盖', pendingLabel: '未覆盖' })
     expect(view.getAllByRole('listitem').map(item => item.textContent)).toEqual(['未覆盖能说出三步', '未覆盖能指出'])
-    // A list knows which surface it is set in.
-    expect(view.container.querySelector('[data-density]')!.getAttribute('data-density')).toBe('page')
-    const narrow = show(CriteriaList, { criteria: ['能说出'], covered: new Set(), coveredLabel: '已覆盖', pendingLabel: '未覆盖', density: 'panel' })
-    expect(narrow.container.querySelector('[data-density]')!.getAttribute('data-density')).toBe('panel')
     expect(show(PathList, { items: [pathItem(1, '1. **读懂**一张表：', 'completed')], emptyLabel: '', t }).container.textContent).toContain('读懂一张表')
     const marked = { ...KNOWLEDGE, concept: '**DataFrame**', description: '内存里的二维表格\n\n- 有行有列' }
     const knowledge = show(KnowledgeList, { items: [marked], emptyLabel: '', describe: true, t })
@@ -380,6 +507,19 @@ describe('the pieces every surface shares', () => {
     const emphasized = show(Prose, { text: '先看**行**，再看列', t })
     expect(emphasized.container.querySelector('strong')!.textContent).toBe('行')
     expect(emphasized.container.firstElementChild!.className).toContain('prose')
+  })
+
+  it('mark inline code with the full-width mark beside it, and unmark it once the text moves the mark away', () => {
+    const sides = (container: HTMLElement): string[] => [...container.querySelectorAll('code')].map((code) => {
+      const mark = (side: string, letter: string): string => (code.hasAttribute(side) ? letter : '')
+      return `${code.textContent}=${mark('data-cjk-before', 'L')}${mark('data-cjk-after', 'R')}`
+    })
+    const view = show(Prose, { text: '读表，`merge()`（两张表）「`main.py`」 `python`\n\n```python\nprint(1)\n```', t })
+    // A comma before the code and an opening bracket after it: each keeps its blank half on the code's side.
+    expect(sides(view.container)).toEqual(['merge()=LR', 'main.py=', 'python=', 'print(1)='])
+    // The text changed: a code that no longer sits beside a mark carries no mark of its own.
+    redraw(view, Prose, { text: '先 `merge()`', t })
+    expect(sides(view.container)).toEqual(['merge()='])
   })
 
   it('format a date for the reader, or leave a date it cannot read as it is', () => {
