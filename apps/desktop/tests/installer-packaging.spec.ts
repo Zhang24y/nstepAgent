@@ -52,6 +52,10 @@ describe('installer preparation preserves application dependencies', () => {
       if (platform === 'win32') {
         expect(expandMacro(config.nsis.uninstallDisplayName, null, appInfo, {}, false)).toBe('nstepAgent')
         expect(config.nsis.installerLanguages).toEqual(readInstallerLocales().map(locale => locale.id))
+        // Both sidebars are the bitmap the preparation writes from installer/assets/uninstaller-sidebar.png.
+        const sidebar = /[\\/]installer-ui[\\/]uninstaller-sidebar\.bmp$/u
+        expect(config.nsis.installerSidebar).toMatch(sidebar)
+        expect(config.nsis.uninstallerSidebar).toMatch(sidebar)
       }
       const aboutIcon = config.extraResources.find(resource => resource.to === 'icon.png')
       expect(aboutIcon).toBeDefined()

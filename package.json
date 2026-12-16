@@ -150,6 +150,8 @@
     "verify-v3-event-vocabulary": "tsx scripts/verify-v3-event-vocabulary.ts",
     "verify-session-format-catalog": "tsx scripts/gen-session-format-catalog.ts --check",
     "gen-third-party-notices": "tsx scripts/gen-third-party-notices.ts",
+    "gen-license-documents": "tsx scripts/gen-license-documents.ts",
+    "verify-license-documents": "tsx scripts/gen-license-documents.ts --check",
     "verify-third-party-notices": "tsx scripts/gen-third-party-notices.ts --check",
     "gen-module-graph": "tsx scripts/gen-module-graph.ts",
     "verify-module-graph": "tsx scripts/gen-module-graph.ts --check",

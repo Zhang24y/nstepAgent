@@ -41,7 +41,7 @@ description: "在本地生成 Desktop 安装包，选择签名或未签名模式
 
 ## 配置与本地构建
 
-macOS 和 Windows 未签名安装包使用与本地 Web 构建相同的本地化 **DSH 本地构建** 标签及版本/commit 徽标。签名安装包保留官方品牌，包括 test 部署和跳过公证的 macOS 构建。原生应用及安装器名称不变。
+macOS 和 Windows 未签名安装包使用与本地 Web 构建相同的本地化 **nstepAgent** 标题及版本/commit 徽标。签名安装包保留官方品牌，包括 test 部署和跳过公证的 macOS 构建。原生应用及安装器名称不变。
 
 本地命令通过 `DSH_PACKAGING_CONFIG_DIR` 指定机器配置绝对目录，通过 `DSH_PACKAGING_PRESET` 选择 `test` 或 `production`。加载器读取 `presets/<preset>.env`；签名命令另读所选平台的签名文件（`secrets/windows-signing.env` 或 `secrets/macos-signing.env`）。相对证书和 SignTool 路径以声明它们的文件所在目录为基准。公开 preset 拒绝凭据，签名文件不能覆盖公开配置。配置缺失立即失败，不回退到 `.env.windows`；不选择 preset 的命令保留原 dotenv 行为。未签名和仅准备 preset 不读取签名文件。缓存维护也只读取公开 preset 配置。
 
@@ -159,6 +159,8 @@ Desktop 在本地打包工作区包，并通过目标捆绑的 Node 和 pnpm 安
 [Electron 外壳文件清单](../scripts/electron-builder-config.mjs)从单独收集的 `resources/app.asar/node_modules` 依赖中排除已识别的 JavaScript/CSS/TypeScript source map 和 TypeScript 构建缓存。这些排除规则保留运行时代码、原生模块、WASM、数据文件（包括普通 `.map` 资源）、许可证和 notices；[外壳归档测试](../tests/shell-file-selection.spec.ts)检查保留文件的字节和排除项。
 
 仓库的 `LICENSE` 和 `THIRD_PARTY_NOTICES.md` 作为额外资源原样随应用分发，位于 `Contents/Resources/licenses/`（Windows 为 `resources\licenses\`），打包出的应用因此带着软件本身的许可证和依赖的声明；[安装器测试](../tests/installer-packaging.spec.ts)把这两个文件和仓库里的逐字节比对。
+
+Windows 安装器显示的是本产品自己的标志和名称；安装器自己的侧栏和卸载程序的侧栏只显示标志。[`scripts/render-installer-brand.ts`](../scripts/render-installer-brand.ts) 用应用图标底板和产品名的轮廓渲染出 `installer/assets/` 下提交的五张 PNG；任一源文件改了，重跑 `pnpm --dir apps/desktop run render:installer-brand`。[安装器准备](../scripts/prepare-windows-installer.ps1) 把品牌图压到对应主题的背景色上，写出 NSIS 内嵌的 BMP。macOS DMG 不使用这些图。
 
 打包应用运行编译后的 JavaScript 和预生成的 Typert 元数据，不编译 TypeScript 插件。源码级调试导航和编辑器声明仍可从开发包中获取。[复制规则测试](../tests/runtime-file-policy.spec.ts)覆盖排除项和保留资源；[产物 smoke](../tests/fixtures/runtime-payload-smoke.mjs) 在 Host smoke 和最终清单验证之前，使用 Electron RunAsNode 执行。产物 smoke 解析搜索工具使用的 ripgrep 可执行文件，并验证文本搜索和文件枚举。Windows 签名构建在依赖签名后运行这些检查；其他构建在 `prepare:dsh` 中运行。[Host smoke](../scripts/smoke-runtime.ts) 在就绪 Cookie 之后启动打包后的 Host，并请求前端页面和一条插件路由。每个组装后的应用（包括目录包和未签名构建）都会针对 ASAR 重复产物和 Host 检查。归档完整性检查将归档内完整描述符与准备结果比对，并核对归档和解包目录中的文件内容与清单、归档内文件记录的执行标志，以及解包文件的物理权限。smoke 失败会在写入打包记录前终止打包；macOS DMG/ZIP 构建在公证前执行这些检查。
 
