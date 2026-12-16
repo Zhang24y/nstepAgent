@@ -1,7 +1,8 @@
 // Measure text contrast on the walkthrough's pages: every visible text run against its effective
 // background, in the light theme and in the dark one. Run it after nstep-walk.mjs, which leaves the pages
 // it visits. It also saves the pages in the dark theme as `today-dark.png`, `conversation-dark.png`, and
-// `goal-dark.png`. The last line is CONTRAST_OK or CONTRAST_FAILED.
+// `goal-dark.png`, and the Settings dialog in dark as `settings-dark.png`; the settings dialog is measured
+// in both themes. The last line is CONTRAST_OK or CONTRAST_FAILED.
 //   node nstep-contrast.mjs <outDir>
 import { mkdirSync } from 'node:fs'
 import { launch, pageUrl } from './lib.mjs'
@@ -77,7 +78,7 @@ await page.goto(url, { waitUntil: 'load' })
 await page.waitForSelector('[data-slot]', { timeout: 30000 }).catch(() => {})
 await page.waitForTimeout(1500)
 report('Today 1440 light', await measure(page, 'body'))
-await page.locator('[data-learning-recent] li button').nth(1).click()
+await page.locator('[data-learning-recent] li button').first().click()
 await page.waitForTimeout(1500)
 report('conversation 1440 light (with status column)', await measure(page, 'body'))
 await page.getByRole('button', { name: '目标', exact: true }).first().click()
@@ -92,6 +93,10 @@ await page.getByRole('button', { name: '设置', exact: true }).first().click()
 await page.waitForTimeout(700)
 const dark = page.getByRole('dialog').getByRole('radio', { name: /深色/ }).or(page.getByRole('dialog').getByText('深色', { exact: true })).first()
 if (await dark.count()) { await dark.click(); await page.waitForTimeout(900) }
+// The settings page itself, in dark, before the dialog is closed: the same measure its light run took.
+await page.waitForTimeout(300)
+await page.screenshot({ path: `${outDir}/settings-dark.png` })
+report('settings dark', await measure(page, '[role="dialog"]'))
 await page.keyboard.press('Escape')
 await page.getByRole('button', { name: '今天', exact: true }).first().click()
 await page.waitForTimeout(900)

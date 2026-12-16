@@ -100,7 +100,7 @@ export function createLearner(profile) {
   }
   /**
    * Decide the learner's next move.
-   * @param view - the goal; the learner; the step as the status column shows it; the conversation of late;
+   * @param view - the goal; the learner; the step and its progress as the sidebar's card and the status column show them; the conversation of late;
    *   and the card on show, null when none is.
    * @returns the move, or null when the learner could not decide: no route answered, or no answer was a
    *   move the card takes.

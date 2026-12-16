@@ -9,7 +9,9 @@
 // each card as that person would, and falls back to the scenario's prepared sentences when no route
 // answers. A question the decision asks first comes in one size; the run walks it too, and it does not
 // count. Along the way the run audits what the page shows: a Markdown mark, an ordinal, an escaped
-// character, or an `undefined` that reached the page is reported, and so is every console error.
+// character, or an `undefined` that reached the page is reported, and so is every console error. An
+// approval the agent asks for is refused: the learner of the run allows nothing that reaches outside
+// the working directory, and the report says what each asked for.
 // Screenshots, `report.json`, and the findings go to <outDir>; the last line is SCENARIO_OK,
 // SCENARIO_NOTES (walked through, with findings), or SCENARIO_FAILED.
 //
@@ -132,8 +134,8 @@ const auditModel = (home) => {
   return { events: events.length, cards, steps, unparsed, refused, marked, lengths }
 }
 
-/** How long a next step may take to be decided before the run gives up. */
-const DECIDE_TIMEOUT = 240_000
+/** How long a next step may take to be decided before the run gives up: the product gives up on one after ten minutes (`decisionTimeoutMs`); the run waits a minute longer. */
+const DECIDE_TIMEOUT = 660_000
 /** A turn that takes at least this long is reported apart: the route behind the model was slow. */
 const SLOW_AFTER = 60_000
 
@@ -156,6 +158,47 @@ const tail = (text, length) => text.replace(/\s+/g, ' ').slice(-length)
 const column = () => page.locator('[data-learning-column]').first()
 const today = () => page.locator('[data-learning-today]')
 const stopButton = () => page.getByRole('button', { name: '停止生成', exact: true })
+/** The approval card that waits for the learner: dsh's own, for a command, a file tool, or code that reaches outside the working directory. */
+const approval = () => page.locator('[data-approval-key]').last()
+/** What each approval the run refused said, in order. */
+const approvals = []
+/** The approval refused a moment ago; its card stays on screen until the Host has the answer. */
+let refused = null
+/**
+ * Refuse an approval that waits for the learner. The run allows nothing that reaches outside the working directory; a
+ * tutor that is refused goes on tutoring.
+ * @returns the key of the card on screen, refused now or a moment ago; null when none is.
+ */
+const refuse = async () => {
+  const card = approval()
+  if ((await card.count()) === 0) {
+    refused = null
+    return null
+  }
+  const key = await card.getAttribute('data-approval-key')
+  if (key !== refused) {
+    const said = squeeze(await card.innerText({ timeout: 5000 }).catch(() => ''), 300)
+    await card.getByRole('button', { name: '拒绝', exact: true }).click()
+    approvals.push(said)
+    refused = key
+    note(`an approval was refused: ${said}`)
+  }
+  return key
+}
+/**
+ * Wait for a state of the page, refusing first any approval the agent asks for: what is waited for comes behind one.
+ * @param here - whether what is waited for is on the page.
+ * @param timeout - how long to wait, in milliseconds.
+ * @param what - the thing waited for, for the error.
+ * @throws when it did not come in time.
+ */
+const until = async (here, timeout, what) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(500)) {
+    await refuse()
+    if (await here()) return
+  }
+  throw new Error(`${what} did not come in ${Math.round(timeout / 1000)}s`)
+}
 const send = async (text) => {
   const input = page.locator('[data-composer-input]').first()
   await input.click()
@@ -171,27 +214,60 @@ const answered = async (timeout) => {
   // control a while, and go on when it did not come. A model quick enough to finish between two looks
   // leaves a new card open instead.
   const cards = await page.locator('[data-nstep-card]').count()
-  for (const end = Date.now() + START_TIMEOUT; Date.now() < end; await page.waitForTimeout(300)) {
-    if ((await stopButton().count()) > 0) break
-    if ((await page.locator('[data-nstep-card]').count()) > cards && (await openCard().count()) > 0) break
-  }
-  await page.waitForFunction(() => !document.querySelector('button[aria-label="停止生成"]'), undefined, { timeout })
+  const opened = async () => (await page.locator('[data-nstep-card]').count()) > cards && (await openCard().count()) > 0
+  await until(async () => (await stopButton().count()) > 0 || await opened(), START_TIMEOUT, 'the start of the turn').catch(() => {})
+  // The model stands still while an approval waits: each is refused, and the turn it held goes on to its end.
+  await until(async () => (await stopButton().count()) === 0, timeout, 'the end of the turn')
   await page.waitForTimeout(1000)
 }
+/** The note under the last turn of a step's conversation, in one of its states. */
+const tailNote = (state) => page.locator(`[data-step-tail="${state}"]`).first()
+/** The ways on that the end of a step's conversation offers once the next step waits to be started: its sizes, or its one start. */
+const tailOffers = () => tailNote('waiting').getByRole('button')
+/** The sidebar's learning region: the card of the goal and the step in hand, then the conversations. */
+const sidebar = () => page.locator('[data-learning-recent]').first()
 /** The learning surfaces' text, squeezed: what the run logs after each turn. */
 const seen = async () => squeeze((await page.locator('[data-slot="main"]').first().innerText().catch(() => '(the conversation is not on screen)')) + ' ‖ ' + (await column().innerText().catch(() => '')), 360)
 /** The newest card of the conversation that takes input now; none counts as an empty locator. */
 const openCard = () => page.locator('[data-nstep-card][data-open]').last()
+/** The way to confirm the understanding of the goal: at the end of the conversation that proposed it, or on the Today page. */
+const confirmGoal = () => page.getByRole('button', { name: '对，开始学', exact: true })
+/** From the Today page back into the conversation of the step in hand. */
+const backToStep = async () => {
+  await today().getByRole('button', { name: '继续', exact: true }).first().click()
+  await page.waitForSelector('[data-composer-input]', { timeout: 30000 })
+  await page.waitForTimeout(500)
+}
 /**
- * Answer a reported gap with "not now", so that the run stays on the step it is walking.
+ * Answer a reported gap with "not now", so that the run stays on the step it is walking. The gap waits for its
+ * answer on the Today page: from a conversation the run goes there and comes back to the step.
  * @returns true once the card is gone, false when none waits or the dismissal did not land.
  */
 const passGap = async () => {
-  const pass = column().getByRole('button', { name: '不用，继续', exact: true })
-  if ((await pass.count()) === 0) return false
-  await pass.click()
+  const inConversation = (await page.locator('[data-composer-input]').count()) > 0
+  if (inConversation) await page.locator('nav').getByRole('button', { name: '今天' }).click()
+  const pass = today().getByRole('button', { name: '不用，继续', exact: true })
+  await pass.first().waitFor({ timeout: 15000 }).catch(() => {})
+  if ((await pass.count()) === 0) {
+    if (inConversation) await backToStep()
+    return false
+  }
+  await pass.first().click()
   await pass.waitFor({ state: 'detached', timeout: 15000 }).catch(() => {})
-  return (await pass.count()) === 0
+  const gone = (await pass.count()) === 0
+  if (inConversation) await backToStep()
+  return gone
+}
+/** How many gaps the agent has reported in the conversations this home keeps, read from their logs. */
+const gapsReported = () => sessionEvents(home).filter(({ event }) => event.type === 'tool/call' && event.data.name === 'flag_gap').length
+/** Gaps reported when the run last looked: a count above it is a gap reported since, waiting on the Today page. */
+let gapsSeen = 0
+/** Whether the agent reported a gap since the run last looked. */
+const gapReported = async () => {
+  const now = gapsReported()
+  const fresh = now > gapsSeen
+  gapsSeen = now
+  return fresh
 }
 
 /** The verdict the page gave the newest answered card. */
@@ -274,10 +350,12 @@ const chatLine = () => scenario.chat[tutoringTurns % scenario.chat.length] ?? '�
  * @returns what was done, for the log.
  */
 const work = async (phase) => {
+  // An approval may have come while the run looked elsewhere: it is refused, and the turn it held ends first.
+  if (await refuse() !== null) await answered(TURN_TIMEOUT)
   const card = await cardFacts()
   const move = (learner === null ? null : await learner.move({
     goal: scenario.goal,
-    column: squeeze(await column().innerText().catch(() => ''), 700),
+    column: squeeze(`${await column().innerText().catch(() => '')} ${await sidebar().innerText().catch(() => '')}`, 700),
     conversation: tail(await page.locator('[data-slot="main"]').first().innerText({ timeout: 5000 }).catch(() => ''), 3000),
     card,
   })) ?? prepared(card, phase)
@@ -302,13 +380,13 @@ const work = async (phase) => {
   return `said: ${squeeze(move.text, 60)}`
 }
 
-/** The next step as the status column offers it, in its sizes. */
-const columnOffers = () => column().getByRole('region', { name: '下一步', exact: true })
-/** How many of the step's standards have evidence, as the column counts them; null while it counts none. */
+/** How many of the step's standards have evidence, as the card beside the conversation counts them; null where it is not on screen. */
 const covered = async () => {
-  const match = /(\d+)\s*\/\s*(\d+)\s*条有证据/.exec(await column().innerText().catch(() => ''))
+  const match = /(\d+)\s*\/\s*(\d+)\s*条有证据/.exec(await sidebar().innerText().catch(() => ''))
   return match === null ? null : [Number(match[1]), Number(match[2])]
 }
+/** How many steps of the goal read as completed in the status column's path; 0 where the column is not on screen. */
+const stepsDone = async () => column().getByRole('region', { name: '走过的路', exact: true }).getByText('已完成', { exact: true }).count().catch(() => 0)
 
 /** What the page shows of the sizes of the next step, on the Today page. */
 const readOffers = () => today().locator('article').evaluateAll((cards) => cards.map((card) => ({
@@ -330,7 +408,7 @@ const audit = async (label) => {
     const regions = [['today', '[data-learning-today]'], ['column', '[data-learning-column]'], ['sidebar', '[data-learning-recent]'], ['conversation', '[data-slot="main"]']]
     // Code is the learner's and the model's to write as it is: nothing in it is a mark that failed to render.
     const isCode = (node) => {
-      const holder = node.parentElement?.closest('pre, code, textarea, .katex')
+      const holder = node.parentElement?.closest('pre, code, textarea, .katex, .cm-editor')
       return holder !== null && holder !== undefined
     }
     // Only what is on screen counts: a folded block holds text the learner does not read.
@@ -428,7 +506,7 @@ if (started !== undefined) {
     await answered(TURN_TIMEOUT)
     note(`dialogue: ${await seen()}`)
     for (round = 0; round < 8; round += 1) {
-      if (await column().getByRole('button', { name: '对，开始学', exact: true }).count()) break
+      if (await confirmGoal().count()) break
       // The learner answers as the person the scenario describes; the scenario's own words answer in turn when
       // no route answers for it.
       dialogueRound = round
@@ -437,11 +515,11 @@ if (started !== undefined) {
       note(`dialogue: ${await seen()}`)
       await look(`goal dialogue, round ${round + 1}`)
     }
-    if (!await column().getByRole('button', { name: '对，开始学', exact: true }).count()) {
+    if ((await confirmGoal().count()) === 0) {
       throw new Error(`the dialogue keeps asking after ${round} rounds: ${await seen()}`)
     }
     report.goalRounds = round
-    report.proposal = squeeze(await column().innerText(), 900)
+    report.proposal = squeeze(await page.locator('[data-slot="main"]').first().innerText(), 900)
     note(`proposal: ${report.proposal}`)
     await look('goal proposal', '11-goal-proposal')
   })
@@ -450,10 +528,12 @@ if (started !== undefined) {
 /** Work the cards of a tutoring conversation until the step can be completed, or until the turns run out. */
 const tutor = async (index) => {
   let gaps = 0
+  // Gaps reported before this step began were answered then, or belong to an earlier run in this home.
+  gapsSeen = gapsReported()
   for (let turn = 0; turn < scenario.turns; turn += 1) {
-    // A gap the agent reported waits for a decision in the status column; the run stays on the step. One that
-    // will not go away is a failure, not a loop.
-    if ((await column().getByRole('button', { name: '不用，继续', exact: true }).count()) > 0) {
+    // A gap the agent reported waits for its answer on the Today page; the run stays on the step. One that will
+    // not go away is a failure, not a loop.
+    if (await gapReported()) {
       if (!(await passGap()) && gaps >= 2) throw new Error('a reported gap would not be set aside')
       gaps += 1
       note(`step ${index}: a reported gap was set aside to stay on this step`)
@@ -464,14 +544,15 @@ const tutor = async (index) => {
     const done = await work('tutoring')
     // A picked option is judged on the card: read the verdict before the card gives way to the next.
     if (kind === 'choice') {
-      await verdict().waitFor({ timeout: 20000 }).catch(() => {})
+      await until(async () => (await verdict().count()) > 0, 20000, 'the verdict').catch(() => {})
       note(`step ${index}, turn ${turn + 1}: ${done}; the page judged it ${await verdict().getAttribute('data-correct').catch(() => '?')}`)
     } else note(`step ${index}, turn ${turn + 1}: ${done}`)
     tutoringTurns += 1
     await answered(TURN_TIMEOUT)
     if ((await page.locator('[data-nstep-card]').count()) > 0) note(`${await cardSeen()}`)
     await look(`step ${index}, turn ${turn + 1}`, turn % 3 === 2 ? `${20 + index}-turn-${turn + 1}` : undefined)
-    // Every standard has evidence: the step can be completed now.
+    // Every standard has evidence: the conversation ends by asking for the step to be completed, so it can be now.
+    if ((await tailNote('ready').count()) > 0) return turn + 1
     const count = await covered()
     if (count !== null && count[0] === count[1] && count[1] > 0) return turn + 1
   }
@@ -489,20 +570,19 @@ for (let index = 0; walked < scenario.steps && index < scenario.steps + 2; index
   const decided = await run(`${name}: the next step is decided and offered on the Today page`, async () => {
     // The first step is decided once the goal is confirmed, in the conversation of the goal dialogue; a later
     // one where the last step ended.
-    if (index === 0) await column().getByRole('button', { name: '对，开始学', exact: true }).click()
+    if (index === 0) await confirmGoal().first().click()
     if (index > 0) {
-      await columnOffers().getByRole('button').first().waitFor({ timeout: DECIDE_TIMEOUT })
-      await look(`${name}, offered in the status column`, `${30 + index}-column`)
+      await until(async () => (await tailOffers().count()) > 0, DECIDE_TIMEOUT, 'the next step')
+      await look(`${name}, offered at the end of the conversation`, `${30 + index}-tail`)
     }
-    const toToday = column().getByRole('button', { name: '去今天页细看', exact: true })
-    if (await toToday.count()) await toToday.click()
+    const toToday = tailNote('waiting').getByRole('button', { name: '去今天页细看', exact: true })
+    if ((await toToday.count()) > 0) await toToday.click()
     else if ((await today().count()) === 0) await page.locator('nav').getByRole('button', { name: '今天' }).click()
+    // A gap the run answered "not now" from the conversation would have been; one still on the page goes now.
+    await passGap()
     // A step comes in three sizes, as three cards; a question the decision asks first comes in one size, as one card.
-    await page.waitForFunction((label) => {
-      const page = document.querySelector('[data-learning-today]')
-      return page !== null && (page.querySelector('article') !== null
-        || [...page.querySelectorAll('button')].some(button => button.textContent?.trim() === label))
-    }, SINGLE_START, { timeout: DECIDE_TIMEOUT })
+    await until(async () => (await today().locator('article').count()) > 0
+      || (await today().getByRole('button', { name: SINGLE_START, exact: true }).count()) > 0, DECIDE_TIMEOUT, 'the next step on the Today page')
     await page.waitForTimeout(600)
     const single = (await today().locator('article').count()) === 0
     const offers = single ? [] : await readOffers()
@@ -550,10 +630,11 @@ for (let index = 0; walked < scenario.steps && index < scenario.steps + 2; index
     // The way to finish a step whose standards are all met is the end of its conversation; a step a standard of which is
     // uncovered is finished ahead of the evidence from the column, which starts a verification.
     const ready = () => page.locator('[data-step-tail="ready"]').getByRole('button', { name: '完成这一步', exact: true })
-    const ahead = () => column().getByRole('button', { name: '提前完成', exact: true })
+    const ahead = () => page.locator('[data-step-tail="early"]').getByRole('button', { name: '提前完成', exact: true })
     const way = async () => ((await ready().count()) > 0 ? ready() : ((await ahead().count()) > 0 ? ahead() : null))
     const complete = await way()
     if (complete === null) throw new Error('nothing offers a way to finish the step')
+    const doneBefore = await stepsDone()
     await complete.click()
     // A verification asks its questions on cards in the same conversation; answer them until the decision is in.
     // A verification that does not pass every standard hands the step back to tutoring: the tutor teaches what is missing, then
@@ -563,7 +644,7 @@ for (let index = 0; walked < scenario.steps && index < scenario.steps + 2; index
     let shown = false
     for (let turn = 0; turn < 24; turn += 1) {
       await answered(DECIDE_TIMEOUT)
-      if (await columnOffers().getByRole('button').first().count()) break
+      if ((await tailOffers().count()) > 0) break
       // The step is over and its next step is being decided: nothing is left to work; the next one is only waited for.
       if ((await page.locator('[data-step-tail="deciding"]').count()) > 0) break
       if (await passGap()) continue
@@ -584,17 +665,17 @@ for (let index = 0; walked < scenario.steps && index < scenario.steps + 2; index
       await look(`${name}, verifying`, `${50 + index}-verifying`)
     }
     // A tutor that will not pass the learner keeps asking: the run says so rather than click a way around it.
-    await columnOffers().getByRole('button').first().waitFor({ timeout: DECIDE_TIMEOUT }).catch(async (error) => {
+    await until(async () => (await tailOffers().count()) > 0, DECIDE_TIMEOUT, 'the next step').catch(async (error) => {
       const last = await cardSeen().catch(() => 'no card')
       throw new Error(`the next step did not come after the verification; the tutor's last card: ${last} — ${squeeze(String(error?.message ?? error).split('\n')[0], 80)}`)
     })
     await page.waitForTimeout(500)
-    // Two failed verifications give way to another step; the run says which of the two it was.
-    if (!(await column().innerText()).includes('已完成。')) {
+    // Two failed verifications give way to another step: the step then does not read as completed in the column's path.
+    if ((await stepsDone()) !== doneBefore + 1) {
       report.results.push(`NOTE ${name}: two failed verifications gave way to another step`)
     }
-    note(`${name} done; the column offers: ${squeeze(await columnOffers().innerText().catch(() => '(none)'), 300)}`)
-    await look(`${name} completed; the next step waits`, `${60 + index}-next-in-column`)
+    note(`${name} done; the conversation offers: ${squeeze(await tailOffers().first().innerText().catch(() => '(none)'), 300)}`)
+    await look(`${name} completed; the next step waits`, `${60 + index}-next-in-tail`)
   })
   if (failed) break
 }
@@ -613,6 +694,9 @@ if (report.steps.length > 1 || (report.steps[0]?.offers.length ?? 0) === 3) {
 // came with a mark the page has to strip, and how often a tool refused what it submitted.
 report.model = auditModel(home)
 // A learner that left moves to the scenario's sentences answered less like a person: the run says how many.
+// What the agent asked to be allowed, and was not: it tutors inside the working directory, so each is a finding.
+report.approvals = approvals
+if (approvals.length > 0) report.results.push(`NOTE approvals: ${approvals.length} refused`)
 report.learner = learner?.report ?? null
 if (learner !== null && learner.report.decided < learner.report.moves) {
   report.results.push(`NOTE learner: ${learner.report.moves - learner.report.decided} of ${learner.report.moves} moves were the scenario's prepared ones, not the learner's`)
@@ -630,6 +714,7 @@ const model = report.model
 console.log(`MODEL: ${model.cards} cards, ${model.steps} step sizes submitted, ${model.refused.length} refused, ${model.unparsed} unreadable, ${model.marked.length} lines with a mark; longest ${JSON.stringify(model.lengths)}`)
 for (const refusal of model.refused.slice(0, 12)) console.log(`  REFUSED ${refusal.tool}: ${refusal.text}`)
 for (const mark of model.marked.slice(0, 12)) console.log(`  MARKED ${mark.field}: ${mark.text}`)
+for (const said of approvals.slice(0, 12)) console.log(`  APPROVAL REFUSED: ${said}`)
 if (report.learner !== null) {
   const { model: route, moves, decided, calls, seconds } = report.learner
   console.log(`LEARNER: ${route}; decided ${decided} of ${moves} moves in ${calls} calls, ${seconds}s`)

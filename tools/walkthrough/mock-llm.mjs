@@ -5,7 +5,7 @@
 // explanation to read, or a question the learner answers on the page. Not part of the product.
 //
 //   node mock-llm.mjs [port]        # default 8055; serves POST /v1/chat/completions
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 
 const PORT = Number(process.argv[2] ?? 8055)
@@ -124,7 +124,8 @@ const nextSteps = [
     successCriteria: ['脚本能记录一段工作时间并保存', '能按天算出总时长'],
     size: 'standard', difficulty: 'moderate',
     relatedKnowledge: ['Python 基础', '数据记录'],
-    toolTier: 'code', rationale: '先拿到你自己习惯的原始数据，助手才有东西可以学。',
+    // The one step of the walkthrough whose conversation has the shell: a command of it can be asked about.
+    toolTier: 'full', rationale: '先拿到你自己习惯的原始数据，助手才有东西可以学。',
   },
   {
     actionType: 'read', title: '读一篇从行为数据到习惯模型的入门文章',
@@ -182,11 +183,12 @@ function decisionFor(trigger, state, request) {
         minimumScope: '会写最基本的 for 循环', successCriteria: ['能写出一个遍历列表的 for 循环'],
         exitCondition: '独立写出一个遍历列表的循环', returnPoint: '回到「写一个记录工作时段的小脚本」',
       },
-      // A branch's first step comes in one size in this script: its branch proposal is what the walk is about.
-      nextAction: { actionType: 'practice', title: '练习：用 for 循环遍历一周的工作记录', summary: '独立写出一个遍历列表的 for 循环', tasks: ['照例子写一遍', '不看例子写一遍'], description: '写三遍，每一遍都不看例子。', estimatedMinutes: 20, successCriteria: ['能独立写出遍历列表的 for 循环', '能说出循环每一轮在做什么'], size: 'standard', difficulty: 'moderate', relatedKnowledge: ['Python 的循环'], toolTier: 'code' },
+      // A branch's first step comes in three sizes, and every size carries the branch's minimum word for word: the product
+      // refuses a step inside a branch that carries none of its minimums.
+      nextAction: { actionType: 'practice', title: '练习：用 for 循环遍历一周的工作记录', summary: '独立写出一个遍历列表的 for 循环', tasks: ['照例子写一遍', '不看例子写一遍'], description: '写三遍，每一遍都不看例子。', estimatedMinutes: 20, successCriteria: ['能写出一个遍历列表的 for 循环', '能说出循环每一轮在做什么'], size: 'standard', difficulty: 'moderate', relatedKnowledge: ['Python 的循环'], toolTier: 'code' },
       alternativeActions: [
-        { actionType: 'practice', title: '练习：用 for 循环遍历一周的工作记录', summary: '先照着例子写一遍', tasks: ['照例子写一遍'], description: '只照例子写一遍，带着做。', estimatedMinutes: 10, successCriteria: ['能照例子写出遍历列表的 for 循环', '能说出循环每一轮在做什么'], size: 'small', difficulty: 'gentle', relatedKnowledge: ['Python 的循环'], toolTier: 'code', rationale: '第一次写循环的时候。' },
-        { actionType: 'practice', title: '练习：用 for 循环遍历一周的工作记录', summary: '不看例子写三遍', tasks: ['不看例子写一遍', '再写两遍', '改一改遍历的东西'], description: '不看例子写三遍，每遍遍历不一样的东西。', estimatedMinutes: 45, successCriteria: ['能独立写出遍历列表的 for 循环', '能把循环改成遍历另一种东西'], size: 'large', difficulty: 'stretch', relatedKnowledge: ['Python 的循环'], toolTier: 'code', rationale: '写过别的语言的循环的时候。' },
+        { actionType: 'practice', title: '练习：用 for 循环遍历一周的工作记录', summary: '先照着例子写一遍', tasks: ['照例子写一遍'], description: '只照例子写一遍，带着做。', estimatedMinutes: 10, successCriteria: ['能写出一个遍历列表的 for 循环（照着例子）', '能说出循环每一轮在做什么'], size: 'small', difficulty: 'gentle', relatedKnowledge: ['Python 的循环'], toolTier: 'code', rationale: '第一次写循环的时候。' },
+        { actionType: 'practice', title: '练习：用 for 循环遍历一周的工作记录', summary: '不看例子写三遍', tasks: ['不看例子写一遍', '再写两遍', '改一改遍历的东西'], description: '不看例子写三遍，每遍遍历不一样的东西。', estimatedMinutes: 45, successCriteria: ['能写出一个遍历列表的 for 循环', '能把循环改成遍历另一种东西'], size: 'large', difficulty: 'stretch', relatedKnowledge: ['Python 的循环'], toolTier: 'code', rationale: '写过别的语言的循环的时候。' },
       ],
     }
   }
@@ -286,6 +288,28 @@ function respond(body) {
   if (tools.has('propose_goal_change') && lastUser.includes('把目标缩小') && !made.includes('propose_goal_change')) {
     return { tool: { name: 'propose_goal_change', arguments: { title: '训练一个能理解我个人工作习惯的 AI 助手（先做桌面版）', description: '先只处理桌面上的工作记录。', reason: '你觉得范围太大', reuseAnalysis: '已经学过的 Agent 循环照样用得上' } } }
   }
+  // A shell command, as a step of the `full` tier may run: only when the learner names a file to read, and only in a
+  // conversation that has the shell. Each such request runs one command; its answer is the next card, whatever it was.
+  const asks = userMessages.filter(message => /读一下 \S+hello\.txt/u.test(textOf(message))).length
+  const runs = messages.filter(message => message.role === 'assistant' && message.tool_calls?.some(call => call.function?.name === 'bash')).length
+  const named = /读一下 (\S+hello\.txt)/u.exec(lastUser)?.[1] ?? null
+  // The same file through the file tool, which a step of the `full` tier has beside the shell: asked in other words,
+  // so that the two ways are told apart.
+  const fileAsks = userMessages.filter(message => /文件工具看一下 \S+hello\.txt/u.test(textOf(message))).length
+  const fileRuns = messages.filter(message => message.role === 'assistant' && message.tool_calls?.some(call => call.function?.name === 'read')).length
+  const fileNamed = /文件工具看一下 (\S+hello\.txt)/u.exec(lastUser)?.[1] ?? null
+  if (tools.has('read') && messages.at(-1)?.role === 'tool' && lastTool === 'read') {
+    return { tool: { name: 'show_card', arguments: { kind: 'explain', title: '读文件的结果', body: `工具的回答：\n\n${textOf(messages.at(-1))}`, chips: ['继续'] } } }
+  }
+  if (tools.has('read') && fileNamed !== null && fileRuns < fileAsks) {
+    return { tool: { name: 'read', arguments: { file_path: fileNamed } } }
+  }
+  if (tools.has('bash') && messages.at(-1)?.role === 'tool' && lastTool === 'bash') {
+    return { tool: { name: 'show_card', arguments: { kind: 'explain', title: '读文件的结果', body: `命令的回答：\n\n${textOf(messages.at(-1))}`, chips: ['继续'] } } }
+  }
+  if (tools.has('bash') && named !== null && runs < asks) {
+    return { tool: { name: 'bash', arguments: { command: `cat ${named}`, description: '读学习者点名的一个文件' } } }
+  }
   if (tools.has('record_evidence') && !tools.has('submit_verification')) {
     // The standards are numbered in the tutoring prompt; the practice steps carry one, the others two.
     const standards = everything.split('完成标准：')[1]?.split('相关知识点的掌握情况：')[0] ?? ''
@@ -317,6 +341,10 @@ function respond(body) {
     if (made.includes('show_card')) {
       if (lastUser === '给个例子' && !everything.includes('你每天上午十点都会回邮件')) return card(EXAMPLE)
       if (lastUser === '写一段代码') return card(CODE_TASK)
+      // The two replies the page adds under an explanation: one layer deeper, or the mechanism itself. The first card
+      // repeats one of them on purpose: the walkthrough checks the page shows it once.
+      if (lastUser === '讲深一点') return card({ kind: 'explain', title: '往深一层', body: '这一层下面是：每一次循环，解释器先看条件，再跑一轮里面的内容，然后回到条件。', chips: ['继续', '讲核心机制'] })
+      if (lastUser === '讲核心机制') return card({ kind: 'explain', title: '核心机制', body: '机制本身是三步：取一条记录、处理、放回结果；三条记录走完，循环结束。', chips: ['继续'] })
       if (['继续', '来一道练习', '再试一次', '没听懂，再讲一遍'].includes(lastUser)) return card(choiceFor(question))
       // A step whose standards were all evidenced ends on the card that says so.
       if (evidence >= criteriaCount) return card(allEvidenced(criteriaCount))
@@ -356,7 +384,10 @@ function dumpRequest(body) {
     roles[key] = (roles[key] ?? 0) + 1
     return { index, role: message.role, chars: JSON.stringify(message.content ?? '').length, head: message.role === 'tool' ? textOf(message).slice(0, 500) : textOf(message).slice(0, 60), name: message.tool_calls?.[0]?.function?.name, args: message.role === 'assistant' ? message.tool_calls?.[0]?.function?.arguments?.slice(0, 700) : undefined }
   })
-  writeFileSync(`${dir}/req-${String(dumpSeq++).padStart(3, '0')}.json`, JSON.stringify({ model: body.model, stream: body.stream, roles, shapes, top: Object.keys(body) }, null, 1))
+  // Written whole under its name at the end: the walkthrough reads these files as they appear.
+  const dump = `${dir}/req-${String(dumpSeq++).padStart(3, '0')}.json`
+  writeFileSync(`${dump}.part`, JSON.stringify({ model: body.model, stream: body.stream, roles, shapes, top: Object.keys(body) }, null, 1))
+  renameSync(`${dump}.part`, dump)
 }
 
 let dumpSeq = 0
