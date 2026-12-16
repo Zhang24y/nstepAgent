@@ -65,6 +65,14 @@ snapshot(): LearningSnapshot
 @Remote({ mode: 'stream' }) async *follow(signal: AbortSignal): AsyncIterable<LearningFrame>
 
 /**
+ * Read the goals the learner finished before the current one, for the Goal page's history. A completed goal
+ * is the current goal until the learner starts the next one, and history from then on.
+ * @returns the finished goals that are not the current one, newest first, at most {@link MOST_PAST_GOALS};
+ * each with its path, its knowledge, and its newest changes.
+ */
+@Remote pastGoals(): LearningGoalHistory[]
+
+/**
  * Start or continue the goal dialogue with something the learner said.
  * @param text - the learner's words.
  * @param signal - request cancellation.
@@ -79,7 +87,9 @@ snapshot(): LearningSnapshot
 @Remote async confirmGoal(signal: AbortSignal): Promise<void>
 
 /**
- * Decline the waiting goal proposal; the goal dialogue continues with the learner's note.
+ * Decline the waiting goal proposal; the goal dialogue continues with the learner's note. Without a note, a
+ * revision the tutoring proposed is reported to that same tutoring conversation ahead of its next turn, and
+ * nothing else is said; a revision the goal dialogue submitted says nothing.
  * @param note - what the learner wants changed.
  * @param signal - request cancellation.
  */
@@ -137,8 +147,9 @@ snapshot(): LearningSnapshot
 @Remote async dismissGap(flagId: GapFlagId, signal: AbortSignal): Promise<void>
 
 /**
- * Choose the model every next-step decision and every new learning conversation uses. A
- * conversation already open keeps the model it started with.
+ * Choose the model every next-step decision and every learning conversation uses. A conversation that is
+ * already open takes it from its next step; a step that has begun preparing, and a request already sent,
+ * finish on the model they started with.
  * @param choice - provider route and model id, as the Models page lists them.
  * @param signal - request cancellation.
  * @throws RemoteError when the choice is blank or the provider does not offer the model.
@@ -158,7 +169,8 @@ snapshot(): LearningSnapshot
 @Remote async resumeGoal(signal: AbortSignal): Promise<void>
 
 /**
- * Mark the goal completed; its records stay for the Goal page.
+ * Mark the goal completed; its records stay for the Goal page. Nothing waits for the learner on its pages
+ * afterwards: a reported gap and a goal change or pause that still waited are closed.
  * @param signal - request cancellation.
  */
 @Remote async completeGoal(signal: AbortSignal): Promise<void>
@@ -171,7 +183,8 @@ snapshot(): LearningSnapshot
 @Remote async retryDecision(signal: AbortSignal): Promise<void>
 
 /**
- * Read every learning record for a backup file. Conversation transcripts are not included.
+ * Read every learning record for a backup file: the cards of started steps come with the answers they
+ * took. Conversation transcripts are not included.
  * @returns every learning record, for a backup file. Conversation transcripts are not included.
  */
 @Remote exportData(): LearningExport
@@ -185,8 +198,9 @@ snapshot(): LearningSnapshot
 @Remote async savePreferences(preferences: LearningPreferences, signal: AbortSignal): Promise<void>
 
 /**
- * Replace every learning record with a backup's contents. The database as it
- * was is copied beside itself first.
+ * Replace every learning record with a backup's contents. A card comes back with the conversation record
+ * of its step and its answer, so a conversation opened again shows its cards as answered; a card of a goal
+ * dialogue does not, as goal dialogues are not restored. The database as it was is copied beside itself first.
  * @param data - a backup produced by `exportData`.
  * @param signal - request cancellation.
  */
@@ -199,6 +213,18 @@ snapshot(): LearningSnapshot
 @Remote async clearData(signal: AbortSignal): Promise<void>
 
 /**
+ * Forget the conversations of past steps: the cards each showed and the record that binds its Harness session
+ * to the step. The steps keep their learning records, evidence included, and their place on the path. Each
+ * Harness session is archived first, so a turn running in it stops and it can no longer be run; its log is not
+ * deleted. The step in hand, in progress or being verified, is refused, and so is a step that is not known. A
+ * conversation the Harness could not archive stays listed with its step; the others are forgotten all the same,
+ * and the refusal says how many stayed.
+ * @param actionIds - the steps whose conversations to forget; a step whose conversation was forgotten already is left as it is.
+ * @param signal - request cancellation.
+ */
+@Remote async deleteConversations(actionIds: readonly ActionId[], signal: AbortSignal): Promise<void>
+
+/**
  * Store a goal proposal from the goal-dialogue agent; it waits for the learner.
  * @param sessionId - the goal-dialogue session.
  * @param submission - what the agent understood.
@@ -206,7 +232,8 @@ snapshot(): LearningSnapshot
 submitGoalProposal(sessionId: SessionId, submission: GoalProposalSubmission): void
 
 /**
- * Record something the learner produced during tutoring.
+ * Record something the learner produced during tutoring. A step that ended takes no more evidence: the call
+ * is answered with the coverage its records hold and nothing is stored.
  * @param sessionId - the tutoring session.
  * @param submission - the evidence.
  * @returns how the action's success criteria stand now.
@@ -221,7 +248,8 @@ recordEvidence(sessionId: SessionId, submission: EvidenceSubmission): EvidenceRe
 flagGap(sessionId: SessionId, submission: GapFlagSubmission): void
 
 /**
- * Store a goal change the tutoring agent proposed; it waits for the learner.
+ * Store a goal change the tutoring agent proposed; it waits for the learner. The tutoring conversation is
+ * told in its own turn that the goal is unchanged until then, and the next card it shows comes without replies.
  * @param sessionId - the tutoring session.
  * @param submission - the proposed change.
  */

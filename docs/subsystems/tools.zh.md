@@ -34,7 +34,7 @@ interface ToolDefinition extends ToolSchema {
    * through around-dispatch signal replacement and does not abandon this
    * promise, but it cannot hard-kill same-process code.
    * @param args - losslessly snapshotted, frozen model arguments.
-   * @param exec - execution identity, cancellation signal, and context deferral.
+   * @param exec - execution identity, cancellation signal, and turn conclusion.
    * @returns the canonical value declared by `output.schema`.
    */
   execute(args: unknown, exec: ToolRunContext): Promise<unknown>
@@ -140,7 +140,7 @@ interface ToolGuidance {
 }
 ```
 
-`execute` 接收 `args: unknown`——原始的 `ToolDefinition` 自行校验输入。第一方工具不需要手写校验；它们使用 `defineTool`，由后者代为校验并收窄参数类型、根据 `output.schema` 推导函数体返回类型，并为两个输出投影器提供类型约束。`finalizeContent` 特意接收不可变的执行对象而非类型化参数，因为无效输入和外层流水线失败也会到达该回调；它可以施加工具自有的内容限制，同时保留 `isError`、规范值、结构化错误身份、延迟上下文与展示元数据。
+`execute` 接收 `args: unknown`——原始的 `ToolDefinition` 自行校验输入。第一方工具不需要手写校验；它们使用 `defineTool`，由后者代为校验并收窄参数类型、根据 `output.schema` 推导函数体返回类型，并为两个输出投影器提供类型约束。`finalizeContent` 特意接收不可变的执行对象而非类型化参数，因为无效输入和外层流水线失败也会到达该回调；它可以施加工具自有的内容限制，同时保留 `isError`、规范值、结构化错误身份与展示元数据。
 
 ## 统一的 JSON 值 schema DSL
 
@@ -361,25 +361,15 @@ interface ToolExecutionInput {
 }
 ```
 
-工具函数体接收运行时扩展。`deferContext()` 把上下文附着到本次执行自己的结果上，供组合工具或铸造插件来源指令的叶子工具使用，而不会在外层调用尚未结束时注入这些上下文。
+工具函数体接收运行时扩展，它唯一的方法是把这个本次执行的成功结果标记为当前智能体回合的结束。
 
 ```ts type-equiv
 /**
  * Runtime context handed to a tool implementation after the executor has
- * accepted a {@link ToolExecution}. {@link deferContext} attaches context to
- * this execution's own result — a composite tool ferries nested-dispatch
- * context back to the outer result, and a leaf tool may mint a fresh
- * plugin-sourced instruction; the loop appends it only after the
- * `tool/result`.
+ * accepted a {@link ToolExecution}. {@link concludeTurn} marks this
+ * execution's own successful result as the end of the agent turn.
  */
 interface ToolRunContext extends ToolExecution {
-  /**
-   * Defer one context — typically a nested-dispatch context ferried by a
-   * composite tool, or a fresh plugin-sourced instruction — until this tool's
-   * final result reaches the agent loop. Contexts retain their individual
-   * source and metadata and are emitted in call order.
-   */
-  deferContext(context: UserMessage): void
   /**
    * Mark a successful final result as terminal for the current agent turn.
    * The marker rides this execution's own result (`concludesTurn` exists only
@@ -737,7 +727,7 @@ setRoot(registry: ToolRegistry): () => void
  * preserving committed outcomes and context; callers must stop dependent
  * work and repair missing log results.
  * @param input - original calls, cancellation, optional concurrency override, Agent, model step, and logging step.
- * @returns settled results, deferred context, and whether a success concludes the turn.
+ * @returns settled results, their attached context, and whether a success concludes the turn.
  * @throws ToolRegistryUnavailableError when the Agent's selected root is missing or unloaded.
  */
 async execute(input: ToolBatchInput): Promise<ToolBatchResult>

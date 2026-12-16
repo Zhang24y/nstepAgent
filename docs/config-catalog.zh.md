@@ -824,7 +824,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-learning`
 
 - `inject`: `agents` · `sessions` · `agentDefaultModel` · `agentPresets` · `llm`
-- `source`: [`packages/learning/learning/src/index.ts:125`](../packages/learning/learning/src/index.ts)
+- `source`: [`packages/learning/learning/src/index.ts:134`](../packages/learning/learning/src/index.ts)
 
 ```ts config-catalog
 /** Deployment-varying choices of the learning agent; each one is optional and has a default. */
@@ -848,6 +848,10 @@ export interface ResolvedConfig {
   readonly codeMaxTimeoutSeconds: number
   /** Most characters of stdout, and of stderr, that `run_snippet` returns. */
   readonly codeMaxOutputChars: number
+  /** Longest wait for the gateway's answer to one connectivity probe, in milliseconds. */
+  readonly probeTimeoutMs: number
+  /** Time between two connectivity probes while the last one failed, in milliseconds. */
+  readonly probeRetryMs: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-learning -->
