@@ -2,9 +2,10 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it } from 'vitest'
 import {
-  DECISION_NUDGE, DECISION_PROMPT, GOAL_CHANGE_DECLINED_NOTE, GOAL_CHANGE_PROPOSED_NOTE, GOAL_PROMPT, STANDARDS_MET_NOTE,
+  DECISION_NUDGE, DECISION_PROMPT, GOAL_CHANGE_DECLINED_NOTE, GOAL_CHANGE_PROPOSED_NOTE, GOAL_PROMPT, GOAL_SUBMITTED_NOTE,
+  STANDARDS_MET_NOTE,
   STEP_ASIDE_NOTE, STEP_ENDED_NOTE, STEP_RETURNED_NOTE,
-  VERIFICATION_PASSED_NOTE, renderDecisionInput, stepWordOf, teachContext,
+  VERIFICATION_PASSED_NOTE, cardVerdictNote, renderDecisionInput, stepWordOf, teachContext,
   teachPrompt, verificationInstruction,
 } from '../src/prompts.ts'
 import type { DecisionContext, LearningAction, LearningKnowledgeItem } from '../src/types.ts'
@@ -286,5 +287,25 @@ describe('what the prompts say to the model', () => {
       goalTitle: '学会编程', goalDescription: '', baseline: '', knowledge: [], branch: null, preferences: null, action: action(),
     })
     expect(unanswered).not.toContain('教法偏好')
+  })
+})
+
+describe('what the tutor is told of the answers the learner gives, and of a proposal it stored', () => {
+  it('says of a judged answer whether it may pass a standard, and what to record of it', () => {
+    // A wrong option passes no standard; a fill that only reads differently may still be right.
+    expect(cardVerdictNote(true, false)).toBe('【判定】用户刚才的答案，页面按你标的正确选项，判为「没答对」。他选的是错的，这一题不能记 pass：先调用 record_evidence 记一条 outcome 为 fail 的证据，content 逐字引用他选的这一项；记完换一种讲法，再出一道类似的题。')
+    expect(cardVerdictNote(false, false)).toBe('【判定】用户刚才的答案，页面拿它和你给的 accepted 做字面比对，判为「没答对」。意思对、只是字面不同的，你判答对，记一条 outcome 为 pass 的证据；确实没答对的，记一条 outcome 为 fail 的证据。')
+    expect(cardVerdictNote(true, true)).toContain('判为「答对」。这一题证明了哪条完成标准，就先调用 record_evidence 记一条 outcome 为 pass 的证据')
+    expect(cardVerdictNote(false, true)).toContain('拿它和你给的 accepted 做字面比对，判为「答对」。')
+  })
+
+  it('has the goal dialogue take a changed subject\'s base from what the learner says of it', () => {
+    expect(GOAL_PROMPT).toContain('修订把题目换了')
+    expect(GOAL_PROMPT).toContain('baseline、expectations、timeConstraint 写用户对新的题目说过的话')
+  })
+
+  it('points the goal dialogue at its stored proposal instead of at words of its own', () => {
+    expect(GOAL_SUBMITTED_NOTE.startsWith('【已提交】')).toBe(true)
+    expect(GOAL_SUBMITTED_NOTE).toContain('不要把里面的内容再念一遍，不要出卡片，也不要再问已经问过的事。')
   })
 })

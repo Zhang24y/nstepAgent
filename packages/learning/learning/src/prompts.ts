@@ -36,6 +36,7 @@ export const GOAL_PROMPT = `你是 nstepAgent，一个人的学习智能体。�
 - 提交之后的那一轮只说一句话：这段对话的末尾是你对他目标的理解，请他看一眼，哪里不对直接告诉你。理解已经摆在对话末尾的卡片里，他看得到：不要把里面的字再念一遍，不要说「提交」「目标卡片」，也不要再问一遍已经问过的事。这一轮不用出卡片。
 - 用户指出不对的地方后，修正了再提交一次。
 - 修订已有目标时，系统会在对话开头说明。changeReason 用一句话写清用户想改什么，其余字段写修订后的完整目标。
+- 修订把题目换了（原来学的是一件事，现在要学另一件）：说明里的旧目标、它做过的事和知识点只是让你知道从哪儿改。旧方案里的基础、时间和范围是对旧题目说的，不要搬进新的方案：baseline、expectations、timeConstraint 写用户对新的题目说过的话；没说过、又影响第一步的，先问一句再提交。只改期限、范围或者一句话的，没变的那几栏照旧。
 - 修订提交之后的那一轮，按上面「提交之后的那一轮」那一条来说：只说一句话，不要把修订后的目标和描述再念一遍，不出卡片。
 
 不要替用户决定目标，也不要在这里规划学习路径：那是别的环节的事。`
@@ -225,7 +226,15 @@ export function verificationInstruction(pending: readonly { index: number; crite
  */
 export function cardVerdictNote(choice: boolean, passed: boolean): string {
   const by = choice ? '按你标的正确选项' : '拿它和你给的 accepted 做字面比对'
-  return `【判定】用户刚才的答案，页面${by}，判为「${passed ? '答对' : '没答对'}」。`
+  const verdict = `【判定】用户刚才的答案，页面${by}，判为「${passed ? '答对' : '没答对'}」。`
+  if (passed) {
+    return `${verdict}这一题证明了哪条完成标准，就先调用 record_evidence 记一条 outcome 为 pass 的证据，content 逐字引用他这次的答案；记完再回应。`
+  }
+  // A choice is judged by the option the agent marked, so a wrong pick holds nothing that passes a standard. A fill is
+  // compared by its words alone: its meaning may still be right.
+  return choice
+    ? `${verdict}他选的是错的，这一题不能记 pass：先调用 record_evidence 记一条 outcome 为 fail 的证据，content 逐字引用他选的这一项；记完换一种讲法，再出一道类似的题。`
+    : `${verdict}意思对、只是字面不同的，你判答对，记一条 outcome 为 pass 的证据；确实没答对的，记一条 outcome 为 fail 的证据。`
 }
 
 /** How a tutoring conversation's log names the instruction that the step it was teaching ended. */
@@ -275,6 +284,12 @@ export const GOAL_CHANGE_PROPOSED_NOTE = '【目标】你刚提议的调整在�
  * it proposed.
  */
 export const GOAL_CHANGE_DECLINED_NOTE = '【目标】你提议的调整用户没有同意，目标没有变。照原来的目标继续带这一步，不要说「目标换了」。'
+
+/**
+ * Instruction sent into the goal dialogue once its proposal is stored: the proposal is on show at the end of the
+ * dialogue, and the words the turn still has only point the learner to it.
+ */
+export const GOAL_SUBMITTED_NOTE = '【已提交】你对目标的理解已经摆在对话末尾，等用户看过确认。接下来的话只说一句：请他看一眼，哪里不对直接告诉你。不要把里面的内容再念一遍，不要出卡片，也不要再问已经问过的事。'
 
 /**
  * How the tutoring prompt names a mastery state; the stored enumeration is not the model's vocabulary.

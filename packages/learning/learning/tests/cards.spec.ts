@@ -6,7 +6,7 @@ import type { SQLOutputValue } from 'node:sqlite'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { describe, expect, it } from 'vitest'
-import { GOAL_CHANGE_PROPOSED_NOTE } from '../src/prompts.ts'
+import { GOAL_CHANGE_PROPOSED_NOTE, cardVerdictNote } from '../src/prompts.ts'
 import {
   CARD_ANSWER_CHARS, CARD_BODY_CHARS, CARD_CHIP_CHARS, CARD_CODE_CHARS, CARD_EXPLANATION_CHARS, CARD_OPTION_CHARS, CARD_QUESTION_CHARS,
   CARD_STARTER_CHARS, CARD_TITLE_CHARS,
@@ -288,13 +288,46 @@ describe('cards in a conversation', () => {
       await h.idle()
       expect(lastUserText(h, session)).toContain('肉')
       // The verdict the page shows reaches the tutor ahead of the answer.
-      expect(verdictNotes(h, session)).toEqual(['【判定】用户刚才的答案，页面按你标的正确选项，判为「没答对」。'])
+      expect(verdictNotes(h, session)).toEqual([cardVerdictNote(true, false)])
       expect(h.service.cardAnswers(session)).toEqual([{ callId: card, answer: '肉', correct: false }])
       expect(await storedCards(h)).toEqual([{ id: card, kind: 'choice', answer: '肉', correct: 0 }])
       // The first answer is the one kept: a second neither replaces it nor wakes the tutor again.
       const heard = requestsOf(h, session).length
       expect(await h.service.answerCard(card, '竹子', signal())).toEqual({ callId: card, answer: '肉', correct: false })
       expect(requestsOf(h, session)).toHaveLength(heard)
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('refuses a pass that files the wrong option the learner last picked, until they answer again', async () => {
+    const h = await startLearning()
+    try {
+      const session = (await toFirstStep(h)).sessionId
+      if (session === null) throw new Error('the step has no conversation')
+      const record = (content: string, outcome: 'pass' | 'fail') =>
+        h.service.recordEvidence(session, { concept: '熊猫吃什么', evidenceType: 'recall', content, outcome, criteria: [0] })
+      const wrong = 'the learner picked a wrong option for their last answer: record it with outcome "fail", and let them try again before a pass'
+      const card = await showsCard(h, session, { ...CHOICE, options: [{ text: '竹子', correct: true }, { text: '吃肉', correct: false }] })
+      await h.service.answerCard(card, '吃肉', signal())
+      await h.idle()
+      // The page judged the pick wrong: a pass that quotes it is refused, and the tutor reads why.
+      expect(() => { record('他选的是「吃肉」', 'pass') }).toThrow(refused([wrong]))
+      // The pick is worth a fail, and the tutor's words about something else are no quote of it.
+      expect(record('吃肉', 'fail')).toMatchObject({ coveredCriteria: [], pendingCriteria: [0, 1] })
+      expect(record('它是一张表', 'pass')).toMatchObject({ coveredCriteria: [0] })
+      // The learner answers the next question right: the wrong pick before it is no longer their last answer.
+      const next = await showsCard(h, session, CHOICE)
+      await h.service.answerCard(next, '竹子', signal())
+      await h.idle()
+      expect(() => { record('吃肉', 'pass') }).not.toThrow()
+      // An answer of one character is in too many sentences to be a quote of it: a pass that holds it is not held back.
+      const brief = await showsCard(h, session, {
+        ...CHOICE, title: '对错', question: '熊猫吃肉吗？', options: [{ text: '对', correct: false }, { text: '错', correct: true }],
+      })
+      await h.service.answerCard(brief, '对', signal())
+      await h.idle()
+      expect(() => { record('不对', 'pass') }).not.toThrow()
     } finally {
       await h.close()
     }
@@ -310,7 +343,7 @@ describe('cards in a conversation', () => {
       })
       expect(await h.service.answerCard(exact, ' PANDA。 ', signal())).toEqual({ callId: exact, answer: ' PANDA。 ', correct: true })
       await h.idle()
-      expect(verdictNotes(h, session)).toEqual(['【判定】用户刚才的答案，页面拿它和你给的 accepted 做字面比对，判为「答对」。'])
+      expect(verdictNotes(h, session)).toEqual([cardVerdictNote(false, true)])
       // A fill the page leaves to the tutor carries no verdict to it: the one request holds the earlier note alone.
       const judged = await showsCard(h, session, { kind: 'fill', question: '用一句话说说变量是什么。' })
       expect(await h.service.answerCard(judged, '装值的盒子。', signal())).toEqual({ callId: judged, answer: '装值的盒子。', correct: null })

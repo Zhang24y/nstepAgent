@@ -38,6 +38,17 @@ describe('Turn trigger notices', () => {
     expect(view.container.querySelector('time')).toBeNull()
   })
 
+  it('names a request the learning product sends for the learner as its own', () => {
+    const node = trigger({ kind: 'nstep-learning' })
+    expect(turnTriggerDetails(node.data))
+      .toEqual({ title: 'message.trigger.learning', icon: 'request', explanation: 'message.trigger.learningExplanation' })
+    const view = render(<TurnTriggerNodeView node={node} t={makeTranslate(en)} />)
+    expect(view.getByRole('button').textContent).toContain('Sent by nstepAgent')
+    fireEvent.click(view.getByRole('button'))
+    expect(view.getByText('nstepAgent sent these words itself, and they triggered this response.')).toBeDefined()
+    expect(view.queryByText('This notification triggered this response.')).toBeNull()
+  })
+
   it.each([
     [{ kind: 'schedule' }, 'schedule', 'Automation task'],
     [{ kind: 'tool-jobs' }, 'job', 'Background task updated'],

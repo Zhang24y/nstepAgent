@@ -185,7 +185,11 @@ describe('the goal over time', () => {
       // The dialogue was told what the goal is and what was done already.
       const request = JSON.stringify(h.model.requests.find(item => item.sessionId === dialogue)?.messages)
       expect(request).toContain('【修订目标】')
+      // What it was told is the goal before the change: a new subject takes its base from what the learner says of it.
+      expect(request).toContain('上面这些是修订前的目标')
       expect(request).toContain(`「${action.title}」（in_progress）`)
+      // Once the proposal is stored, the dialogue is told to point the learner at it and to say no more of it.
+      expect(JSON.stringify(requestsOf(h, dialogue).at(-1)?.messages)).toContain('【已提交】你对目标的理解已经摆在对话末尾')
       // The step in progress was decided for the goal as it was: it is set aside as the revision is confirmed,
       // and the decision for the revised goal runs at once instead of waiting for that step to end.
       const first = decideRequests(h).length

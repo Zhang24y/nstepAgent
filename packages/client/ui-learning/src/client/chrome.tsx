@@ -79,31 +79,6 @@ export function LearningPlaceholder({ matched, useLearning, t }: LearningPlaceho
   return t(placeholderKey(snapshot, matched.sessionId))
 }
 
-/**
- * Whether a durable message source is one of the requests the product itself sends into a conversation.
- * @param source - the durable source of a user message.
- * @returns true for a message the learner did not type.
- */
-export function isInstructionSource(source: unknown): boolean {
-  return typeof source === 'object' && source !== null && 'kind' in source && source.kind === 'nstep-learning'
-}
-
-/** Full props of the caption above a message the product itself sent. */
-export type InstructionCaptionProps = PropsLocale<'learning'> & {
-  /** The election of this entry; the caption is the same for every message of that source. */
-  matched: true
-}
-
-/**
- * Say above its bubble that the product sent a message: the request that starts, resumes, or verifies
- * a step would read as the learner's own words otherwise.
- * @param props - copy.
- * @returns the caption.
- */
-export function InstructionCaption({ t }: InstructionCaptionProps): ReactNode {
-  return <p className={shared.instruction}>{t('composer.instructionSent')}</p>
-}
-
 /** The node of the row above a finished turn. */
 type TurnProcessNode = ChatNodeViewProps<'turn-process'>['node']
 

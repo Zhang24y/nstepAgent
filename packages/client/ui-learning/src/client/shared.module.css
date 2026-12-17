@@ -380,13 +380,6 @@
   }
 }
 
-/* Sits first in the chat's user row, above the bubble it qualifies. */
-.instruction {
-  margin: 0;
-  font: var(--dsw-font-xxs-12);
-  color: var(--dsw-alias-label-secondary);
-}
-
 .group {
   display: flex;
   flex-direction: column;

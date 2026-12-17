@@ -69,7 +69,7 @@ export const zh = {
   'deciding.afterAdjust': '按你刚才的意见重新定，可能要等几分钟。',
 
   'blocked.heading': '这一步没定下来',
-  'blocked.hint': '多半是模型或网关这一会儿没回应。重试一次通常就好；反复失败，再去检查模型设置。',
+  'blocked.hint': '多半是模型这一会儿想得慢，或者网关没有应答。重试一次通常就好；总是这样，就换一个快一点的模型。',
   'blocked.retry': '重试',
   'blocked.settings': '检查模型设置',
 
@@ -278,7 +278,6 @@ export const zh = {
   'composer.goal': '回答它的问题，或者补充你想学的',
   'composer.step': '说说你的理解，或者哪里没懂',
   'composer.verify': '按上面的卡片作答',
-  'composer.instructionSent': 'nstepAgent 自动发出的',
   'composer.revisit': '这一步已经结束了，想问的可以问',
   'composer.setAside': '这一步先搁下了，想问的可以问',
 
@@ -455,7 +454,7 @@ export const en = {
   'deciding.afterAdjust': 'Deciding again with what you just said. It can take a few minutes.',
 
   'blocked.heading': 'The next step was not decided',
-  'blocked.hint': 'Most likely the model or the gateway did not answer in time. Trying again usually works; if it keeps failing, check the model settings.',
+  'blocked.hint': 'Most likely the model is taking long to think right now, or the gateway is not answering. Trying again usually works; if it keeps happening, choose a faster model.',
   'blocked.retry': 'Retry',
   'blocked.settings': 'Check model settings',
 
@@ -664,7 +663,6 @@ export const en = {
   'composer.goal': 'Answer its question, or add what you want to learn',
   'composer.step': 'Say what you understood, or what is unclear',
   'composer.verify': 'Follow the card above',
-  'composer.instructionSent': 'Sent by nstepAgent',
   'composer.revisit': 'This step is over; ask if anything is unclear',
   'composer.setAside': 'This step is set aside; ask if anything is unclear',
 
@@ -830,7 +828,7 @@ export const ja = {
   'deciding.body': '目標と、ここまでの道のりと、直前の会話での様子をもとに決めます。数分かかることがあります。',
   'deciding.afterAdjust': '今の意見をもとに決め直しています。数分かかることがあります。',
   'blocked.heading': '次の一歩を決められませんでした',
-  'blocked.hint': 'たいていはモデルかゲートウェイが時間内に応答しませんでした。もう一度試せば決まることが多く、繰り返す場合はモデルの設定を確認してください。',
+  'blocked.hint': 'おそらくモデルの考えている時間が長いか、ゲートウェイが応答していません。もう一度試せば決まることが多く、繰り返す場合はより速いモデルを選んでください。',
   'blocked.retry': '再試行',
   'blocked.settings': 'モデル設定を確認する',
   'action.step': 'ステップ {n}',
@@ -1024,7 +1022,6 @@ export const ja = {
   'composer.goal': '質問に答えるか、学びたいことを足してください',
   'composer.step': 'わかったことや、わからないところを話してください',
   'composer.verify': '上のカードに従って答えてください',
-  'composer.instructionSent': 'nstepAgent が自動で送信',
   'composer.revisit': 'このステップは終わっています。わからないことがあれば聞いてください',
   'composer.setAside': 'このステップは一時的に脇に置かれています。わからないことがあれば聞いてください',
 
@@ -1190,7 +1187,7 @@ export const es = {
   'deciding.body': 'Valora tu objetivo, el camino recorrido y cómo fue la última conversación. Puede tardar unos minutos.',
   'deciding.afterAdjust': 'Decidiendo de nuevo con lo que acabas de decir. Puede tardar unos minutos.',
   'blocked.heading': 'No se pudo decidir el siguiente paso',
-  'blocked.hint': 'Lo más probable es que el modelo o la pasarela no respondieran a tiempo. Reintentar suele bastar; si sigue fallando, revisa los ajustes del modelo.',
+  'blocked.hint': 'Lo más probable es que el modelo esté tardando en pensar ahora, o que la pasarela no responda. Reintentar suele bastar; si sigue pasando, elige un modelo más rápido.',
   'blocked.retry': 'Reintentar',
   'blocked.settings': 'Revisar el modelo',
   'action.step': 'Paso {n}',
@@ -1384,7 +1381,6 @@ export const es = {
   'composer.goal': 'Responde a su pregunta, o añade lo que quieres aprender',
   'composer.step': 'Di qué has entendido, o qué no queda claro',
   'composer.verify': 'Responde siguiendo la tarjeta de arriba',
-  'composer.instructionSent': 'Enviado por nstepAgent',
   'composer.revisit': 'Este paso ya terminó; pregunta si algo no queda claro',
   'composer.setAside': 'Este paso está apartado por ahora; pregunta si algo no queda claro',
 
@@ -1550,7 +1546,7 @@ export const fr = {
   'deciding.body': 'Il pondère votre objectif, le chemin parcouru et le déroulé de la dernière conversation. Cela peut prendre quelques minutes.',
   'deciding.afterAdjust': 'Nouvelle décision à partir de ce que vous venez de dire. Cela peut prendre quelques minutes.',
   'blocked.heading': 'La prochaine étape n’a pas pu être décidée',
-  'blocked.hint': 'Le plus souvent, le modèle ou la passerelle n’a pas répondu à temps. Réessayer suffit en général ; si l’échec se répète, vérifiez les réglages du modèle.',
+  'blocked.hint': 'Le plus souvent, le modèle met longtemps à réfléchir en ce moment, ou la passerelle ne répond pas. Réessayer suffit en général ; si ça se répète, choisissez un modèle plus rapide.',
   'blocked.retry': 'Réessayer',
   'blocked.settings': 'Vérifier les réglages du modèle',
   'action.step': 'Étape {n}',
@@ -1744,7 +1740,6 @@ export const fr = {
   'composer.goal': 'Répondez à sa question, ou précisez ce que vous voulez apprendre',
   'composer.step': 'Dites ce que vous avez compris, ou ce qui reste flou',
   'composer.verify': 'Répondez en suivant la carte ci-dessus',
-  'composer.instructionSent': 'Envoyé par nstepAgent',
   'composer.revisit': 'Cette étape est terminée ; posez votre question si quelque chose n’est pas clair',
   'composer.setAside': 'Cette étape est mise de côté ; posez votre question si quelque chose n’est pas clair',
 
@@ -1910,7 +1905,7 @@ export const de = {
   'deciding.body': 'Dein Ziel, der bisherige Weg und der Verlauf des letzten Gesprächs fließen ein. Das kann ein paar Minuten dauern.',
   'deciding.afterAdjust': 'Es wird mit dem, was du gerade gesagt hast, neu festgelegt. Das kann ein paar Minuten dauern.',
   'blocked.heading': 'Der nächste Schritt wurde nicht festgelegt',
-  'blocked.hint': 'Meist hat das Modell oder das Gateway nicht rechtzeitig geantwortet. Ein neuer Versuch hilft meist; wenn es wiederholt scheitert, prüfe die Modell-Einstellungen.',
+  'blocked.hint': 'Meist braucht das Modell gerade lange zum Nachdenken, oder das Gateway antwortet nicht. Ein neuer Versuch hilft meist; wenn es wiederholt passiert, wähle ein schnelleres Modell.',
   'blocked.retry': 'Erneut versuchen',
   'blocked.settings': 'Modelleinstellungen prüfen',
   'action.step': 'Schritt {n}',
@@ -2104,7 +2099,6 @@ export const de = {
   'composer.goal': 'Antworte auf seine Frage oder ergänze, was du lernen willst',
   'composer.step': 'Sag, was du verstanden hast oder was unklar ist',
   'composer.verify': 'Antworte nach der Karte oben',
-  'composer.instructionSent': 'Von nstepAgent gesendet',
   'composer.revisit': 'Dieser Schritt ist vorbei; frag nach, wenn etwas unklar ist',
   'composer.setAside': 'Dieser Schritt liegt beiseite; frag nach, wenn etwas unklar ist',
 
@@ -2270,7 +2264,7 @@ export const ru = {
   'deciding.body': 'Учитываются ваша цель, пройденный путь и то, как прошёл последний диалог. Это может занять несколько минут.',
   'deciding.afterAdjust': 'Выбираем заново с учётом того, что вы только что сказали. Это может занять несколько минут.',
   'blocked.heading': 'Следующий шаг выбрать не удалось',
-  'blocked.hint': 'Чаще всего модель или шлюз не ответили вовремя. Повторная попытка обычно помогает; если не получается снова, проверьте настройки модели.',
+  'blocked.hint': 'Чаще всего модель сейчас долго думает или шлюз не отвечает. Повторная попытка обычно помогает; если это повторяется, выберите более быструю модель.',
   'blocked.retry': 'Повторить',
   'blocked.settings': 'Проверить настройки модели',
   'action.step': 'Шаг {n}',
@@ -2464,7 +2458,6 @@ export const ru = {
   'composer.goal': 'Ответьте на его вопрос или добавьте, чему хотите научиться',
   'composer.step': 'Скажите, что вам понятно, а что нет',
   'composer.verify': 'Ответьте по карточке выше',
-  'composer.instructionSent': 'Отправлено nstepAgent',
   'composer.revisit': 'Этот шаг завершён; спросите, если что-то непонятно',
   'composer.setAside': 'Этот шаг отложен; спросите, если что-то непонятно',
 
@@ -2630,7 +2623,7 @@ export const pt = {
   'deciding.body': 'Ele pesa seu objetivo, o caminho até aqui e como foi a última conversa. Pode levar alguns minutos.',
   'deciding.afterAdjust': 'Decidindo de novo com o que você acabou de dizer. Pode levar alguns minutos.',
   'blocked.heading': 'O próximo passo não foi decidido',
-  'blocked.hint': 'O mais provável é que o modelo ou o gateway não tenha respondido a tempo. Tentar de novo normalmente resolve; se continuar falhando, confira os ajustes do modelo.',
+  'blocked.hint': 'O mais provável é que o modelo esteja demorando a pensar agora, ou que o gateway não esteja respondendo. Tentar de novo normalmente resolve; se continuar a acontecer, escolha um modelo mais rápido.',
   'blocked.retry': 'Tentar de novo',
   'blocked.settings': 'Verificar o modelo',
   'action.step': 'Passo {n}',
@@ -2824,7 +2817,6 @@ export const pt = {
   'composer.goal': 'Responda à pergunta dele, ou acrescente o que quer aprender',
   'composer.step': 'Diga o que entendeu, ou o que ficou confuso',
   'composer.verify': 'Responda seguindo o cartão acima',
-  'composer.instructionSent': 'Enviado pelo nstepAgent',
   'composer.revisit': 'Este passo terminou; pergunte se algo não ficou claro',
   'composer.setAside': 'Este passo está de lado por agora; pergunte se algo não ficou claro',
 

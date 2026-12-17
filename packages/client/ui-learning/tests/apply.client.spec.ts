@@ -14,7 +14,7 @@ import { apply as hostApply } from '../src/index.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as Learning from '../src/client/index.ts'
 import { LearningBrandMark, LearningBrandName } from '../src/client/Brand.tsx'
-import { InstructionCaption, LearningPlaceholder, LearningTurnProcess, Nothing, SHADOW, StepTailNote } from '../src/client/chrome.tsx'
+import { LearningPlaceholder, LearningTurnProcess, Nothing, SHADOW, StepTailNote } from '../src/client/chrome.tsx'
 import { DataSettings } from '../src/client/DataSettings.tsx'
 import type { CardFace } from '../src/client/card-board.ts'
 import { GoalPage } from '../src/client/GoalPage.tsx'
@@ -283,15 +283,6 @@ describe('the learning surfaces plugin', () => {
       const occupant = m.slots.entries(seat as never).find(item => item.options.id === id && item.component === Nothing)
       expect(occupant?.options.priority, `${seat} ${id ?? ''}`).toBe(SHADOW)
     }
-  })
-
-  it('says above a request the product itself sent that the learner did not type it', async () => {
-    const m = await mounted()
-    const caption = m.slots.entries('conversation.chat.user.before').find(item => item.component === InstructionCaption)
-    if (caption?.select === undefined) throw new Error('the caption is not registered')
-    const select = caption.select as (owner: { source: unknown }) => unknown
-    expect(select({ source: { kind: 'nstep-learning', form: 'instructions' } })).toBe(true)
-    expect(select({ source: { kind: 'user' } })).toBeNull()
   })
 
   it('takes the place of the row above a finished turn', async () => {

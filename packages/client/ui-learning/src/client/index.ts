@@ -38,7 +38,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { LearningBrandMark, LearningBrandName } from './Brand.tsx'
 import {
-  InstructionCaption, LearningPlaceholder, LearningTurnProcess, Nothing, SHADOW, StepTailNote, isInstructionSource,
+  LearningPlaceholder, LearningTurnProcess, Nothing, SHADOW, StepTailNote,
   type StepTailInjected,
 } from './chrome.tsx'
 import type { CardFace } from './card-board.ts'
@@ -160,13 +160,6 @@ export function apply(ctx: ClientContext): void {
   // A learning conversation keeps the editor and Send and takes text only: the typed-trigger menu would
   // offer files, compaction, and other commands, none of which a learner decides here.
   ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({ name: 'conversation.input.overlay', id: 'slash-menu', priority: SHADOW }, Nothing))
-  // The requests the product itself sends, to start, resume, or verify a step, are not the learner's
-  // words: each of their bubbles says so above itself.
-  ctx.slots.inject('conversation.chat.user.before', () => ctx.slots.register({
-    name: 'conversation.chat.user.before',
-    locale: NS,
-    select: ({ source }: { readonly source: unknown }) => isInstructionSource(source) || null,
-  }, InstructionCaption))
   // A turn's process is the agent's own work: a turn that ended well leaves no row above its content, and
   // only a turn that was stopped, or failed, still says so.
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({

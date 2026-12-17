@@ -232,9 +232,17 @@ const seen = async () => squeeze((await page.locator('[data-slot="main"]').first
 const openCard = () => page.locator('[data-nstep-card][data-open]').last()
 /** The way to confirm the understanding of the goal: at the end of the conversation that proposed it, or on the Today page. */
 const confirmGoal = () => page.getByRole('button', { name: '对，开始学', exact: true })
-/** From the Today page back into the conversation of the step in hand. */
+/** Whether a page shows that the next step is being decided: nothing can be started or continued until it is. */
+const decidingOnPage = async () => (await page.getByText('正在定下一步', { exact: true }).count()) > 0
+/**
+ * From the Today page back into the conversation of the step in hand. A step that two failed verifications gave
+ * way to another has no conversation to go back to: its next step is being decided there, and the run waits for it.
+ */
 const backToStep = async () => {
-  await today().getByRole('button', { name: '继续', exact: true }).first().click()
+  if (await decidingOnPage()) return
+  const resume = today().getByRole('button', { name: '继续', exact: true }).first()
+  await resume.waitFor({ timeout: 30000 })
+  await resume.click()
   await page.waitForSelector('[data-composer-input]', { timeout: 30000 })
   await page.waitForTimeout(500)
 }
@@ -280,8 +288,10 @@ const cardSeen = async () => {
 /** Run what a code card starts with: the code the learner wrote, else what it starts with (a few lines of Python when it starts with nothing), and hand it in. */
 const handIn = async (code = '') => {
   const card = openCard()
-  const editor = card.getByRole('textbox', { name: '代码' })
-  await editor.fill(code !== '' ? code : (await editor.inputValue()) || 'print("hello")')
+  const editor = card.getByRole('textbox', { name: '代码' }).first()
+  // The editor is a code editor, not a form field: its text is read from what it shows.
+  const shown = editor.evaluate(node => ('value' in node ? String(node.value) : node.textContent) ?? '')
+  await editor.fill(code !== '' ? code : (await shown) || 'print("hello")')
   await card.getByRole('button', { name: '运行', exact: true }).click()
   await card.getByRole('region', { name: '运行输出' }).waitFor({ timeout: 90000 })
   await card.getByRole('button', { name: '交给智能体', exact: true }).click()
@@ -572,8 +582,10 @@ for (let index = 0; walked < scenario.steps && index < scenario.steps + 2; index
     // one where the last step ended.
     if (index === 0) await confirmGoal().first().click()
     if (index > 0) {
-      await until(async () => (await tailOffers().count()) > 0, DECIDE_TIMEOUT, 'the next step')
-      await look(`${name}, offered at the end of the conversation`, `${30 + index}-tail`)
+      // A step that gave way to another has no end of its conversation to offer from: its next step is the Today page's.
+      await until(async () => (await tailOffers().count()) > 0 || ((await today().count()) > 0 && !(await decidingOnPage())),
+        DECIDE_TIMEOUT, 'the next step')
+      if ((await tailOffers().count()) > 0) await look(`${name}, offered at the end of the conversation`, `${30 + index}-tail`)
     }
     const toToday = tailNote('waiting').getByRole('button', { name: '去今天页细看', exact: true })
     if ((await toToday.count()) > 0) await toToday.click()
@@ -647,6 +659,19 @@ for (let index = 0; walked < scenario.steps && index < scenario.steps + 2; index
       if ((await tailOffers().count()) > 0) break
       // The step is over and its next step is being decided: nothing is left to work; the next one is only waited for.
       if ((await page.locator('[data-step-tail="deciding"]').count()) > 0) break
+      if ((await page.locator('[data-composer-input]').count()) === 0) {
+        // The run is on the Today page: a step that two failed verifications gave way to another has its next step
+        // decided there, offered there as sizes or as a question in one size, or has a gap to answer and a step to
+        // continue. Which one it is shows a moment after the page turns; nothing is worked until it has.
+        await page.waitForTimeout(1500)
+        if (await decidingOnPage()) break
+        const offered = (await today().locator('article').count()) > 0
+          || (await today().getByRole('button', { name: SINGLE_START, exact: true }).count()) > 0
+        if (offered && (await today().getByRole('button', { name: '不用，继续', exact: true }).count()) === 0) break
+        if ((await today().getByRole('button', { name: '继续', exact: true }).count()) > 0) await backToStep()
+        else await passGap()
+        continue
+      }
       if (await passGap()) continue
       const again = await way()
       // A verification that just ended handed the step back to tutoring: the tutor teaches what is missing first,

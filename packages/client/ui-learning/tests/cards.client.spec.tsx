@@ -687,6 +687,14 @@ describe('the card view', () => {
     }))
     expect(within(unsure.view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button').map(chip => chip.textContent))
       .toEqual(['我数出来了，是 2 个一组', '记不清顺序了'])
+    // Nor one that hands over a count of the work and asks the agent to look at it: what was written is still not there.
+    // A reply that goes on to give the answer stays.
+    cleanup()
+    const handed = shown(b, settled(CALL, {
+      ...FILL, chips: ['写了两句你看看', '写好了，帮我看看', '画了一段，你帮我看看对不对', '算出来是42', '写的是 panda'],
+    }))
+    expect(within(handed.view.getByRole('group', { name: en['card.chipsLabel'] })).getAllByRole('button').map(chip => chip.textContent))
+      .toEqual(['算出来是42', '写的是 panda'])
     // A question shown while a verification of the step waits is one the verification asks: it has no reply at
     // all, as each would be an answer the agent wrote. An explanation shown meanwhile keeps its replies.
     cleanup()

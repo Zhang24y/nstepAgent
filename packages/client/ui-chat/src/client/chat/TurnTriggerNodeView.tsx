@@ -45,7 +45,7 @@ export function TurnTriggerNodeView({ node, t }: Pick<ChatNodeViewProps<'turn-tr
         <IconChevronDownOutlineRegular size={12} className={open ? css.openChevron : css.chevron} />
       </button>
       {open && <div id={bodyId} className={css.body}>
-        <p className={css.explanation}>{t('message.trigger.explanation')}</p>
+        <p className={css.explanation}>{t(details.explanation ?? 'message.trigger.explanation')}</p>
         <div className={css.content}><NoticeBody content={node.data.content} source={node.data.source} t={t} /></div>
       </div>}
     </section>

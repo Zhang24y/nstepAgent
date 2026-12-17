@@ -108,7 +108,7 @@ Chat 末尾为进行中的 Turn 控制行，且该轮尚无可见输入时，第
 
 工作步骤展示下方的设置行提供[独立的收起时机设置](src/client/conversation-nodes/README.zh.md#collapse-timing)和[「收起后显示的回复」设置](src/client/conversation-nodes/README.zh.md#folded-replies)（`ui-chat.foldedReplies`，完全展开模式下隐藏），二者都通过相同的 Host profile 配置保存。
 
-`ui-chat` 配置的 `wording` 字段选择一套文案：`default` 保持上游文案，`learner` 是学习产品用的。`learner` 下运行状态显示「正在想，已经 4秒」，一轮运行满 30 秒后再加一句「这一轮比较慢」。审批卡在等学习者点允许的时候，两种文案下运行状态都显示「等你点一下允许」，不带时间、不带流光：等的这段时间时钟停着，学习者花的时间不算在这一轮里，点了以后接着原来的计时（`ChatFlow` 从 `useSessionStatus` 读这段对话的待答事项）。重试原因和以 `TRANSPORT` 结束的失败行改为说明连不上模型服务（默认是本机的模型网关，不点名单一原因），提供方的原文留在该行的悬停提示里。该字段和上面的设置行一样经 Host 配置表单到达浏览器，由运行状态和失败行从展示策略里读取，没有自己的设置行。
+`ui-chat` 配置的 `wording` 字段选择一套文案：`default` 保持上游文案，`learner` 是学习产品用的。`learner` 下运行状态显示「正在想，已经 4秒」，一轮运行满 30 秒后再加一句「这一轮比较慢」。审批卡在等学习者点允许的时候，两种文案下运行状态都显示「等你点一下允许」，不带时间、不带流光：等的这段时间时钟停着，学习者花的时间不算在这一轮里，点了以后接着原来的计时（`ChatFlow` 从 `useSessionStatus` 读这段对话的待答事项）。学习产品自己发进对话、用来开始一轮的那一句——开始、继续、完成这一步——是标题为「nstepAgent 自动发出的」的一行（`message.trigger.learning`），不是学习者口吻的气泡；点开第一句写明这句话是 nstepAgent 自己发的（`message.trigger.learningExplanation`）。重试原因和以 `TRANSPORT` 结束的失败行改为说明连不上模型服务（默认是本机的模型网关，不点名单一原因），提供方的原文留在该行的悬停提示里。该字段和上面的设置行一样经 Host 配置表单到达浏览器，由运行状态和失败行从展示策略里读取，没有自己的设置行。
 
 -----
 

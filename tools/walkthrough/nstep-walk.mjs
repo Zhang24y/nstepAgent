@@ -339,7 +339,19 @@ const steps = [
     await dark('13c-first-step-today-dark')
     await startRecommended()
     await see('一个助手的三步循环')
+    // The request that starts the step is the page's own: it reads as a row that says the product sent it, and opens
+    // on the request itself, not as a bubble in the learner's words.
+    const sent = page.getByRole('button', { name: /nstepAgent 自动发出的/ }).first()
+    await sent.waitFor({ timeout: 15000 })
+    await sent.click()
+    await see('开始这一步。')
+    // Opened, the row says first that the product sent these words: not the sentence dsh says of a notification.
+    await see('这句话是 nstepAgent 自己发的，引出了这次回复。')
+    if ((await page.getByText('这条通知触发了本轮回复。').count()) !== 0) {
+      throw new Error('the row of a request the page sent calls the words a notification')
+    }
     await settle(800)
+    await shot('13d-step-started')
     // Five replies: the card's own three and the page's two, three on the first row and two on the second, each row as wide as the card.
     await chipGrid(5)
     await pageReply('讲深一点')

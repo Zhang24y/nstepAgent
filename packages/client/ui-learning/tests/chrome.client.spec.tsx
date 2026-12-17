@@ -9,7 +9,7 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LearningBrandMark, LearningBrandName } from '../src/client/Brand.tsx'
 import {
-  InstructionCaption, LearningPlaceholder, LearningTurnProcess, Nothing, StepTailNote, isInstructionSource, placeholderKey, stepTailState,
+  LearningPlaceholder, LearningTurnProcess, Nothing, StepTailNote, placeholderKey, stepTailState,
 } from '../src/client/chrome.tsx'
 import { GoalIcon, TodayIcon } from '../src/client/PanelIcons.tsx'
 import { SettingsNoticeLink } from '../src/client/SettingsNoticeLink.tsx'
@@ -59,14 +59,6 @@ describe('what a learning conversation keeps', () => {
     await settle()
     const view = show(LearningPlaceholder, { matched: { sessionId: session }, useLearning: b.useLearning, t })
     expect(view.container.textContent).toBe(t('composer.goal'))
-  })
-
-  it('marks a message the product itself sent, and tells it from the learner’s words', () => {
-    expect(isInstructionSource({ kind: 'nstep-learning', form: 'instructions' })).toBe(true)
-    expect(isInstructionSource({ kind: 'user' })).toBe(false)
-    expect(isInstructionSource(null)).toBe(false)
-    expect(isInstructionSource('user')).toBe(false)
-    expect(show(InstructionCaption, { t, matched: true }).container.textContent).toBe(t('composer.instructionSent'))
   })
 
   it('leaves no row above a turn that ended well, and a line above one that was stopped or failed', () => {

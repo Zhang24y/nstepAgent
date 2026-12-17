@@ -37,6 +37,18 @@ const REPORTS_DONE = new RegExp(`^${SUBJECT}(?:我)?(?:写|填|画|数|做|跑|�
 const READY_TO_ANSWER = new RegExp(`^${SUBJECT}(?:我)?(?:记得|想起来|想好|知道|明白)(?:了)?(?:[，,。.!！\\s]*(?:先答|来答|直接答|现在答|可以答|试试|回答|${DOUBT}))*[，,。.!！\\s]*$`, 'u')
 
 /**
+ * A reply that hands over what the learner did without giving it: a count of the work, then a request that the agent
+ * look at it. One that goes on to say what was written keeps its place.
+ */
+const HANDS_OVER = new RegExp(
+  `^${SUBJECT}(?:我)?(?:写|填|画|做|改|算|背|试)(?:了|好)(?:了)?(?:[一二两三四五六七八九十\\d]+(?:句|行|个|点|遍|段|题|字)[上下左右]*)?`
+  + '(?:[，,。.!！\\s]*(?:(?:你|我|请|麻烦|劳驾)?(?:帮我|给你)?(?:看看|瞧瞧|看一眼|评评|评判|指正|判断)|对不对|行不行|怎么样|对吗|行吗|'
+  + `${DOUBT}))*`
+  + '[，,。.!！\\s]*$',
+  'u',
+)
+
+/**
  * Whether a card's reply only asks for what the page does itself: completing the step is the page's own button,
  * and such a reply would send the agent words that end nothing.
  * @param chip - the reply as the model wrote it.
@@ -54,7 +66,7 @@ function asksToComplete(chip: string): boolean {
  * @returns whether the reply gives nothing the card waits for.
  */
 function saysNoAnswer(chip: string): boolean {
-  return REPORTS_DONE.test(chip) || READY_TO_ANSWER.test(chip)
+  return REPORTS_DONE.test(chip) || READY_TO_ANSWER.test(chip) || HANDS_OVER.test(chip)
 }
 
 /**

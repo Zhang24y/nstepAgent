@@ -46,8 +46,8 @@ import {
 import type { NextStepFacts } from './domain.ts'
 import { runLearningCode } from './code-run.ts'
 import {
-  DECISION_NUDGE, DECISION_PROMPT, GOAL_CHANGE_DECLINED_NOTE, GOAL_CHANGE_PROPOSED_NOTE, GOAL_PROMPT, STANDARDS_MET_NOTE,
-  STEP_ASIDE_NOTE, STEP_ENDED_NOTE, STEP_RETURNED_NOTE,
+  DECISION_NUDGE, DECISION_PROMPT, GOAL_CHANGE_DECLINED_NOTE, GOAL_CHANGE_PROPOSED_NOTE, GOAL_PROMPT, GOAL_SUBMITTED_NOTE,
+  STANDARDS_MET_NOTE, STEP_ASIDE_NOTE, STEP_ENDED_NOTE, STEP_RETURNED_NOTE,
   VERIFICATION_PASSED_NOTE, cardVerdictNote, renderDecisionInput,
   stepWordOf, teachContext, teachPrompt, verificationInstruction,
 } from './prompts.ts'
@@ -266,6 +266,11 @@ export class LearningService extends TypertRemoteService {
   private readonly verifications = new Map<ActionId, VerificationRun>()
   /** Conversations whose next card is stored without its replies, one card each: one that just proposed a goal change. */
   private readonly repliesCleared = new Set<SessionId>()
+  /**
+   * The wrong option the learner last picked in each tutoring conversation, until they answer a card again. A wrong pick
+   * passes no standard: a pass recorded while it is their last answer and quoting it is refused.
+   */
+  private readonly wrongPicks = new Map<SessionId, string>()
   /**
    * The tutoring conversation that proposed each waiting goal change, by the proposal's event id. A proposal the
    * goal dialogue submits is not here: only the tutoring proposes through a tool, so an absent entry says the
@@ -686,7 +691,7 @@ export class LearningService extends TypertRemoteService {
       if (resuming) store.updateAction({ ...action, status: 'in_progress' })
       const agent = await this.ensureAgent(action.sessionId, preset, signal)
       if (resuming) {
-        agent.followup(this.userTurn(RESUME_REQUEST))
+        agent.followup(this.pageTurn(RESUME_REQUEST))
         this.publish()
       }
       return action.sessionId
@@ -697,7 +702,7 @@ export class LearningService extends TypertRemoteService {
     // A step that started comes in the size it was started at. One put back after a branch resumes this
     // conversation, whose tasks and standards are those of that size, so it offers no other.
     store.updateAction({ ...action, status: 'in_progress', startedAt: now, sessionId, alternatives: [] })
-    handle.agent.followup(this.userTurn(START_REQUEST))
+    handle.agent.followup(this.pageTurn(START_REQUEST))
     this.publish()
     return sessionId
   }
@@ -1159,6 +1164,8 @@ export class LearningService extends TypertRemoteService {
         })
       })
     }
+    // The proposal is on show at the end of the dialogue: the words the turn still has only point the learner to it.
+    this.ctx.agents.get(sessionId)?.inject(this.learningNote(GOAL_SUBMITTED_NOTE))
     this.publish()
   }
 
@@ -1182,6 +1189,11 @@ export class LearningService extends TypertRemoteService {
       if (index < 0 || index >= action.successCriteria.length) {
         throw new ToolArgsError([`criteria index ${index} is outside the action's ${action.successCriteria.length} success criteria`])
       }
+    }
+    // A wrong pick is the learner's last answer, and it passes no standard: the pass is refused, and the tutor has them try again.
+    const wrong = this.wrongPicks.get(sessionId)
+    if (submission.outcome === 'pass' && wrong !== undefined && quotesWithin(submission.content, wrong)) {
+      throw new ToolArgsError(['the learner picked a wrong option for their last answer: record it with outcome "fail", and let them try again before a pass'])
     }
     // The conversation of a step that ended is history: what the agent files for it changes nothing, so the
     // call is answered with the coverage the records hold and stores no evidence.
@@ -1339,6 +1351,8 @@ export class LearningService extends TypertRemoteService {
       throw new RemoteError('learning/bad-answer', 'This is not an answer the card takes.', {})
     }
     store.storeCardAnswer(callId, answer, verdict, this.now())
+    if (card.card.kind === 'choice' && verdict === false) this.wrongPicks.set(card.dshSessionId, answer)
+    else this.wrongPicks.delete(card.dshSessionId)
     // The learner's answer reaches the agent as their own turn, as though they had typed it. The verdict the page
     // shows on it reaches the agent ahead of it, so that the agent's reply and its evidence say the same.
     const agent = await this.ensureAgent(card.dshSessionId, card.preset, signal)
@@ -1727,6 +1741,16 @@ export class LearningService extends TypertRemoteService {
     return createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'nstep-learning', form: 'instructions' } })
   }
 
+  /**
+   * A turn the page sends for the learner, as when a button starts, resumes, or completes a step. The model reads the
+   * same words as the learner's own turn; the page shows it as a row that says the product sent it, not as a bubble.
+   * @param text - the words the page sends.
+   * @returns the message to follow up the conversation with.
+   */
+  private pageTurn(text: string): UserMessage {
+    return createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'nstep-learning' } })
+  }
+
   // ---- verification ------------------------------------------------------------
 
   private async beginVerification(action: LearningAction, pending: number[], signal: AbortSignal): Promise<SessionId> {
@@ -1760,7 +1784,7 @@ export class LearningService extends TypertRemoteService {
     /* v8 ignore next -- a pending index always names one of the action's own criteria */
     const unproven = pending.map(index => ({ index, criterion: action.successCriteria[index] ?? '' }))
     agent.inject(this.learningNote(verificationInstruction(unproven)))
-    agent.followup(this.userTurn(COMPLETE_REQUEST))
+    agent.followup(this.pageTurn(COMPLETE_REQUEST))
     this.publish()
     return sessionId
   }
@@ -2588,6 +2612,19 @@ function ended(action: LearningAction): boolean {
   return action.status === 'completed' || action.status === 'paused' || action.status === 'replaced'
 }
 
+/**
+ * Whether an evidence text quotes an answer the learner gave: the same words apart from case, blanks and punctuation.
+ * An answer too short to be told from text that merely contains it does not count.
+ * @param content - the evidence as the agent wrote it.
+ * @param answer - what the learner answered.
+ * @returns whether the answer is quoted.
+ */
+function quotesWithin(content: string, answer: string): boolean {
+  const flat = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
+  const quoted = flat(answer)
+  return quoted.length >= 2 && flat(content).includes(quoted)
+}
+
 /** What the goal-dialogue agent is told when the learner revises an existing goal. */
 function reviseNote(goal: LearningGoal, actions: readonly LearningAction[], knowledge: readonly LearningKnowledgeItem[]): string {
   return [
@@ -2596,6 +2633,7 @@ function reviseNote(goal: LearningGoal, actions: readonly LearningAction[], know
     `你对当前目标的理解：${goal.aiUnderstanding}`,
     `已经做过的行动：${actions.length === 0 ? '还没有' : actions.map(action => `「${action.title}」（${action.status}）`).join('、')}`,
     `知识点：${knowledge.length === 0 ? '还没有记录' : knowledge.map(item => `${item.concept}（${item.mastery}）`).join('、')}`,
+    '上面这些是修订前的目标，只说明从哪儿改。题目换了，旧方案里的基础、时间和范围就是对旧题目说的，不要搬进修订后的方案：以用户这次说的为准。',
   ].join('\n')
 }
 

@@ -3,7 +3,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { describe, expect, it } from 'vitest'
 import type { GoalProposalSubmission } from '../src/types.ts'
 import type { Harness } from './harness.ts'
-import { callsTool, says, startLearning, wire } from './harness.ts'
+import { callsTool, learnerSays, says, startLearning, wire } from './harness.ts'
 import { CRITERIA, GOAL, confirmGoal, proposeGoal, requestsOf, settleDecision, signal, step, toFirstStep, tutorCalls } from './scenarios.ts'
 
 /** The tools the model was offered in a conversation, as its first request shows them. */
@@ -26,6 +26,29 @@ describe('the learning service', () => {
         decision: { phase: 'idle' }, path: [], knowledge: [], recentActions: [], evidence: [], gapFlags: [], goalEvents: [],
         lastCompleted: null, goalProposal: null, pauseProposal: false, verification: null, branchStack: [],
       })
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('sends the requests the page itself makes as words of the product: the model reads a turn, and the page tells them from the learner', async () => {
+    const h = await startLearning()
+    try {
+      const action = await toFirstStep(h)
+      const session = action.sessionId
+      if (session === null) throw new Error('the step has no conversation')
+      h.agent(session)?.followup(learnerSays('我懂了。'))
+      await h.idle()
+      await h.service.requestComplete(signal())
+      await h.idle()
+      const heard: [string, string][] = []
+      for (const event of h.agent(session)?.session.snapshotEvents() ?? []) {
+        if (event.type !== 'user/message') continue
+        const text = event.data.content.map(part => part.type === 'text' ? part.text : '').join('')
+        if (['开始这一步。', '我懂了。', '我觉得这一步做到了。'].includes(text)) heard.push([text, event.data.source.kind])
+      }
+      // The request that starts a step and the one that asks to complete it come from the page; what the learner typed does not.
+      expect(heard).toEqual([['开始这一步。', 'nstep-learning'], ['我懂了。', 'user'], ['我觉得这一步做到了。', 'nstep-learning']])
     } finally {
       await h.close()
     }

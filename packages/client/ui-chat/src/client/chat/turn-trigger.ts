@@ -16,17 +16,20 @@ function field(source: Record<string, unknown>, key: string): string {
 /**
  * Describe a waking message using its recorded source.
  * @param node - durable context, including the original notification body.
- * @returns localized title, source-family icon, and compact presentation for continuation receipts.
+ * @returns localized title, source-family icon, the sentence said of it once opened where the source has its own, and
+ * compact presentation for continuation receipts.
  */
 export function turnTriggerDetails(node: ContextMessageNode): {
   title: ChatKey
   icon: TurnTriggerIcon
+  explanation?: ChatKey
   compact?: true
 } {
   const source = record(node.source)
   const kind = field(source, 'kind')
   let title: ChatKey = 'message.trigger.request'
   let icon: TurnTriggerIcon = 'request'
+  let explanation: ChatKey | undefined
   switch (kind) {
     case 'retry':
       if (node.content.length === 0) return { title: 'message.continuation.requested', icon: 'continue', compact: true }
@@ -49,9 +52,15 @@ export function turnTriggerDetails(node: ContextMessageNode): {
       title = 'message.trigger.plugin'
       icon = 'plugin'
       break
+    // A request the learning product sends for the learner, as when a button starts a step, is no notification: the
+    // sentence under it says who sent the words.
+    case 'nstep-learning':
+      title = 'message.trigger.learning'
+      explanation = 'message.trigger.learningExplanation'
+      break
     default:
       // Custom sources remain visible without attributing unrecorded identity or success.
       break
   }
-  return { title, icon }
+  return explanation === undefined ? { title, icon } : { title, icon, explanation }
 }
